@@ -41,25 +41,18 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0027 — PAC-equivalent gateway routing: resolved-address rules and remote private reach
+### TASK-0029 — 0010 stage A: `resolved_cidrs`
 
 - Milestone: none
-- Status: review
-- Iteration: 3/3
-- Workers: designer, branch `t3/resolved-address-routing`; fresh re-check
-  reviewer
-- Base: `df668d2`
-- Candidate: `218e094`, tree `d25e6fd` — design record 0010 with N1–N5 and
-  the nits fixed (previous `c8fc232`, tree `0f6730b`)
-- Evidence: designer's link, anchor, whitespace, and address scans pass
-  (exit 0); docs-only; reviewer's anchor and privacy scans pass
-- Findings: F1–F14 fixed; N1 major (macOS gateway clones in the OS-9 route
-  query) and N2–N5 minor fixed in `218e094`, awaiting re-check
-- User decisions (2026-11-27): Q1 build stage D (`bind_private`) now; Q2
-  accept the remote private reach exposure, with third-party suffixes in a
-  rule without `allow_remote_private` and `ports = [443]` where plain HTTP
-  is not needed
-- Next action: reviewer — re-check the N1–N5 fixes in `218e094`
+- Status: implement
+- Iteration: 1/3
+- Workers: implementer, isolated worktree branch
+- Base: the commit that opens this entry
+- Candidate: none
+- Evidence: none
+- Findings: none; AF-R2 and AF-R3 apply to this stage
+- Next action: implementer — build stage A of design 0010 with R1–R8 and
+  R10–R13
 
 ### TASK-0028 — Windows support: platform research and design
 
@@ -88,6 +81,11 @@ landing merge `7e791a4`, all except the TASK-0002 branch commits `918cdfd`,
 `ca4d3a4`, and `a493a4a`, name pre-rewrite trees. The tree IDs below are the
 rewritten ones.
 
+- TASK-0027 — PAC-equivalent gateway routing: design 0010 — landed
+  `2bb768d`, gates: none @ `d25e6fd` (landed tree differs only in
+  tracking records); iteration 3 of 3; the user answered Q1 (build
+  stage D) and Q2 (accept, with the D13 split and `ports = [443]`);
+  follow-ups AF-R1–AF-R8 in OI-0006
 - TASK-0026 — Prebuilt bottles from the tap's CI — landed `25532f7`,
   gates: none @ `fc01320`; tap `main` `855bebe` with the `cuttle-0.2.0`
   release (`arm64_sequoia`, `arm64_tahoe`, attested); `install-check.yml`

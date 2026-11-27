@@ -344,7 +344,7 @@ reach an address rule.
 
 ### D6. Private addresses under an interface list: `bind_private`
 
-Whether to build it now is the user's decision (Open questions, Q1).
+The user decided to build it now (Questions for the user, Q1).
 
 - A new boolean key on `direct` rules with their own `interfaces`,
   default `false`. With `bind_private = true`, cuttle asks the system,
@@ -1312,7 +1312,12 @@ Out of scope here; the orchestrator decides whether to record them in
   to the rest of the list, for an Ethernet whose link is up but whose
   path is dead (D6, not adopted).
 
-## Open questions for the user
+## Questions for the user
+
+The user answered both on 2026-11-27: build stage D now (Q1), and
+accept the exposure of Q2 with the D13 split of third-party suffixes
+and `ports = [443]` where the network's hosts need no plain HTTP. The
+questions are kept as asked, with Q1 stated generally.
 
 - **Q1. Build stage D, `bind_private`, now?** On a gateway whose primary
   interface is on another network than the rule's interfaces, each kind

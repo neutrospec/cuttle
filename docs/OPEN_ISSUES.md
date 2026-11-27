@@ -684,9 +684,37 @@ Move resolved items to Closed with their resolving commit or evidence.
     pull request by hand. The next change to the tap's workflows corrects
     the comment, or lets `publish.yml` close the pull request itself with
     `pull-requests: write`.
+  - AF-R1 (from the TASK-0027 design re-check, minor): design 0010 D6
+    "Gateway clones" classifies a specific route with the default's own
+    gateway and interface as default-routed, while OS-9 and R15 compare
+    next hops only for clones. Stage D either classifies every gateway
+    reply other than the default by next hop (one more `RTM_GET`; on
+    Windows, compare `NextHop` and `InterfaceIndex` with the default row)
+    or rewords D6 to the clone case and records the flip as a limitation.
+  - AF-R2 (minor): R10 sits in stage A but its N2 clause needs
+    `bind_private`, which arrives in stage D. Stage A moves that clause
+    to R14 or marks it as checked from stage D.
+  - AF-R3 (nit): D9's "bound only when a default route alone covers
+    them" and the D9 example omit `RouteNone`, which D6 also binds.
+  - AF-R4 (nit): D1's exception should list that an instance whose
+    own-address reads never succeeded refuses every remote direct dial
+    with "own addresses unknown" and a new warning, also without the new
+    keys; its detail text departs from D7's "the refused classes".
+  - AF-R5 (nit): the D6 intro says "the most specific unscoped route";
+    it should say "the route an unbound dial would follow", as the OS-9
+    row does.
+  - AF-R6 (nit): OS-9 cites `UGHWIig`, which is `netstat -rn` notation,
+    and "for up to an hour", which is neither a bound nor typical,
+    because `rtexpire` drops under pressure and a clone in use has no
+    expiry.
+  - AF-R7 (nit): R15 has no IPv6 gateway clone with a link-local
+    gateway in the kernel's embedded-scope form. The existing 0008 D16
+    parser reads only destination and mask, so gateway decoding is new
+    code, not a reuse.
+  - AF-R8 (nit): R9 has no `RouteNone` case.
 - Next action: orchestrator — include the open items (V5, V8, V11, V12, P1,
   W1–W3, Z2, Z4, G1–G2, P-R3–P-R7, Q-R1–Q-R4, Q-R6–Q-R8, S-R1–S-R2,
-  X-R1–X-R5, Z-R6, Z-R7, Z-R9, and AE-R1) in the briefs of the stages they
+  X-R1–X-R5, Z-R6, Z-R7, Z-R9, AE-R1, and AF-R1–AF-R8) in the briefs of the stages they
   affect; the producer closes each item with the commit that settles it.
   TASK-0024 settled Z-R5, AC-R3, AD-R1–AD-R3, and AD-R5; TASK-0023
   settled the W25 case of Y-R3, T-R2, AA-R4, AA-R8, AB-R2–AB-R4,
