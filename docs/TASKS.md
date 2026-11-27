@@ -57,21 +57,23 @@ A closed task becomes one line under Closed:
 ### TASK-0028 — Windows support: platform research and design
 
 - Milestone: none yet (the design proposes one)
-- Status: design
+- Status: review
 - Iteration: 1/3
-- Workers: researcher, branch `t3/research-windows-platform`; designer
-- Base: `3c57a53`
-- Candidate: research `ef72b88`, tree `f1ae44b` — research note 0004 and
-  one lesson; no Windows machine, so W1–W16 are unverified
-- Evidence: Windows cross-builds of a stubbed scratch copy (amd64, arm64)
-  reported by the researcher; docs-only
+- Workers: researcher (`t3/research-windows-platform`), designer (branch
+  `t3/windows-platform-design`); fresh reviewer
+- Base: `0035c13`
+- Candidate: `2d93b2f`, tree `eca501e` — design 0011, the outside-tester
+  checklist, the M5 roadmap proposal, and research 0004 (cherry-picked as
+  `a5cd607`); W1–W16 unverified
+- Evidence: designer's link, table, whitespace, privacy, and address scans
+  pass (exit 0); docs-only
 - Findings: none yet; the research is reviewed with the design
 - User decisions (2026-11-27): Windows binaries ship as assets of the
   `neutrospec/cuttle` GitHub release; a person outside the project tests on
   Windows, so project evidence is the Windows build; unsigned; no other
   channel for now
-- Next action: designer — design the Windows build and release on top of
-  research 0004
+- Next action: reviewer — review design 0011, research 0004, the
+  checklist, and the M5 proposal
 
 ## Closed
 
