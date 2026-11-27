@@ -58,15 +58,17 @@ A closed task becomes one line under Closed:
 ### TASK-0028 — Windows support: platform research and design
 
 - Milestone: none yet (the design proposes one)
-- Status: design
+- Status: blocked — the user's scope decisions on research 0004 Q1–Q7
 - Iteration: 1/3
-- Workers: researcher, isolated worktree branch; designer after the research
-- Base: the commit that opens this entry
-- Candidate: none
-- Evidence: none
-- Findings: none
-- Next action: researcher — inventory the macOS-specific code and design
-  and establish the Windows equivalents from primary sources
+- Workers: researcher, branch `t3/research-windows-platform`; designer next
+- Base: `3c57a53`
+- Candidate: research `ef72b88`, tree `f1ae44b` — research note 0004 and
+  one lesson; no Windows machine, so W1–W16 are unverified
+- Evidence: Windows cross-builds of a stubbed scratch copy (amd64, arm64)
+  reported by the researcher; docs-only
+- Findings: none yet; the research is reviewed with the design
+- Next action: orchestrator — get the user's answers on scope, distribution,
+  signing, and a Windows test machine, then brief the designer
 
 ## Closed
 
