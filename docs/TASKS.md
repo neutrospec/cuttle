@@ -53,7 +53,20 @@ A closed task becomes one line under Closed:
 - Findings: none
 - Next action: designer — write the design for rule conditions on resolved
   addresses and an opt-in for remote clients to reach private addresses, with
-  acceptance criteria
+  acceptance criteria; keep it portable to Windows (TASK-0028)
+
+### TASK-0028 — Windows support: platform research and design
+
+- Milestone: none yet (the design proposes one)
+- Status: design
+- Iteration: 1/3
+- Workers: researcher, isolated worktree branch; designer after the research
+- Base: the commit that opens this entry
+- Candidate: none
+- Evidence: none
+- Findings: none
+- Next action: researcher — inventory the macOS-specific code and design
+  and establish the Windows equivalents from primary sources
 
 ## Closed
 
