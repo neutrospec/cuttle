@@ -57,26 +57,23 @@ A closed task becomes one line under Closed:
 ### TASK-0028 — Windows support: platform research and design
 
 - Milestone: none yet (the design proposes one)
-- Status: design
+- Status: review
 - Iteration: 3/3
 - Workers: researcher (`t3/research-windows-platform`), designer (branch
   `t3/windows-platform-design`); fresh reviewer
 - Base: `0f2baac` (rebased)
-- Candidate: `a72f1c1`, tree `67c9c1e` — design 0011, checklist, M5
-  proposal, research 0004 (commits `dab8114`, `1cc4938`, `a72f1c1`); land
-  squashed, because `dab8114` still names the maintainer's country
+- Candidate: `5af4745`, tree `cfa1a32` — design 0011, checklist, M5
+  proposal, research 0004; land squashed, because `dab8114` still names the
+  maintainer's country (the final tree scans clean)
 - Evidence: designer's link, table, whitespace, privacy, and address scans
   pass (exit 0); docs-only
-- Findings: F1–F13 and N1–N9 fixed (re-check of `a72f1c1`); N-A medium
-  privacy (the binary scan fails open), N-B medium privacy (triage would
-  write real patterns and matches into OI-0004), N-C (`Path` append), M1,
-  M2 (scan takes about an hour with `-o`), and nits; all in this round
+- Findings: N-A, N-B (medium, privacy), N-C, M1, M2, and the nits fixed
+  in `5af4745`, awaiting re-check
 - User decisions (2026-11-27): Windows binaries ship as assets of the
   `neutrospec/cuttle` GitHub release; a person outside the project tests on
   Windows, so project evidence is the Windows build; unsigned; no other
   channel for now
-- Next action: designer — fix N-A, N-B, N-C, M1, M2, and the nits for a
-  fresh re-check of D13 and D11
+- Next action: reviewer — re-check the D13 and D11 fixes in `5af4745`
 
 ## Closed
 
