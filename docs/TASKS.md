@@ -44,19 +44,18 @@ A closed task becomes one line under Closed:
 ### TASK-0027 — PAC-equivalent gateway routing: resolved-address rules and remote private reach
 
 - Milestone: none
-- Status: design
+- Status: review
 - Iteration: 3/3
 - Workers: designer, branch `t3/resolved-address-routing`; fresh re-check
   reviewer
 - Base: `df668d2`
-- Candidate: `c8fc232`, tree `0f6730b` — design record 0010 with F1–F14
-  fixed (previous candidate `7e1b145`, tree `2f36ffd`)
+- Candidate: `218e094`, tree `d25e6fd` — design record 0010 with N1–N5 and
+  the nits fixed (previous `c8fc232`, tree `0f6730b`)
 - Evidence: designer's link, anchor, whitespace, and address scans pass
   (exit 0); docs-only; reviewer's anchor and privacy scans pass
-- Findings: F1–F14 fixed (re-check of `c8fc232`); N1 major (macOS gateway
-  clones make default-routed addresses look specific to the OS-9 route
-  query); N2–N5 minor and three nits, all fixed in this round
-- Next action: designer — fix N1–N5 and the nits for a fresh re-check
+- Findings: F1–F14 fixed; N1 major (macOS gateway clones in the OS-9 route
+  query) and N2–N5 minor fixed in `218e094`, awaiting re-check
+- Next action: reviewer — re-check the N1–N5 fixes in `218e094`
 
 ### TASK-0028 — Windows support: platform research and design
 
