@@ -712,9 +712,26 @@ Move resolved items to Closed with their resolving commit or evidence.
     parser reads only destination and mask, so gateway decoding is new
     code, not a reuse.
   - AF-R8 (nit): R9 has no `RouteNone` case.
+  - AG-R1 (from the TASK-0028 design re-check, medium, correctness): the
+    binary scan of design 0011 D13 decides "in the tree" with `git grep -F
+    -i` on the trimmed text. A bounded pattern whose match is trimmed of
+    its punctuation or control boundary then matches inside ordinary words
+    of the tree, so the check exits 1 and accepting the text cannot clear
+    it. M5.1 (H20) defines "in the tree" as a pattern match over the
+    tree's files, intersected with the new texts, or searches the
+    untrimmed match.
+  - AG-R2 (minor): `norm` in the same script is a pipeline whose first
+    stages' status is not checked, so a failing `tr` or `sed` empties
+    every list and exits 0. The script writes each stage to a file and
+    checks it, or H16 adds a `norm` case; `set -o pipefail` is not
+    portable to `dash`.
+  - AG-R3 (nit): release procedure step 4 should say the tester's hash
+    must equal that zip's line of the kept `SHA256SUMS`.
+  - AG-R4 (nit): the binary scan does not check that the binary's GOARCH
+    matches its argument; only the by-hand H20 run is exposed.
 - Next action: orchestrator — include the open items (V5, V8, V11, V12, P1,
   W1–W3, Z2, Z4, G1–G2, P-R3–P-R7, Q-R1–Q-R4, Q-R6–Q-R8, S-R1–S-R2,
-  X-R1–X-R5, Z-R6, Z-R7, Z-R9, AE-R1, and AF-R1–AF-R8) in the briefs of the stages they
+  X-R1–X-R5, Z-R6, Z-R7, Z-R9, AE-R1, AF-R1–AF-R8, and AG-R1–AG-R4) in the briefs of the stages they
   affect; the producer closes each item with the commit that settles it.
   TASK-0024 settled Z-R5, AC-R3, AD-R1–AD-R3, and AD-R5; TASK-0023
   settled the W25 case of Y-R3, T-R2, AA-R4, AA-R8, AB-R2–AB-R4,

@@ -54,27 +54,6 @@ A closed task becomes one line under Closed:
 - Next action: implementer — build stage A of design 0010 with R1–R8 and
   R10–R13
 
-### TASK-0028 — Windows support: platform research and design
-
-- Milestone: none yet (the design proposes one)
-- Status: review
-- Iteration: 3/3
-- Workers: researcher (`t3/research-windows-platform`), designer (branch
-  `t3/windows-platform-design`); fresh reviewer
-- Base: `0f2baac` (rebased)
-- Candidate: `5af4745`, tree `cfa1a32` — design 0011, checklist, M5
-  proposal, research 0004; land squashed, because `dab8114` still names the
-  maintainer's country (the final tree scans clean)
-- Evidence: designer's link, table, whitespace, privacy, and address scans
-  pass (exit 0); docs-only
-- Findings: N-A, N-B (medium, privacy), N-C, M1, M2, and the nits fixed
-  in `5af4745`, awaiting re-check
-- User decisions (2026-11-27): Windows binaries ship as assets of the
-  `neutrospec/cuttle` GitHub release; a person outside the project tests on
-  Windows, so project evidence is the Windows build; unsigned; no other
-  channel for now
-- Next action: reviewer — re-check the D13 and D11 fixes in `5af4745`
-
 ## Closed
 
 The history was rewritten on 2026-11-25 (TASK-0003) to remove local
@@ -83,6 +62,12 @@ landing merge `7e791a4`, all except the TASK-0002 branch commits `918cdfd`,
 `ca4d3a4`, and `a493a4a`, name pre-rewrite trees. The tree IDs below are the
 rewritten ones.
 
+- TASK-0028 — Windows support: research 0004 and design 0011 — landed
+  `1e6a8b7` (squashed), gates: none @ `cfa1a32` (landed tree differs only
+  in tracking records); iteration 3 of 3; the user decided GitHub release
+  assets, no signing, and an outside Windows tester; open user questions
+  0011 Q1–Q4; follow-ups AG-R1–AG-R4 in OI-0006; M5.1 starts after
+  TASK-0029
 - TASK-0027 — PAC-equivalent gateway routing: design 0010 — landed
   `2bb768d`, gates: none @ `d25e6fd` (landed tree differs only in
   tracking records); iteration 3 of 3; the user answered Q1 (build
