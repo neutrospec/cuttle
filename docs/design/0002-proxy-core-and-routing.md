@@ -190,6 +190,9 @@ First match in file order is chosen over most-specific match because the
 order an operator reads is the order cuttle applies. `cuttle explain`
 ([0006 D3][d6-3]) shows the matching rule for a target.
 
+Proposed in [0010](0010-resolved-address-rules-and-remote-private-reach.md) (TASK-0027): an address condition,
+`resolved_cidrs`, which may make one name lookup during evaluation.
+
 ### D5. Actions and forwarding
 
 - **`block`** — answer `403` with no outbound DNS lookup or connection.

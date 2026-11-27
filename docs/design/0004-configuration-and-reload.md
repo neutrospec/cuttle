@@ -131,7 +131,8 @@ Local clients have no port policy.
 | `interfaces` | array of interface names | none | `direct` only: this rule's interface list, which replaces `proxy.interfaces` ([0008 D6][d8-6]) |
 | `note` | string | none | One line for the operator, at most 120 characters ([0009 D6][d9-6]) |
 
-All rule keys apply on reload.
+All rule keys apply on reload. [0010](0010-resolved-address-rules-and-remote-private-reach.md), proposed in TASK-0027,
+adds `resolved_cidrs`, `allow_remote_private`, and `bind_private`.
 
 `note` (added by TASK-0018, [0009 D6][d9-6]) is at most 120 characters,
 counted as Unicode code points, with no control character (U+0000 to

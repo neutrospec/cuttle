@@ -419,6 +419,11 @@ route would give the edge side the gateway machine's network position,
 including its loopback admin UI and other local services
 ([research 0002 §7][r2-7]).
 
+Proposed in [0010 D7 and D8](0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private)
+(TASK-0027): remote clients reach private addresses through `direct` rules
+that name them and set `allow_remote_private`; that record revises this
+rationale and the remote column of D11.
+
 ### D11. Destination address policy for direct routes
 
 1. An IP-literal target yields its address. A name is resolved through
@@ -504,7 +509,8 @@ allow_private = true
   [0005](0005-statistics-and-admin.md). Remote clients cannot reach
   `loopback`, `self`, or `private` addresses at all.
 - Upstream routes do no local resolution and no address check; the next
-  proxy resolves.
+  proxy resolves. [0010](0010-resolved-address-rules-and-remote-private-reach.md), proposed, adds a lookup for names
+  that reach a rule with `resolved_cidrs`, whatever its action.
 
 ### D12. Connection limits
 
