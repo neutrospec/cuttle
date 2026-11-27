@@ -57,8 +57,8 @@ A closed task becomes one line under Closed:
 ### TASK-0028 — Windows support: platform research and design
 
 - Milestone: none yet (the design proposes one)
-- Status: review
-- Iteration: 1/3
+- Status: design
+- Iteration: 2/3
 - Workers: researcher (`t3/research-windows-platform`), designer (branch
   `t3/windows-platform-design`); fresh reviewer
 - Base: `0035c13`
@@ -67,13 +67,17 @@ A closed task becomes one line under Closed:
   `a5cd607`); W1–W16 unverified
 - Evidence: designer's link, table, whitespace, privacy, and address scans
   pass (exit 0); docs-only
-- Findings: none yet; the research is reviewed with the design
+- Findings: F1 major (a binary tested before the tag differs from the
+  release; test the draft instead), F2–F4 medium (verify cannot read
+  `-ldflags` under `-trimpath`; the binary pattern scan matches the
+  embedded time-zone table; error 64 missing from `reset`), F5–F13 minor
+  (F12 privacy: research names the maintainer's country), N1–N9 nits; all
+  in this round
 - User decisions (2026-11-27): Windows binaries ship as assets of the
   `neutrospec/cuttle` GitHub release; a person outside the project tests on
   Windows, so project evidence is the Windows build; unsigned; no other
   channel for now
-- Next action: reviewer — review design 0011, research 0004, the
-  checklist, and the M5 proposal
+- Next action: designer — fix F1–F13 and N1–N9 for a fresh re-check
 
 ## Closed
 
