@@ -41,6 +41,20 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0027 — PAC-equivalent gateway routing: resolved-address rules and remote private reach
+
+- Milestone: none
+- Status: design
+- Iteration: 1/3
+- Workers: designer, isolated worktree branch
+- Base: the commit that opens this entry
+- Candidate: none
+- Evidence: none
+- Findings: none
+- Next action: designer — write the design for rule conditions on resolved
+  addresses and an opt-in for remote clients to reach private addresses, with
+  acceptance criteria
+
 ## Closed
 
 The history was rewritten on 2026-11-25 (TASK-0003) to remove local
