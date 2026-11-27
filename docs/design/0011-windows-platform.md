@@ -1,0 +1,1753 @@
+# 0011 — Windows platform: proxy core, file security, lifecycle, and release
+
+**Status** — Proposed (TASK-0028, 2026-11-27).
+
+## Context
+
+cuttle builds and runs only on macOS. [Research 0004][r4] lists every
+macOS-specific part of cuttle with its Windows counterpart: the build
+blockers found by cross-compiling, the code that compiles but misbehaves
+on Windows, and sixteen checks, W1–W16, that need a Windows machine. The
+project has no Windows machine.
+
+The user decided on 2026-11-27, binding for this record:
+
+- Windows binaries ship as assets of the GitHub release of
+  `neutrospec/cuttle` for each release tag. There is no Scoop, WinGet,
+  MSI, or other channel for now. The repository has no GitHub releases and
+  no `.github/workflows` today.
+- A person outside the project, the **outside tester**, tests on Windows.
+  The project's own evidence is that cuttle builds for Windows, plus every
+  check that runs on macOS. Research 0004's W1–W16 become the
+  [Windows checklist](../WINDOWS_CHECKLIST.md), with exact steps and
+  expected results.
+- The binaries are not code-signed. The documentation explains
+  SmartScreen, the Mark of the Web, and the Smart App Control limitation.
+
+The orchestrator set the scope, following research 0004's
+recommendations and the user's "Windows only needs to build well":
+
+- Targets: Windows 11 and Windows 10 22H2, amd64 and arm64, built with
+  `CGO_ENABLED=0`, one native binary per architecture.
+- The first Windows milestone is the proxy core: rules, upstreams and
+  chaining, remote clients and listeners, the admin UI, statistics, the
+  CLI, the control socket, logging, and reload. It must not misbehave
+  silently at run time, so every run-time trap that research 0004 found
+  is fixed here.
+- Interface selection is not in it. Every key that selects interfaces is
+  a configuration error on Windows, and `cuttle interfaces` says the
+  feature is unavailable. This record still says how interface selection
+  would come later.
+- No service registration code. The documentation shows how to run
+  cuttle in a console and how to start it at logon with a per-user Task
+  Scheduler task, and cuttle gains a stop request that drains.
+- The gateway role is allowed on Windows with a firewall rule that an
+  administrator adds.
+- Evidence on macOS: T0 gains Windows cross-builds and `go vet`, and unit
+  tests of the Windows-specific logic that run on macOS, with the
+  operating-system calls behind seams.
+
+Terms follow the [glossary](../GLOSSARY.md). In this record, "the user"
+is the Windows account that runs cuttle, identified by its security
+identifier (SID); "Administrators" is the built-in group `S-1-5-32-544`,
+and "SYSTEM" is the LocalSystem account `S-1-5-18`. Windows paths use
+`C:\Users\<user>` as a placeholder. [Design 0010][d10] (TASK-0027) adds
+`resolved_cidrs`, `allow_remote_private`, and `bind_private` and names
+eleven [OS-specific points][d10-os], OS-1 to OS-11, which D10 answers for
+Windows.
+
+## Decisions
+
+### D1. Scope and targets
+
+| Area | First Windows milestone (M5) | Later, or not planned |
+| --- | --- | --- |
+| Proxy | Rules, `direct`, `block`, upstreams, chaining, disclosure modes, loop detection, the unreachable hold, `CONNECT`, plain HTTP, WebSocket | — |
+| Exposure | Listeners, remote clients, sources, ports, limits; the gateway role with an administrator's firewall rule (D11) | — |
+| Operation | CLI, control socket, `cuttle stop` (D8), reload through `cuttle reload` and the admin UI, logging and rotation, admin UI, statistics | Reload on `SIGHUP`, which Windows never delivers |
+| Interfaces | Refused with a clear message (D9) | Interface selection after checks W1–W6 (D16) |
+| Background | A console window, or a per-user logon task that the guide documents (D11) | A Windows service, service registration code, the Event Log |
+| Distribution | Zip assets on the GitHub release, built by a workflow (D13) | Scoop, WinGet, MSI, code signing |
+| Evidence | macOS T0 cross-checks and unit tests (D14), the release smoke job (D13), the outside tester (D15) | Windows CI (optional, D14), T1 on Windows |
+
+- **Versions.** Windows 11 and Windows 10 22H2. Go needs Windows 10, the
+  control socket's AF_UNIX needs 1803, and no Windows Server version is a
+  target ([research 0004 §10][r4-10]).
+- **Architectures.** amd64 and arm64, each with its own binary, because
+  Windows 10 on Arm cannot run amd64 binaries. Both are cross-compiled
+  with `CGO_ENABLED=0`, as on macOS ([0008 D16][d8-16]); neither relies on
+  emulation.
+- **Dependencies.** No new module. `golang.org/x/sys` v0.49.0, which the
+  Windows build already links indirectly, becomes a direct requirement
+  for `x/sys/windows` ([research 0004 §13][r4-13]). This record is the
+  design change that the [0002 D1][d2-1] module table asks for.
+- **Changes visible on macOS.** `cuttle stop` and `POST /v1/stop` (D8);
+  the log writer closes its file before renaming it (D6), which no reader
+  can tell apart; and the starter file marks its interface block as
+  macOS-only (D9). Everything else keeps its macOS behavior, which each
+  stage shows with the existing T0 and T1 suites.
+
+### D2. Platform seams and their tests
+
+Each Windows difference is split in two. The operating-system call is
+small and lives in a `_windows.go` or `_darwin.go` file. What cuttle
+decides from its result is portable code in an untagged file that takes
+the platform's data as a parameter, so tests on macOS run the Windows
+decisions.
+
+- **`internal/sysx`**, a new package, holds the platform calls that
+  several packages share: the umask, the no-follow and non-blocking open
+  flags, the open-file limit, creating private files and directories,
+  checking them (D5), the replace used by atomic writes (D6), the
+  directory sync, waiting for a process to exit (D8), and the crash
+  output file (D6). Its darwin implementation wraps today's code without
+  changing it.
+- **Platform description.** `sysx.Platform` names the target: `GOOS`,
+  `InterfaceSelection` (true on darwin, false on windows), and
+  `HostNoun` (`this Mac` or `this PC`). `sysx.Host()` returns the running
+  platform, and `sysx.Darwin` and `sysx.Windows` are fixed values that
+  tests pass. Validation, the CLI, the admin UI, path resolution, and
+  error classification take a `Platform` wherever they differ.
+- **Tables as literals.** Data that differs by platform, such as error
+  numbers (D3), the socket path limit (D4), the security descriptors and
+  trusted SIDs (D5), and the drain budgets (D8), is written as literals
+  in untagged files, so every platform's table compiles and is tested on
+  macOS. A darwin test checks each darwin literal against `syscall`; a
+  windows test checks each Windows literal against `x/sys/windows` and
+  runs only on Windows (D14).
+- **The Windows OS layer** converts the system's answer into the portable
+  form and decides nothing: the owner and DACL into `sysx.SecurityInfo`,
+  a Winsock error into its `syscall.Errno`. These files are compiled and
+  vetted by T0 on macOS and run only on Windows.
+- **Stubs.** On Windows, `netx.BindControl` returns a control function
+  that fails the dial with `netx.ErrBindUnsupported`, so a binding that
+  reached the dialer would fail instead of dialing unbound, and
+  `iface.System` returns `iface.ErrUnsupported` from `Read` and `Watch`.
+  M5 reaches neither, because D9 refuses every configuration that binds.
+  The route seam of design 0010's stage D (`netx.Routes`, `RTM_GET` on
+  darwin) gets a Windows stub that returns an error; whichever of stage D
+  and M5.1 lands second adds it, because T0 cross-builds for Windows from
+  M5.1 on.
+- **File checks before M5.2.** M5.1 moves today's owner and mode checks
+  behind `sysx.CheckFile` and `sysx.CheckPath` with the darwin code
+  unchanged. Their Windows form in M5.1 is a fail-closed stub that
+  refuses every file with `file security checks are not implemented on
+  Windows yet`, so a Windows build of M5.1 refuses every configuration
+  rather than accepting one unchecked. M5.2 replaces the stub with D5.
+- **Open-file limit.** Windows has no `RLIMIT_NOFILE`; a process may hold
+  millions of handles. `sysx.OpenFileLimit` reports none there,
+  `rlimit_nofile` in `/v1/status` is 0, the text form prints
+  `open files  n/a`, and the raise of the soft limit in
+  [0003 D12][d3-12] does not apply.
+- **Tests compile for Windows.** Tests that need darwin-only APIs, such as
+  FIFOs, `IP_BOUND_IF`, the notice sockets, and `Setpgid`, move to
+  `_darwin_test.go` files. `internal/testenv` compiles for Windows, and
+  its Chrome, curl, and process-group helpers skip the calling test there
+  with a reason. `tools/mockenv` is darwin-only (`//go:build darwin`) in
+  M5. `GOOS=windows go vet ./...` then type-checks every package and test
+  (D14).
+
+### D3. Connection errors
+
+On Windows, `syscall.ECONNREFUSED` and its kin are invented numbers that
+no socket returns; sockets return Winsock codes such as `WSAECONNREFUSED`
+(10061) ([research 0004 §1][r4-1], [§3][r4-3]). Without a fix, no
+reason would read right, a reset during a plain-HTTP exchange would read
+`http_protocol_error`, and no refusal would be told from another error.
+`internal/netx` therefore classifies errors once, through one table per
+platform:
+
+| Class | darwin | Windows | Used for |
+| --- | --- | --- | --- |
+| `refused` | `ECONNREFUSED` (61) | `WSAECONNREFUSED` (10061) | Reason `connection refused`; ends a dial plan with `refused` ([0008 D8][d8-8]); a closed exchange in `internal/proxy` |
+| `reset` | `ECONNRESET` (54) | `WSAECONNRESET` (10054), `WSAECONNABORTED` (10053), `ERROR_NETNAME_DELETED` (64) | Reason `connection reset`; ends a plan with `refused`; a closed exchange |
+| `pipe` | `EPIPE` (32) | `WSAESHUTDOWN` (10058) | A closed upstream exchange (`isConnClosed`) |
+| `net_unreachable` | `ENETUNREACH` (51) | `WSAENETUNREACH` (10051) | Reason; failover |
+| `host_unreachable` | `EHOSTUNREACH` (65) | `WSAEHOSTUNREACH` (10065) | Reason; failover |
+| `net_down` | `ENETDOWN` (50), `EHOSTDOWN` (64) | `WSAENETDOWN` (10050), `WSAEHOSTDOWN` (10064) | Reason; failover; a stale interface table |
+| `addr_not_avail` | `EADDRNOTAVAIL` (49) | `WSAEADDRNOTAVAIL` (10049) | Reason; failover; a stale interface table |
+| `no_interface` | `ENXIO` (6) | none | Reason; failover; a stale interface table |
+| `not_permitted` | `EPERM` (1), `EACCES` (13) | `WSAEACCES` (10013) | Reason `not permitted`; ends a plan |
+| `timed_out` | `ETIMEDOUT` (60) | `WSAETIMEDOUT` (10060) | A timeout where `net.Error.Timeout()` is false |
+
+- `netx.ErrorClass(err)` takes the first `syscall.Errno` in the error
+  chain (`errors.As`) and looks it up in the running platform's table;
+  `errorClass(err, table)` is the pure form that tests call with either
+  table. An error without an errno, or with one outside the table, is
+  `other`.
+- The callers switch from `errors.Is(err, syscall.E…)` to the class:
+  `netx.IsFailover`, `isStale`, `errReason`, the `refused` result of the
+  dial plan, `internal/proxy`'s forwarding error switch, and
+  `isConnClosed`. On darwin the table gives the answer that today's
+  comparisons give for every errno, so macOS behavior is unchanged, and
+  the existing failover and forwarding tests pass as they are.
+- `WSAECONNABORTED` counts as a reset, as Go's own `net` treats it, and
+  so does `ERROR_NETNAME_DELETED` (64), which Go's `internal/poll`
+  (`fd_windows.go`) and its `net` tests treat like `WSAECONNRESET`.
+  `pipe` maps to `WSAESHUTDOWN`, the closest Winsock code; a write to a
+  connection that the peer closed usually reports a reset on Windows,
+  which `reset` covers (inference).
+  `timed_out` is needed because `syscall.Errno.Timeout()` on Windows
+  reports only invented numbers; cuttle's timeout checks accept the class
+  as well. On darwin `ETIMEDOUT` already reports `Timeout()`.
+- `ENXIO` has no Winsock counterpart. It marks a vanished interface index,
+  which belongs to interface selection (D16).
+- The failures that `internal/testenv` injects use the platform's number,
+  `netx.PlatformErrno(class)`, so refusal tests mean the same on Windows.
+
+**Slow refusals.** After an RST, Windows repeats the SYN before it reports
+`WSAECONNREFUSED`, and Go shortens that only for loopback destinations, so
+a refused connection to a remote host takes about one to two seconds
+([research 0004 §3][r4-3]; the delay is unverified). Decision: keep the
+default. The outcome is still `502 connection_refused`, the RFC 8305
+stagger starts the next address after 300 ms regardless, and an upstream's
+first refusal starts the hold, which answers later requests at once. The
+fix that `SIO_TCP_INITIAL_RTO` with no SYN retransmissions offers would
+make one lost SYN fail a healthy connect. The guide lists the delay among
+the limits (D11), and check W4 times it.
+
+### D4. Paths
+
+`HOME` is not set on Windows, and the `/tmp` fallback is not an absolute
+Windows path ([research 0004 §6][r4-6]). On Windows cuttle keeps its four
+XDG bases, so overrides and the test sandbox work as on macOS, and
+defaults every base to `%LOCALAPPDATA%`:
+
+| Item | With the XDG variable set and absolute | Default |
+| --- | --- | --- |
+| Configuration | `%XDG_CONFIG_HOME%\cuttle\config.toml`, `.bak` beside it | `%LOCALAPPDATA%\cuttle\config.toml` |
+| Admin password hash | `%XDG_DATA_HOME%\cuttle\admin-password` | `%LOCALAPPDATA%\cuttle\admin-password` |
+| Statistics | `%XDG_STATE_HOME%\cuttle\stats.db`, `-wal`, `-shm` | `%LOCALAPPDATA%\cuttle\stats.db` |
+| Log | `%XDG_STATE_HOME%\cuttle\cuttle.log`, `.1` to `.5` | `%LOCALAPPDATA%\cuttle\cuttle.log` |
+| Crash output (D6) | `%XDG_STATE_HOME%\cuttle\crash.log` | `%LOCALAPPDATA%\cuttle\crash.log` |
+| Control socket | `%XDG_RUNTIME_DIR%\cuttle\control.sock`, when that directory passes the private-directory rule of D5 and the path fits | `%LOCALAPPDATA%\cuttle\control.sock` |
+
+- `LOCALAPPDATA` must be set and absolute, a drive letter with `\` or a
+  UNC path; otherwise every command that resolves paths fails with
+  `LOCALAPPDATA is not set` or `LOCALAPPDATA is not an absolute path`, as
+  `HOME` does on macOS. Windows does not read `HOME`.
+- Why Local and not Roaming AppData: the configuration describes one
+  machine's listeners and, later, its interfaces, and statistics and logs
+  are local data. Why one directory: one place to back up and to remove.
+- The control socket never falls back to `%TEMP%`, which Storage Sense
+  may clean while cuttle runs.
+- The socket path limit is 107 bytes of UTF-8 on Windows
+  (`UNIX_PATH_MAX` 108 with the terminating NUL) and stays 103 on darwin.
+  A longer default path makes `cuttle serve` run without the control
+  socket, as [0006 D1][d6-1] says. Whether AF_UNIX accepts a profile path
+  with non-ASCII characters is assumption V4; if it does not, the user
+  sets `XDG_RUNTIME_DIR` to a private ASCII directory (D11).
+- `cuttle paths` names each source, for example
+  `LOCALAPPDATA; XDG_CONFIG_HOME unset`:
+
+  ```text
+  config    C:\Users\<user>\AppData\Local\cuttle\config.toml      LOCALAPPDATA; XDG_CONFIG_HOME unset
+  password  C:\Users\<user>\AppData\Local\cuttle\admin-password   LOCALAPPDATA; XDG_DATA_HOME unset; missing
+  stats     C:\Users\<user>\AppData\Local\cuttle\stats.db         LOCALAPPDATA; XDG_STATE_HOME unset
+  log       C:\Users\<user>\AppData\Local\cuttle\cuttle.log       LOCALAPPDATA; XDG_STATE_HOME unset
+  control   C:\Users\<user>\AppData\Local\cuttle\control.sock     LOCALAPPDATA; XDG_RUNTIME_DIR unset
+  ```
+
+- Seam: `paths.ResolveFor(lookupEnv, platform)` holds the rules. The
+  Windows flavor brings its own absolute-path test and joiner, so the
+  Windows rules run on macOS with Windows-style values. `paths.Resolve`
+  passes `sysx.Host()`.
+
+### D5. Private files and directories
+
+On Windows, `os.FileMode` is `0666` for every file and `0777` for every
+directory, and `os.Getuid` returns -1 ([research 0004 §1][r4-1]). Today's
+checks would refuse every configuration file, keep admin login disabled,
+and never accept the control socket directory. The Windows form of mode
+0600, mode 0700, and umask 077 is a protected DACL; this decision defines
+how cuttle creates it and the rules that replace the mode checks, so that
+[0006 D2][d6-2] keeps its intent: no other unprivileged account can change
+the configuration and reroute traffic, read the password hash, or reach
+the control socket.
+
+**Trusted principals.** T = the user's SID (the process token's user,
+which an elevated process shares), SYSTEM (`S-1-5-18`), Administrators
+(`S-1-5-32-544`), CREATOR OWNER (`S-1-3-0`), and OWNER RIGHTS
+(`S-1-3-4`). SYSTEM and Administrators can take any file anyway, the
+counterpart of root on macOS, and Administrators often own the files that
+an elevated shell creates (assumption V2), which a later run as the
+standard user must accept. CREATOR OWNER and OWNER RIGHTS stand for the
+owner.
+
+**Creating.** The counterpart of umask 077:
+
+- A directory that cuttle creates gets
+  `D:P(A;OICI;FA;;;<user SID>)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`: a
+  protected DACL, so no parent entry is inherited, whose entries new files
+  and subdirectories inherit.
+- A file that cuttle creates, the temporary file and `.bak` of an atomic
+  write, the password file, each log file, the crash file, and
+  `stats.db`, gets `D:P(A;;FA;;;<user SID>)(A;;FA;;;SY)(A;;FA;;;BA)`.
+  `sysx.OpenPrivate` passes it to `CreateFile` in the security attributes
+  with `CREATE_NEW` for `O_EXCL` and `OPEN_ALWAYS` for `O_CREAT`; Windows
+  ignores the descriptor for a file that already exists, so an existing
+  file keeps its own. Files that cuttle opens this way share read, write,
+  and delete access, so cuttle's own renames are never blocked by its own
+  handle (D6).
+- Existing directories keep their DACLs, as existing directories keep
+  their modes on macOS. Existing statistics files get the file DACL at
+  open, as macOS's `chmod` strips their group and other bits today.
+  SQLite creates `-wal` and `-shm` itself, so they inherit from the
+  statistics directory; when that directory fails the private-directory
+  rule below, `cuttle serve` logs one warning that new statistics files
+  there are readable by other accounts.
+- An existing file that cuttle opens to write, a statistics file, a log
+  file, or `crash.log`, is refused when its owner is outside T (the
+  `TrustedOwner` rule below), before cuttle sets its DACL. An owner may
+  always change a file's DACL, so a file that another account planted
+  would stay under that account's control whatever DACL cuttle set.
+  Statistics then become `unavailable` with the reason
+  ([0005 D4][d5-4]); a log file that cannot be opened stops
+  `cuttle serve` at start, as it does today; and a refused `crash.log`
+  leaves cuttle without crash output and logs one warning.
+
+**Checking.** Four rules replace the mode checks. Each reads the owner
+and DACL with `GetSecurityInfo` on the opened handle, or
+`GetNamedSecurityInfo` on the path where no handle is open, and decides in
+portable code:
+
+| Rule | Replaces | Used for | Refused when |
+| --- | --- | --- | --- |
+| `NoForeignWrite` | Writable by group or others, or owned by another user | Configuration file ([0006 D2][d6-2], [0004 D6][d4-6]); the `.bak` offered for restore ([0009 D12][d9-12]) | The owner is not in T; or an allow entry grants a write-class right to a SID outside T; or the file has no DACL |
+| `OwnerOnly` | Mode 0600 and owner | Password file ([0005 D6][d5-6]) | As `NoForeignWrite`, or an allow entry grants a read-class right to a SID outside T |
+| `PrivateDir` | A directory, not a link, owned by the user, mode 0700 | Control socket directory ([0006 D2][d6-2]); `XDG_RUNTIME_DIR` (D4) | Not a directory, or a reparse point (symbolic link or junction), or `OwnerOnly` fails with inheritable entries counted |
+| `TrustedOwner` | — (new on Windows) | Existing statistics, log, and crash files, before cuttle opens them to write | The owner is not in T |
+
+- **Write-class rights:** `FILE_WRITE_DATA`, `FILE_APPEND_DATA`,
+  `FILE_WRITE_EA`, `FILE_WRITE_ATTRIBUTES`, `FILE_DELETE_CHILD`, `DELETE`,
+  `WRITE_DAC`, `WRITE_OWNER`, `GENERIC_WRITE`, and `GENERIC_ALL`, mask
+  `0x500D0156`. On a directory the same bits mean adding files and
+  subdirectories and deleting children.
+- **Read-class rights:** `FILE_READ_DATA` (listing, on a directory),
+  `FILE_READ_EA`, `GENERIC_READ`, and `GENERIC_ALL`, mask `0x90000009`.
+  `FILE_READ_ATTRIBUTES`, `READ_CONTROL`, and `SYNCHRONIZE` reveal no
+  content and are not counted.
+- **Entries.** `ACCESS_ALLOWED_ACE` (type 0) is checked;
+  `ACCESS_DENIED_ACE` (type 1) is skipped, because it only removes access;
+  any other entry type makes the check fail as unsupported, so an entry
+  cuttle cannot read never passes. On a file, inherit-only entries are
+  skipped, because they apply to no file. On a directory under
+  `PrivateDir` they count: they become the DACL of the socket file that
+  cuttle creates there.
+- **No DACL** means full access for everyone and is refused. An empty DACL
+  grants access to nobody but the owner and passes.
+- **Messages** keep each check's current text on macOS. On Windows they
+  name the path, the account and SID that holds the access (the name from
+  `LookupAccountSid` when it resolves), and a fix in `icacls` form:
+  `icacls "<path>" /inheritance:r /grant:r "<user account>:F"` when the
+  entry is inherited, and `icacls "<path>" /remove:g "<account>"` when it
+  is explicit. They never say `chmod`. `cuttle check` reports a refused
+  configuration file as an error, as [0006 D3][d6-3] does.
+- **The password cache key** compares the previous file with
+  `os.SameFile`, its size, and its modification time, which replaces
+  `Dev` and `Ino` on both platforms.
+- **`O_NOFOLLOW` and `O_NONBLOCK`** for the `.bak` ([0009 D12][d9-12]):
+  on Windows, `sysx.NoFollow` is `FILE_FLAG_OPEN_REPARSE_POINT`, which
+  `os.OpenFile` accepts in its flag's high bits since Go 1.26, so a link
+  is opened as itself and refused by the existing not-a-regular-file
+  check, with the symbolic-link wording when the mode says so;
+  `sysx.NonBlock` is 0, because a Windows path names no FIFO.
+- **Umask.** `sysx.Umask077` is `syscall.Umask(0o077)` on darwin and does
+  nothing on Windows, where the creation rules above replace it.
+- Seam: `sysx.CheckFile(f, rule)` and `sysx.CheckPath(path, rule)` call
+  the OS layer, which returns `SecurityInfo{Owner, DACL, NullDACL, Dir,
+  Reparse}` with each entry as `ACE{Type, Flags, Mask, SID}`, and the pure
+  `checkSecurity(info, userSID, rule)` decides. The descriptor strings come
+  from the pure `privateSDDL(userSID, dir)`.
+
+GitHub's Windows runners run as administrators with UAC off, so a pass
+there does not prove the standard-user case; the outside tester checks it
+(W7, W8).
+
+### D6. Atomic write, directory sync, and log rotation
+
+[0004 D7][d4-7] holds on Windows with three changes
+([research 0004 §6][r4-6]):
+
+- **Replace.** `sysx.Replace(from, to)` is `os.Rename` on darwin. On
+  Windows it is `MoveFileEx` with `MOVEFILE_REPLACE_EXISTING` and
+  `MOVEFILE_WRITE_THROUGH`, retried while it fails with
+  `ERROR_ACCESS_DENIED` (5) or `ERROR_SHARING_VIOLATION` (32), for up to
+  2 s with waits from 10 ms doubling to 200 ms. Antivirus scanners and
+  indexers open new files briefly without delete sharing; Go's own tools
+  retry the same errors for the same reason. A program that keeps the
+  configuration open without delete sharing makes the save fail after
+  2 s with the target unchanged and the temporary file removed (step 6),
+  and the admin UI and `cuttle admin passwd` report the sharing violation.
+  The new file keeps the temporary file's owner-only DACL.
+- **Directory sync.** `sysx.SyncDir` opens and syncs the directory on
+  darwin, as today. On Windows it does nothing: `FlushFileBuffers` needs
+  write access, which a directory handle opened for reading lacks, so
+  every save would report `ErrNotSynced`; `MOVEFILE_WRITE_THROUGH` waits
+  for the rename to reach the disk instead.
+- **Log rotation.** The writer closes the current file, renames it to
+  `.1`, and opens a new one. When the rename fails, it reopens the same
+  path for appending and continues; [0006 D7][d6-7]'s failure rules, the
+  retry after a further 10 MiB, and the `log.rotation_failures` count are
+  unchanged. Closing first means that cuttle's own handle never blocks the
+  rename, on either platform. A viewer that holds a log file open without
+  delete sharing still blocks the shift of that file, which counts as a
+  failure. Rotation does not use `sysx.Replace`'s retry, because it holds
+  the log's lock.
+- **Crash output.** Nothing on Windows captures stderr as launchd does
+  ([0006 D7][d6-7]). On Windows, `cuttle serve` opens
+  `<state>\cuttle\crash.log` for appending with the file DACL and passes
+  it to `runtime/debug.SetCrashOutput` before it loads the configuration,
+  so a panic or fatal error leaves its trace there. Configuration errors
+  at start already go to the log ([0006 D5][d6-5] step 4). On macOS
+  nothing changes.
+
+### D7. Control socket
+
+The [0006 D4][d6-4] HTTP API stays, on an AF_UNIX stream socket, which
+Go supports on Windows 10 1803 and later ([research 0004 §7][r4-7]).
+
+- The socket's directory is created with the directory DACL of D5 and
+  checked with `PrivateDir`, by the server before it listens and by
+  `cuttle status`, `reload`, and `stop` before they dial. A failing
+  directory leaves `cuttle serve` running without the control socket and
+  makes the commands exit 1, as on macOS.
+- On Windows, cuttle does not `chmod` the socket after `bind`; the socket
+  file takes its DACL from the directory's inheritable owner-only entries
+  (assumption V3, check W8). "The connecting process should have write
+  permission on the socket", so another account gets no connection.
+- **Stale sockets.** A logoff or Task Scheduler's End terminates cuttle
+  without a shutdown (D8), so stale sockets are common on Windows. Some
+  Windows 10 builds do not mark socket files as reparse points, and Go
+  then reports them as regular files. On Windows, an entry at the socket
+  path that refuses a connection is removed as stale and logged at
+  `info`, unless it is a directory or a reparse point of another kind,
+  such as a symbolic link or a junction; only trusted principals can
+  create files in the private directory. On macOS the entry must still be
+  a socket.
+- If W8 shows that the socket file does not take the directory's DACL, or
+  that another account can connect, the control socket moves to a named
+  pipe with an explicit DACL, `PIPE_REJECT_REMOTE_CLIENTS`, and
+  `FILE_FLAG_FIRST_PIPE_INSTANCE`, on `x/sys/windows`; that is a new
+  record.
+- A second `cuttle serve` is detected by the socket probe, as on macOS.
+
+### D8. Stop request, signals, and shutdown
+
+Windows delivers no `SIGHUP`, delivers `SIGTERM` only for console close,
+logoff, and shutdown, and has no way for one process to ask another to
+stop gracefully ([research 0004 §8][r4-8]). A logon task without a console
+can therefore only be killed. A stop request on the control socket gives
+every platform the drain of [0006 D6][d6-6].
+
+- **`POST /v1/stop`** answers `202` with `{"pid": <pid>, "stopping":
+  true}`, writes the response, and then starts the shutdown of 0006 D6
+  with the full budget, as `SIGINT` does. Duplicate requests change
+  nothing. The log line is `msg=stopping cause=stop_request`; signals keep
+  `signal=<name>`. Another method on the path gets `405`.
+- **`cuttle stop [--timeout DURATION]`** checks the socket directory,
+  reads the instance's PID with `GET /v1/status`, and opens a watch on
+  that process before it sends the request: `OpenProcess` with
+  `SYNCHRONIZE` on Windows, and a kqueue `EVFILT_PROC` event with
+  `NOTE_EXIT` on darwin. A PID that Windows reuses after the exit can
+  then never be mistaken for the instance. It sends the request, requires
+  the `202`'s PID to equal the one it watches, waits for the exit, and
+  prints `stopped (pid N)` with exit status 0. The default timeout is
+  15 s, the formula's `stop_timeout`; when it passes, the command prints
+  that the instance is still running and exits 1. Without a reachable
+  socket it exits 1 and names the socket path, as `cuttle status` does.
+- On macOS under `brew services`, launchd restarts the service after
+  `cuttle stop`, because the service keeps it alive; the README says to
+  use `brew services stop` there.
+- **Reload.** `cuttle reload` and the admin UI's save reload on Windows;
+  `SIGHUP` stays registered and is never delivered.
+- **Signals on Windows.** Ctrl+C and Ctrl+Break arrive as `SIGINT` and get
+  the full budget. Closing the console window arrives as `SIGTERM`, and
+  Windows ends the process 5 s later, so `SIGTERM` on Windows gets a
+  shorter budget: 2.5 s for in-flight exchanges, 0.5 s for handlers, and
+  1 s for the statistics flush, 4 s in all. A second signal still exits at
+  once.
+
+  | Cause | Exchanges | Handlers | Statistics | Total |
+  | --- | --- | --- | --- | --- |
+  | darwin `SIGTERM`, `SIGINT`; any stop request; Windows `SIGINT` | 5 s | 1 s | 1 s | 7 s |
+  | Windows `SIGTERM` (console close) | 2.5 s | 0.5 s | 1 s | 4 s |
+
+  `drainBudget(goos, cause)` in `cmd/cuttle` is the pure selection.
+- **Without a drain.** At logoff and shutdown, Windows terminates
+  interactive processes without an event, and Task Scheduler's End calls
+  `TerminateProcess`. cuttle then loses at most the last 10 s of
+  statistics ([0005 D4][d5-4]); decision lines are already written, and
+  the next start replaces the stale socket (D7). The guide says to stop
+  with `cuttle stop`.
+
+### D9. Interface selection unavailable, and platform wording
+
+- **Validation.** Where `Platform.InterfaceSelection` is false, each of
+  these is an error at its key path and line, with one message, `is not
+  available on Windows: interface selection works only on macOS`:
+  every `[[interface]]` table (`interface[N]`), `proxy.interfaces`,
+  `rule[N].interfaces`, `upstream[N].interfaces`, and
+  `rule[N].bind_private` once design 0010's stage D has built it; whichever
+  of stage D and M5.4 lands second adds that key to this refusal. The other checks of those keys, such as
+  the MAC format, do not run there, so each key gets this one error.
+  `proxy.interface_attempt_timeout` and `proxy.interface_demotion` stay
+  valid and have no effect. `cuttle check`, `cuttle serve`, reload, and
+  the admin UI's review all use this validation.
+- **`cuttle interfaces`** on Windows parses its flags, prints `cuttle:
+  interface selection is not available on Windows; cuttle interfaces
+  works only on macOS` to stderr, prints nothing to stdout, and exits 1;
+  a bad flag still exits 2.
+- **Status and explain.** `interfaces` in `/v1/status` is empty, and the
+  text form shows no interface section, as without definitions.
+  `cuttle explain` prints `interfaces  system routing`.
+- **Serving.** On Windows, `cuttle serve` passes no interface source
+  (`Deps.Interfaces` nil), so no monitor runs, and `self` refreshes every
+  10 s ([0003 D11][d3-11]).
+- **Admin UI.** On Windows the navigation has no Interfaces entry;
+  `/interfaces` and `/interfaces/new` show the existing empty-state panel
+  with "Interface selection is not available on Windows" and "Direct
+  routes and upstreams follow Windows routing."; the rule, upstream, and
+  proxy forms render no interface field, so no form save writes one; and
+  the domains page has no interface filter. The panel uses an existing
+  component of the [0009][d9] visual system; the orchestrator decided that
+  these text and visibility changes need no prototype round.
+- **Wording.** `Platform.HostNoun` replaces "this Mac" in the starter
+  file, the admin templates, and messages: `this Mac` on darwin, `this
+  PC` on Windows. The starter's interface comment block is marked
+  `(macOS only)`. "BSD name" and `lo0` appear only on interface pages and
+  in `device` messages, which Windows never shows.
+- Design 0010's `resolved_cidrs` and `allow_remote_private` are portable
+  and work on Windows when their stages land; `bind_private` gets the
+  error above.
+
+### D10. Name resolution and the OS points of design 0010
+
+cuttle keeps `net.DefaultResolver` on Windows, never with `PreferGo`.
+Go then calls `GetAddrInfoW` through the DNS Client service, which
+applies the Name Resolution Policy Table (NRPT) and the adapters'
+servers; Go's own resolver would skip the NRPT and every adapter without a
+gateway ([research 0004 §5][r4-5]). Each of design 0010's
+[OS-specific points][d10-os]:
+
+| ID | Point | Windows | In M5 |
+| --- | --- | --- | --- |
+| OS-1 | System resolver and cache | `GetAddrInfoW` through the DNS Client service, which caches by TTL. A name goes first to the first server of the adapter with the lowest metric, and after 1 s to the first server of every adapter; smart multi-homed resolution may query all networks in parallel; the NRPT routes listed namespaces to their servers | Yes: decision lookups and direct dials resolve this way |
+| OS-2 | Lookup at the deadline | Go returns at the context deadline and lets `GetAddrInfoW` finish in its goroutine, with at most 500 calls at once, as darwin abandons `getaddrinfo` | Yes, unchanged |
+| OS-3 | `*net.DNSError` flags | Read in Go 1.27.4's `net/lookup_windows.go`: `IsNotFound` for `WSAHOST_NOT_FOUND` (11001), `DNS_ERROR_RCODE_NAME_ERROR` (9003), and `DNS_INFO_NO_RECORDS` (9501); `IsTimeout` only at the context deadline. `WSATRY_AGAIN` (11002) after the DNS Client's own retries, and most likely `WSANO_DATA` (11004) for a name without address records, set neither flag (assumption V15) | Yes; such a failure is a lookup error, not "not found" |
+| OS-4 | Address order | The system's prefix policy table (`netsh interface ipv6 show prefixpolicies`), an RFC 3484 sort | Yes; design 0010 D4 matches any address, so only dial order and the logged address change |
+| OS-5 | Binding and route scope | Not available: lists and `bind_private` are refused (D9). Later: `IP_UNICAST_IF` and `IPV6_UNICAST_IF`, whose strictness is unknown (W1), with Windows' built-in VPN disabling LAN default routes and filtering-platform kill switches blocking bound sockets (D16) | No |
+| OS-6 | Failover errors | The Winsock table of D3; a vanished index most likely fails `setsockopt` with `WSAEINVAL` or `WSAEADDRNOTAVAIL` (W2) | The table, yes; failover, no |
+| OS-7 | Local-network permission | None for desktop applications. The firewall filters inbound connections only by default, and Chrome's Local Network Access does not apply to proxied requests | Yes: nothing gates private dials |
+| OS-8 | Own addresses | `net.InterfaceAddrs` reads `GetAdaptersAddresses` and returns every unicast and anycast address of every adapter, down adapters and virtual ones (Hyper-V, WSL, VPN) included, so they are all `self`. No change notices in M5, so the cache refreshes every 10 s, and design 0010 D7's fresh read per remote direct dial does not depend on notices | Yes |
+| OS-9 | The route an unbound dial would follow | `GetBestRoute2` from `iphlpapi.dll` with no interface and no source address, not wrapped by `x/sys/windows` v0.49.0 and callable as a lazy procedure: the returned `MIB_IPFORWARD_ROW2` gives the prefix length, 0 for a default route and anything else specific, and the interface. Neighbor entries live in their own table (`GetIpNetTable2`), so the forwarding table holds no clones of the macOS kind, and an on-link destination returns its subnet's route; the table does hold host routes for the machine's own addresses, which are `self` and never reach the query (inference from the documented tables, for the probe of D16 to confirm) | No |
+| OS-10 | Interface state and notices | `GetAdaptersAddresses`, `GetIfEntry2Ex`, `GetIpForwardTable2`, and the three `Notify…Change` callbacks registered once (D16) | No |
+| OS-11 | Per-domain resolvers | The NRPT: an administrator runs `Add-DnsClientNrptRule -Namespace ".internal.example" -NameServers "192.0.2.53"`, which the system resolver, and so cuttle, honors | Yes, documented in the guide |
+
+Consequences that the guide states:
+
+- **Privacy.** On macOS every lookup goes to the primary network's
+  resolver. On Windows a name that the preferred adapter's first server
+  does not answer within a second reaches every connected network's
+  resolver, a VPN's or a tethered phone's included. Group Policy's
+  `DisableSmartNameResolution` (administrators) turns off the parallel
+  queries; the 1 s fallback stays.
+- **Design 0010 D5.** A decision lookup on Windows may be answered by any
+  adapter's server, or through the NRPT by the restricted network's own
+  servers. Name rules before address rules still keep listed names from
+  being resolved.
+- **Check W15** records which servers see a query, for the guide's text;
+  it is optional for M5.
+
+### D11. Running cuttle on Windows
+
+The stage that writes `docs/WINDOWS.md`, the Windows guide, uses these
+commands. They are Windows PowerShell 5.1 or
+PowerShell 7, as the user who runs cuttle, without elevation unless a
+step says administrator. The guide and the README never recommend
+disabling a security feature; they state the effect and leave the choice
+to the user.
+
+**Install.** The binary goes to `%LOCALAPPDATA%\Programs\cuttle`, the
+per-user programs folder, which keeps a stable path for the logon task and
+a firewall rule:
+
+```powershell
+$v    = "X.Y.Z"
+$arch = if ((Get-CimInstance Win32_Processor).Architecture -eq 12) { "arm64" } else { "amd64" }
+$zip  = "cuttle-$v-windows-$arch.zip"
+$base = "https://github.com/neutrospec/cuttle/releases/download/v$v"
+Set-Location "$env:USERPROFILE\Downloads"
+curl.exe -fLO "$base/$zip"
+curl.exe -fLO "$base/SHA256SUMS"
+(Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()   # must equal the line below
+Select-String -Path SHA256SUMS -SimpleMatch $zip
+Unblock-File $zip
+$dir = "$env:LOCALAPPDATA\Programs\cuttle"
+Expand-Archive -Path $zip -DestinationPath $dir -Force
+Get-ChildItem $dir | Unblock-File
+$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment", $true)
+$p = [string]$key.GetValue("Path", "", "DoNotExpandEnvironmentNames")
+if (($p -split ";") -notcontains $dir) {
+    $key.SetValue("Path", (@(@($p -split ";") | Where-Object { $_ }) + $dir) -join ";", "ExpandString")
+}
+$key.Close()
+$env:Path += ";$dir"   # this window; others after the next sign-in
+```
+
+`gh attestation verify $zip --repo neutrospec/cuttle` checks the build
+provenance for users with the GitHub CLI (D13). The user `Path` is
+edited through the registry, reading it unexpanded and writing it back as
+`REG_EXPAND_SZ`, because `[Environment]::SetEnvironmentVariable` would
+rewrite it as `REG_SZ` and freeze every `%VARIABLE%` entry in it. The
+registry write notifies no running program, so the new `Path` reaches
+other windows after the next sign-in; the last line adds it to the
+current one.
+
+**In a console.**
+
+```powershell
+cuttle init                                    # writes %LOCALAPPDATA%\cuttle\config.toml
+notepad "$env:LOCALAPPDATA\cuttle\config.toml"
+cuttle check
+cuttle admin passwd                            # then sign in at http://127.0.0.1:3129/
+cuttle serve                                   # Ctrl+C stops it with the full drain
+```
+
+From another window: `cuttle status`, `cuttle reload`, and `cuttle stop`.
+Closing the window also stops cuttle, with the shorter drain of D8.
+
+**At logon, with a per-user task.** Microsoft's task protocol
+documentation implies that a standard user may register a task for their
+own account without an administrator; research 0004 §9 labels this an
+inference, and assumption V7 and checklist A22 check it. The settings fix Task Scheduler's defaults: no
+72-hour limit, no stop or skipped start on battery, normal instead of
+below-normal priority (the default priority 7 runs the process in
+`BELOW_NORMAL_PRIORITY_CLASS`), one instance, and restarts after a
+failure:
+
+```powershell
+$exe  = "$env:LOCALAPPDATA\Programs\cuttle\cuttle.exe"
+$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+$action    = New-ScheduledTaskAction -Execute $exe -Argument "serve"
+$trigger   = New-ScheduledTaskTrigger -AtLogOn -User $user
+$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+$settings  = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) `
+    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -Priority 4 `
+    -MultipleInstances IgnoreNew -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName "cuttle" -Description "cuttle proxy" `
+    -Action $action -Trigger $trigger -Principal $principal -Settings $settings
+Start-ScheduledTask -TaskName "cuttle"
+```
+
+- `ExecutionTimeLimit` zero is `PT0S`, which lets the task run
+  indefinitely. `Get-ScheduledTask -TaskName cuttle` shows the settings.
+- The interactive task most likely opens a console window at logon
+  (research 0004 §9 rates this medium; checklist A22 checks it);
+  minimizing it is fine, and closing it stops cuttle. Stop with `cuttle stop`, not with
+  Task Scheduler's End or `Stop-ScheduledTask`, which terminate without a
+  drain. Start again with `Start-ScheduledTask -TaskName cuttle`.
+- Without a window: `-LogonType S4U` in place of `Interactive` runs the
+  task without a desktop. Whether a standard user may register it, and
+  whether `LOCALAPPDATA` and the control socket work for it, is
+  assumption V8; the guide offers it only after check W11 passes.
+- Whether a non-zero exit, such as an invalid configuration, counts as a
+  failure that Task Scheduler restarts is assumption V7; until W11
+  settles it, the guide says to run `cuttle check` after every edit and
+  to read `cuttle.log` when cuttle is not running.
+- Remove with `Unregister-ScheduledTask -TaskName cuttle -Confirm:$false`.
+
+**Upgrade.** `cuttle stop`, then the install commands with the new
+version (`Expand-Archive -Force` replaces `cuttle.exe`, which fails while
+it runs), then `cuttle check` and `Start-ScheduledTask -TaskName cuttle`.
+The changelog's "Upgrading" notes apply as on macOS.
+
+**Remove.**
+
+```powershell
+cuttle stop
+Unregister-ScheduledTask -TaskName "cuttle" -Confirm:$false
+$dir = "$env:LOCALAPPDATA\Programs\cuttle"
+Remove-Item -Recurse -Force $dir, "$env:LOCALAPPDATA\cuttle"
+$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment", $true)
+$p = [string]$key.GetValue("Path", "", "DoNotExpandEnvironmentNames")
+$key.SetValue("Path", (@(@($p -split ";") | Where-Object { $_ -and $_ -ne $dir }) -join ";"), "ExpandString")
+$key.Close()
+```
+
+With non-default `XDG_*` values, their `cuttle` directories remain; an
+administrator removes the firewall rule of a gateway.
+
+**Logs.** `%LOCALAPPDATA%\cuttle\cuttle.log`, with the decision log, and
+`crash.log` after a crash (D6). There is no launchd file.
+
+**Gateway role.** A non-loopback listener ([0003 D9][d3-9]) needs an
+inbound allow rule that an administrator creates. When a standard user
+starts such a listener, Windows may show a prompt, and whatever is chosen
+it creates block rules, which win over allow rules, so the administrator
+also removes them ([research 0004 §11][r4-11]). In an administrator
+PowerShell, with the gateway's listener and `proxy.remote.sources` as
+examples:
+
+```powershell
+$exe = "C:\Users\<user>\AppData\Local\Programs\cuttle\cuttle.exe"
+Get-NetFirewallApplicationFilter -Program $exe | Get-NetFirewallRule |
+    Where-Object { $_.Action -eq "Block" } | Remove-NetFirewallRule
+New-NetFirewallRule -DisplayName "cuttle gateway listener" -Direction Inbound -Action Allow `
+    -Program $exe -Protocol TCP -LocalAddress 198.51.100.6 -LocalPort 3128 `
+    -RemoteAddress 198.51.100.2 -Profile Any
+```
+
+The local and remote addresses confine the rule to the private link,
+whatever network profile Windows gives its adapter; `-RemoteAddress`
+takes the same sources as `proxy.remote.sources`, comma-separated.
+
+**Clients.**
+
+- Chrome and Edge use the system proxy (Settings, Network & internet,
+  Proxy, Manual proxy setup), or `--proxy-server=http://127.0.0.1:3128`.
+  A system proxy on `127.0.0.1` cuts packaged (Microsoft Store) apps off
+  the network, by Windows' design, so the guide prefers per-application
+  settings ([research 0004 §12][r4-12]).
+- `curl.exe -x http://127.0.0.1:3128 …` or `$env:HTTPS_PROXY`. Schannel
+  fetches certificate revocation data through WinHTTP's own proxy
+  setting, not cuttle's. On a machine that reaches the internet only
+  through cuttle, curl can run with `--ssl-revoke-best-effort`, or an
+  administrator can set `netsh winhttp set proxy 127.0.0.1:3128`. That
+  setting is machine-wide: Windows Update and the other services that run
+  as SYSTEM then depend on a per-user cuttle process and fail while the
+  user is signed out or cuttle is stopped, and packaged apps whose WinHTTP
+  traffic goes to a proxy on loopback lose it, by Windows' design
+  ([research 0004 §12][r4-12]). The guide states these effects and leaves
+  the choice to the user.
+
+**Limits** that the guide lists: no interface selection; refused remote
+connections answer after about 1–2 s (D3); logoff, shutdown, and End stop
+cuttle without a drain (D8); names may reach every network's resolver
+(D10); Smart App Control (D12); a socket path over 107 bytes (D4).
+
+### D12. Unsigned binaries
+
+The guide's section on running an unsigned binary, and the release notes
+(D13), say:
+
+- **Mark of the Web.** A browser marks a downloaded file with a
+  `Zone.Identifier` stream. `Unblock-File` removes it; the install
+  commands run it on the zip before extracting, so the extracted files
+  carry no mark either, and once more on the extracted files.
+- **SmartScreen.** A marked, unsigned file opened from Explorer shows
+  "Windows protected your PC"; "More info" and "Run anyway" start it.
+  Each new version starts again without reputation. Unblocked files do
+  not show it. Files started from a console most likely do not either,
+  by a secondary source (research 0004 §10), and nothing documents Task
+  Scheduler's case; the guide relies only on unblocking.
+- **Smart App Control.** Where Smart App Control is on, Windows blocks
+  every unsigned executable without positive reputation, wherever it came
+  from, and offers no exception for one file. cuttle does not run on such
+  a machine. Its state is in Windows Security, App & browser control,
+  Smart App Control. Turning it off affects the whole machine; the guide
+  states that and does not recommend it.
+- **Antivirus.** Go binaries draw false positives. Verify the download
+  with `SHA256SUMS` and the attestation first; a detection can be reported
+  to the vendor, for Microsoft Defender through Microsoft's file
+  submission page.
+
+### D13. Release assets
+
+#### Where the build runs
+
+| | A: workflow in `neutrospec/cuttle` on the tag | B: the orchestrator builds locally and uploads with `gh release` |
+| --- | --- | --- |
+| Provenance | `actions/attest-build-provenance`, the build-provenance form of the `actions/attest` that the bottles use ([0006 D8][d6-8]), signs each zip's digest for the workflow, commit, and tag through Sigstore; users run `gh attestation verify` | None that a user can verify, unless the user signs with a credential of their own |
+| Reproducibility | Pinned Go on a clean runner and a deterministic zip tool; the asset check rebuilds locally and records whether the binaries match (V13), as an observation | Depends on the local toolchain and checkout; the tool refuses a dirty tree, but nothing records the environment |
+| Credentials | On GitHub, only the workflow's `GITHUB_TOKEN`, limited to this repository and declared per job. Locally, the user's `gh` token, which the asset check uses to read the draft and the publish step to publish it | The user's `gh` token for reading, uploading, and publishing at every release |
+| Push rule | One push of the workflow to `main` (approved); the tag push that each release already makes starts it; it creates no ref. Publishing the draft is one new approved step | A new kind of outward action, uploading assets with the user's credentials, at every release |
+
+**Decision: A.** It gives users verifiable provenance, builds nothing on
+the local machine, and keeps the rule that agents push only `main` and
+tags to `origin`. The workflow creates a draft, so the asset check, the
+outside tester's Part A (D15), and the user's approval all come before
+the release page lists the assets. A draft is not secret, though: anyone
+signed in to GitHub can download a public repository's workflow
+artifacts, so the build job keeps its artifact for one day
+(`retention-days: 1`), and the attestations put the zips' digests on
+Sigstore's public log when the workflow runs.
+
+#### The workflow
+
+`.github/workflows/windows-release.yml`:
+
+- **Triggers.** `push` of a tag matching `v*`, and `workflow_dispatch`
+  with two inputs: `ref` (required), a tag `vX.Y.Z` or `main`, and
+  `dry_run` (boolean, default `true`). `dry_run=false` requires `ref` to
+  be a tag. A dispatch runs the workflow file of `main` against `ref`.
+- **Permissions.** `permissions: {}` at the workflow level, and each job
+  declares its own. Before the first release, the user sets the
+  repository's default workflow permission to read.
+- **Hygiene.** Every third-party action is pinned to a full commit SHA
+  with its version in a comment, `actions/setup-go` runs with
+  `cache: false`, and checkouts use `persist-credentials: false`. `ref` is
+  validated against `^v[0-9]+\.[0-9]+\.[0-9]+$` or `main` before any use
+  and reaches scripts only through environment variables.
+
+Jobs:
+
+1. **build** (`ubuntu-24.04`, `contents: read`): check out `ref` with
+   `fetch-depth: 0`, which the ancestor check needs, and its tag visible,
+   and fetch `main`. For a tag: fail at once when
+   `gh api repos/neutrospec/cuttle/releases/tags/<tag>` finds a published
+   release, which this job's read token can see; require the tag's commit
+   to be an ancestor of `origin/main`, so that no tag on an unreviewed
+   branch is built for release; and require a `## [X.Y.Z]` section in
+   `CHANGELOG.md`. Set up Go 1.27.4 with `GOTOOLCHAIN=local`; run
+   `GOOS=windows go vet ./...` for both architectures; run
+   `go run ./tools/release build -ref "$REF" -out "$RUNNER_TEMP/dist"`,
+   which builds outside the checkout, zips, writes `SHA256SUMS` and the
+   notes, and verifies its own output; upload `$RUNNER_TEMP/dist` as an
+   artifact with `retention-days: 1`.
+2. **smoke** (matrix `windows-2025` and `windows-11-arm`,
+   `contents: read`): download the artifact, check `SHA256SUMS` with
+   `Get-FileHash`, and extract the zip of the runner's architecture. Set
+   every `XDG_*` variable to a directory under `%TEMP%`, which is on `C:`:
+   the images' `D:` drive, which holds `RUNNER_TEMP`, moves to ReFS on
+   2026-11-30, and AF_UNIX there is unverified. Make the runtime
+   directory private with `icacls`, then require:
+   - `cuttle version` prints `cuttle X.Y.Z`, or the snapshot version of a
+     dry run on `main`;
+   - `cuttle init` and `cuttle check` exit 0;
+   - after `icacls <config> /grant *S-1-5-11:(M)`, `cuttle check` exits 1,
+     and after `icacls <config> /remove:g *S-1-5-11`, 0;
+   - a configuration with `proxy.default = "block"` on `127.0.0.1:18128`
+     and `admin.listen = ""` serves, and `curl.exe -x` with a `CONNECT`
+     gets `403`;
+   - `cuttle status --json` exits 0 and reports `stats` as `enabled`
+     (V11, on both architectures);
+   - `cuttle stop` exits 0, the process is gone, and the log ends with
+     `msg=stopped`.
+3. **attest** (`ubuntu-24.04`; needs smoke; skipped for a dry run;
+   `contents: read`, `id-token: write`, `attestations: write`): attest
+   both zips.
+4. **release** (`ubuntu-24.04`; needs attest; skipped for a dry run;
+   `contents: write`): list every release with `gh api --paginate`,
+   drafts included, which only a token with write access sees, and fail
+   if one has the tag; otherwise run
+   `gh release create "$TAG" --draft --verify-tag --title "cuttle X.Y.Z" --notes-file notes.md`
+   with the two zips and `SHA256SUMS`. `--verify-tag` makes the command
+   fail instead of creating a missing tag. The job never replaces or
+   deletes a release.
+
+A dry run on `main` stamps `snapshot-<12 hex digits of the commit>` as
+the version and runs build and smoke only. M5.6 dispatches one after it
+lands.
+
+**Failures and fixes.**
+
+- A failure before the release job leaves no release.
+- A defect in the workflow or its infrastructure, such as a runner outage
+  or an error in the workflow file, is fixed on `main`. Any draft that the
+  failed run left is deleted first by the approved step below, and then
+  the tag is dispatched again with `dry_run=false`, with the user's
+  approval. The new run rebuilds from the unchanged tagged tree, but
+  nothing assumes that its binaries equal the earlier ones: the new
+  draft goes through the whole asset check again, and an earlier Part A
+  result carries over only when the new `SHA256SUMS` equals the tested
+  one; otherwise the tester runs Part A again.
+- A defect in the tagged tree, found by the smoke job, the asset check,
+  or Part A, is never rebuilt under the same tag. The fix lands on `main`
+  and ships as the next patch version; the tag stays, and its draft is
+  deleted.
+- Deleting a draft is one narrow step: the user deletes it on the release
+  page, or approves the orchestrator running, for the release ID that the
+  listing gave for the tag,
+  `gh api repos/neutrospec/cuttle/releases/<id> --jq .draft`, which must
+  print `true`, and then
+  `gh api -X DELETE repos/neutrospec/cuttle/releases/<id>`. Never by tag
+  name, never with the tag, and never for a published release.
+- A version whose draft is deleted gets no GitHub release. The tap may
+  still ship it for macOS ([0006 D8][d6-rp]); the changelog of the next
+  patch version says that its Windows assets replace the withdrawn ones.
+
+#### Names and contents
+
+- `cuttle-X.Y.Z-windows-amd64.zip` and `cuttle-X.Y.Z-windows-arm64.zip`,
+  each holding, flat and in this order, `cuttle.exe`, `LICENSE`, and
+  `README.txt`.
+- `SHA256SUMS`: one `<64 hex digits>  <zip name>` line per zip, sorted by
+  name, LF line endings.
+- Every zip entry carries the tagged commit's time in UTC, is deflated,
+  and has no extra field besides Go's extended timestamp, so
+  `tools/release` writes identical bytes for identical inputs.
+- `README.txt`:
+
+  ```text
+  cuttle X.Y.Z for Windows (<arch>)
+
+  cuttle is an explicit HTTP and HTTPS forward proxy with rule-based
+  routing. Run "cuttle help" for its commands.
+
+  Install, start at logon, upgrade, and remove:
+  https://github.com/neutrospec/cuttle/blob/vX.Y.Z/docs/WINDOWS.md
+
+  This build is not code-signed. Where Smart App Control is on, Windows
+  blocks it. Check the download against SHA256SUMS on the release page.
+
+  LICENSE holds the MIT licence.
+  ```
+
+#### Build flags
+
+```sh
+CGO_ENABLED=0 GOOS=windows GOARCH=<amd64|arm64> GOAMD64=v1 GOARM64=v8.0 \
+GOTOOLCHAIN=local GOFLAGS=-mod=readonly \
+go build -trimpath -buildvcs=true -ldflags="-s -w -X main.version=X.Y.Z" \
+  -o <out>/cuttle.exe ./cmd/cuttle
+```
+
+- `-trimpath` removes file system paths from the binary, which the
+  privacy rule requires; `-s -w` matches the formula's `std_go_args`.
+  `-X main.version` sets what `cuttle version` prints, which the smoke job
+  checks on Windows.
+- `-buildvcs=true` fails without a checkout and records `vcs.revision`,
+  `vcs.modified`, and `vcs.time`, which Go writes in UTC (Go 1.27.4's
+  `cmd/go/internal/load/pkg.go`), so no local time zone enters the
+  binary. At a clean checkout whose `HEAD` carries the tag, Go also stamps
+  the main module's version, `Main.Version`, as `vX.Y.Z`; without the tag
+  it records a pseudo-version, and with uncommitted or untracked files it
+  appends `+dirty`. The bytes of a build therefore depend on the tags its
+  checkout sees, and a build made before the tag differs from the
+  release (D15).
+- `-out` must lie outside the checkout, because an untracked `dist/`
+  inside it would set `vcs.modified=true`. `tools/release` refuses an
+  output directory inside the repository and checks that
+  `git status --porcelain` is empty before and after the build.
+- `tools/release verify` reads each binary with `debug/buildinfo` and
+  requires `Main.Version` to be `vX.Y.Z` for a release, or a
+  pseudo-version of `HEAD` for a dry run; `vcs.revision` equal to the
+  commit; `vcs.modified=false`; `-trimpath=true`; `CGO_ENABLED=0`;
+  `GOOS=windows`; the zip's `GOARCH`; and the pinned Go version. Build
+  info omits `-ldflags` under `-trimpath` (go.dev/issue/52372), so
+  `verify` does not read the `-X` value; `Main.Version` at a clean tagged
+  `HEAD` proves the tag instead. `verify` also fails when the binary
+  contains, as text, the build's working directory, `HOME`, `GOROOT`,
+  `GOPATH`, or `GOMODCACHE`.
+
+#### Release notes
+
+`tools/release notes X.Y.Z` writes the release body: the `CHANGELOG.md`
+section for the version, with relative links rewritten to
+`https://github.com/neutrospec/cuttle/blob/vX.Y.Z/…`, followed by:
+
+```markdown
+## Windows
+
+Windows builds for x64 (amd64) and Arm64 are attached:
+`cuttle-X.Y.Z-windows-amd64.zip` and `cuttle-X.Y.Z-windows-arm64.zip`.
+They need Windows 10 22H2 or Windows 11. Install, start at logon, and
+the limits on Windows are in the
+[Windows guide](https://github.com/neutrospec/cuttle/blob/vX.Y.Z/docs/WINDOWS.md).
+Interface selection works only on macOS.
+
+The builds are not code-signed. SmartScreen may warn when a downloaded
+file is opened from Explorer, and Windows blocks cuttle where Smart App
+Control is on. Check a download with `Get-FileHash -Algorithm SHA256`
+against `SHA256SUMS`, or with
+`gh attestation verify <zip> --repo neutrospec/cuttle`.
+
+On macOS, `brew upgrade cuttle` installs this version once the tap has
+published its bottles.
+```
+
+#### The release asset check
+
+Assets are a new kind of published content that `scripts/publish-scan`
+does not see: it scans refs and blobs, and it does not decode zip files.
+`scripts/release-asset-check`, a POSIX `sh` script, covers them. The
+orchestrator runs it from the main checkout's root, which holds `.env`:
+
+```text
+sh scripts/release-asset-check [--show] vX.Y.Z                               draft
+sh scripts/release-asset-check [--show] --published vX.Y.Z <SHA256SUMS>     after publication
+sh scripts/release-asset-check --dir <directory> vX.Y.Z <tree>              offline, for tests
+```
+
+Its inputs come from the environment, or else from the main checkout's
+`.env`, as `scripts/publish-scan` reads its own:
+`CUTTLE_PUBLISH_SCAN_PATTERNS`, which must not be empty, and
+`CUTTLE_RELEASE_ACCEPTED_TEXTS`, the texts accepted by the triage below,
+separated by `;` or newlines, which may be empty. M5.1 adds the second
+variable to `.env.example` with a placeholder.
+
+1. **Precondition and the release.** The tag's push has had its
+   post-push `scripts/publish-scan` of `origin`, which showed no match
+   beyond those OI-0004 accepts (AGENTS.md); the binary scan in step 6
+   relies on it for cuttle's own strings. Check that the pattern
+   compiles. Resolve the tag's commit and require it to be an ancestor of
+   `origin/main`. With `gh api --paginate`, drafts included, require
+   exactly one release for the tag, a draft (or, with `--published`, a
+   published release), with exactly the two zips and `SHA256SUMS`, and
+   download them into a new temporary directory.
+2. **Checksums and contents.** Check `SHA256SUMS` against the files.
+   With `--published`, also require it to equal the `SHA256SUMS` file
+   given, the one that the draft check kept and the tester's hashes
+   matched, so that the published zips are the tested ones. Require each
+   zip to hold exactly `cuttle.exe`, `LICENSE`, and `README.txt`, and
+   extract each into its own new directory.
+3. **Build info.** Run `go run ./tools/release verify` on each
+   `cuttle.exe`, and require `LICENSE` to equal the tag's.
+4. **Worktree.** Add a detached temporary worktree at the tag, which the
+   next steps read and which is removed on exit.
+5. **Text scan.** Count the pattern matches with `/usr/bin/grep -a -i -E`
+   in the C locale in `README.txt`, `LICENSE`, `SHA256SUMS`, the release
+   title and body, the asset names, and the output of `go version -m` for
+   each binary. Every count must be 0.
+6. **Binary scan** of each `cuttle.exe` with the worktree as its tree,
+   below. It must exit 0.
+7. **Reproduce, as an observation.** In the worktree, run
+   `tools/release build` with Go 1.27.4 and print, per architecture,
+   whether `cuttle.exe` has the downloaded binary's SHA-256 (V13). A
+   mismatch is recorded in the task report and in
+   [OPEN_ISSUES.md](../OPEN_ISSUES.md) and does not fail the check: the
+   tested binary is the published one by identity (D15), and the
+   attestation shows where it was built.
+8. **Attestations.** With `--published`, run `gh attestation verify` for
+   each zip against `neutrospec/cuttle`.
+9. Print `release asset check: pass` and exit 0 only when steps 1–6 and
+   8 passed; exit 1 for a finding and 2 for a usage or setup error,
+   including an input that is missing, unreadable, or empty, and any
+   command that fails.
+
+**Binary scan.** The patterns also match the Go runtime, the standard
+library, and the dependencies, not only cuttle's own data: a Windows
+binary embeds Windows' time-zone names, more than a hundred
+"… Standard Time" strings in package `time`, among them the name of the
+zone that a local time-zone marker pattern describes, and short
+case-insensitive patterns can match arbitrary bytes in a binary of about
+15 MB. The scan therefore compares the distinct matched texts of the
+binary with those of a baseline: a program that blank-imports every
+package `cmd/cuttle` links except cuttle's own, built from the tag's
+`go.mod` and `go.sum` with the same toolchain, flags, and architecture.
+The asset check runs exactly this script, and M5.1 runs it by hand
+(H20):
+
+```sh
+# binary-scan.sh [--show] <cuttle.exe> <amd64|arm64> <tree>
+#
+# <tree> is a clean checkout at the commit the binary came from, such as
+# the asset check's temporary worktree at the tag. Run with sh from the
+# main checkout's root, which holds .env. Exit status: 0 no new text;
+# 1 an unexplained new text, or a new text that occurs in <tree>; 2 a
+# usage or setup error. --show prints the texts behind a 1 to stderr.
+set -eu
+export LC_ALL=C
+grep=/usr/bin/grep
+finding=0 d=
+trap 'rc=$?; [ -z "$d" ] || rm -rf "$d"; [ "$rc" -eq 0 ] || [ "$finding" -eq 1 ] || rc=2; exit "$rc"' EXIT
+die() { echo "binary-scan: $*" >&2; exit 2; }
+show=0
+if [ "${1-}" = "--show" ]; then show=1; shift; fi
+[ "$#" -eq 3 ] || die "usage: binary-scan.sh [--show] <cuttle.exe> <amd64|arm64> <tree>"
+exe=$1 arch=$2 tree=$3
+case $arch in amd64 | arm64) ;; *) die "unknown architecture: $arch" ;; esac
+[ -f "$exe" ] && [ -r "$exe" ] && [ -s "$exe" ] || die "$exe is not a readable, non-empty file"
+[ -f "$tree/go.mod" ] && [ -f "$tree/go.sum" ] || die "$tree is not a cuttle checkout"
+st=$(git -C "$tree" status --porcelain) || die "git status failed in $tree"
+[ -z "$st" ] || die "$tree is not clean"
+
+# setting NAME: the environment's value, else the one in ./.env, read in a
+# subshell, as scripts/publish-scan reads its inputs.
+setting() {
+	eval "v=\${$1-}"
+	if [ -z "$v" ] && [ -f .env ]; then
+		v=$(. ./.env >/dev/null 2>&1 || exit 2; eval "printf '%s' \"\${$1-}\"") ||
+			die "cannot read $1 from ./.env"
+	fi
+	printf '%s' "$v"
+}
+norm() {
+	tr 'A-Z' 'a-z' | sed -e 's/^[[:punct:][:space:][:cntrl:]]*//' \
+		-e 's/[[:punct:][:space:][:cntrl:]]*$//' -e '/^$/d' | sort -u
+}
+p=$(setting CUTTLE_PUBLISH_SCAN_PATTERNS)
+[ -n "$p" ] || die "CUTTLE_PUBLISH_SCAN_PATTERNS is empty or unset"
+rc=0
+printf '' | "$grep" -a -i -E -e "$p" >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 1 ] || die "CUTTLE_PUBLISH_SCAN_PATTERNS does not compile"
+accepted=$(setting CUTTLE_RELEASE_ACCEPTED_TEXTS)
+want=$(go version "$exe") || die "go version cannot read $exe"
+want=${want##*: }
+have=$(go env GOVERSION) || die "go env failed"
+[ "$want" = "$have" ] || die "$exe was built with $want, but go is $have"
+
+d=$(mktemp -d) || die "mktemp failed"
+printf '%s\n' "$accepted" | tr ';' '\n' | norm >"$d/accepted.txt"
+mkdir "$d/mod" || die "mkdir failed"
+cp "$tree/go.mod" "$tree/go.sum" "$d/mod/" || die "cannot copy go.mod and go.sum"
+(cd "$tree" && CGO_ENABLED=0 GOOS=windows GOARCH="$arch" go list -deps ./cmd/cuttle) >"$d/deps" ||
+	die "go list failed"
+rc=0
+"$grep" -v -E '^github\.com/neutrospec/cuttle(/|$)|(^|/)internal(/|$)|^vendor/' "$d/deps" >"$d/imports" || rc=$?
+[ "$rc" -eq 0 ] || die "no package for the baseline"
+{
+	echo 'package main'
+	sed 's/.*/import _ "&"/' "$d/imports"
+	echo 'func main() {}'
+} >"$d/mod/main.go" || die "cannot write the baseline"
+(cd "$d/mod" && CGO_ENABLED=0 GOOS=windows GOARCH="$arch" GOFLAGS=-mod=readonly \
+	go build -trimpath -ldflags='-s -w' -o "$d/baseline.exe" .) || die "the baseline build failed"
+[ -s "$d/baseline.exe" ] || die "the baseline is empty"
+
+# found FILE OUT: the distinct matched texts of FILE, normalized. The first
+# pass keeps the matching lines, so that the slow -o pass reads only those.
+found() {
+	rc=0
+	"$grep" -a -i -E -e "$p" "$1" >"$d/lines" || rc=$?
+	[ "$rc" -le 1 ] || die "grep failed on $1"
+	rc=0
+	"$grep" -a -i -o -E -e "$p" "$d/lines" >"$d/raw" || rc=$?
+	[ "$rc" -le 1 ] || die "grep -o failed on $1"
+	norm <"$d/raw" >"$2"
+}
+found "$exe" "$d/exe.txt"
+found "$d/baseline.exe" "$d/baseline.txt"
+comm -23 "$d/exe.txt" "$d/baseline.txt" >"$d/new.txt"
+comm -12 "$d/new.txt" "$d/accepted.txt" >"$d/known.txt"
+comm -23 "$d/new.txt" "$d/accepted.txt" >"$d/unknown.txt"
+: >"$d/intree.txt"
+while IFS= read -r t; do
+	rc=0
+	git -C "$tree" grep -q -F -i -e "$t" HEAD -- || rc=$?
+	case $rc in
+	0) printf '%s\n' "$t" >>"$d/intree.txt" ;;
+	1) ;;
+	*) die "git grep failed in $tree" ;;
+	esac
+done <"$d/new.txt"
+n() { wc -l <"$1" | tr -d ' '; }
+echo "distinct texts: binary $(n "$d/exe.txt"), baseline $(n "$d/baseline.txt")," \
+	"new $(n "$d/new.txt"), accepted $(n "$d/known.txt"), unexplained $(n "$d/unknown.txt")," \
+	"in the tree $(n "$d/intree.txt")"
+if [ -s "$d/unknown.txt" ] || [ -s "$d/intree.txt" ]; then
+	if [ "$show" -eq 1 ]; then
+		sed 's/^/unexplained: /' "$d/unknown.txt" >&2
+		sed 's/^/in the tree: /' "$d/intree.txt" >&2
+	fi
+	finding=1
+	exit 1
+fi
+```
+
+- **Failing closed.** Every command whose failure would hide a match
+  either has its status checked or runs under `set -e`, and the `EXIT`
+  trap turns every non-zero status other than the deliberate finding
+  into 2. `grep` writes its output to a file and its status is checked
+  for 0 or 1, never read through a pipeline, which would mask a 2
+  ([LESSONS](../LESSONS.md), 2026-11-25, strict gate script under
+  `sh`). An input that is missing, unreadable, or empty, an unclean tree,
+  a failing `go list`, `go build`, or `git grep`, and a toolchain other
+  than the binary's all exit 2.
+- **Time.** BSD `grep -o` with a long alternation reads about 51 s per
+  MB, so the first pass keeps only the matching lines and `-o` reads
+  those. The review measured 11 s and 22 s for the two passes over 8 MB,
+  with the same output as one pass, so the four scans of a release, each
+  binary and its baseline, take about five minutes.
+- **Normalizing.** Texts are lowercased, and only punctuation, white
+  space, and control bytes are trimmed from their ends, so that texts
+  with non-ASCII bytes stay distinct (OI-0006 X-R2). The matched texts,
+  never the bytes around them, are compared, so the result does not
+  depend on how the linker lays out strings.
+- **What the baseline can hide.** A text that cuttle's own code adds and
+  that the baseline also contains, such as a copy of a public string,
+  is not new. cuttle's own source is covered instead by the tag's
+  post-push `scripts/publish-scan`, which step 1 requires.
+
+**Triage** of each new text, which the scan prints to the operator's
+terminal only with `--show`, in this order:
+
+1. It occurs in the tagged tree (`git grep -F -i` at the tag, binary
+   files included), which the script checks for every new text, accepted
+   ones included, and OI-0004 does not accept that match: a leak in the
+   repository that `scripts/publish-scan` should have caught. Stop, do not
+   publish, and handle it as OI-0004 handles a pre-push match.
+2. It occurs in the source of a module that `go version -m` lists for the
+   binary, at that version in the module cache, or in `GOROOT`: public
+   code that the baseline does not link.
+3. Each of its occurrences in the binary has fewer than 8 printable bytes
+   among the 16 bytes before it and the 16 after it: noise in binary
+   data.
+4. Anything else stops the release until it is explained.
+
+For cases 2 and 3, the user decides whether to accept the text before
+publication. An accepted text goes into `CUTTLE_RELEASE_ACCEPTED_TEXTS`
+in the main checkout's `.env`, and nowhere else. OI-0004, the task
+report, and every other tracked or shared record name only a generic
+description, such as "the local time-zone marker", the module or
+`GOROOT` package, and a count, never the text or the pattern it
+matched. An accepted text stays accepted for later releases while it
+matches and stays out of the tree. Nobody shortens the patterns or skips
+the scan to make it pass.
+
+#### Release procedure
+
+The [0006 D8 release procedure][d6-rp] gains these steps for every tag.
+The tap's steps do not change and may run alongside them.
+
+1. Before the tag: `CHANGELOG.md` has the version's section, and the
+   commit to tag is on `main` and has passed T0 including the Windows
+   cross-checks. Before the first Windows release, the user sets the
+   repository's default workflow permission to read and, if Q4 is
+   accepted, enables immutable releases.
+2. The approved push of `vX.Y.Z`, followed by its post-push
+   `scripts/publish-scan` of `origin`, starts `windows-release.yml`. When
+   it succeeds, a draft release exists.
+3. Run `sh scripts/release-asset-check vX.Y.Z`; it must pass. Keep the
+   draft's `SHA256SUMS`.
+4. When D15 asks for it, as for the first Windows release: download the
+   draft's zips and `SHA256SUMS` with `gh release download vX.Y.Z`; the
+   user sends them to the outside tester; the hashes that the tester
+   reports from checklist step A3 must equal the kept `SHA256SUMS`, and
+   Part A must pass.
+5. With the user's approval, publish the draft with
+   `gh release edit vX.Y.Z --draft=false`.
+6. Run `sh scripts/release-asset-check --published vX.Y.Z <kept SHA256SUMS>`;
+   it must pass.
+
+Agents never upload or replace release assets, never create a release
+outside the workflow, never delete a published release, and delete a
+draft only by the approved step under Failures and fixes. A release is
+not a ref, so the rule that `origin` receives only `main` and tags is
+unchanged, and `scripts/publish-scan` still runs on `origin` after every
+push.
+
+#### macOS binaries
+
+Not proposed. The user did not ask for them, and Homebrew's attested
+bottles already serve macOS. A raw macOS binary would need notarization
+to open without Gatekeeper's quarantine prompt. If wanted later, the same
+workflow can attach `cuttle-X.Y.Z-darwin-arm64.tar.gz` built on a macOS
+runner.
+
+### D14. Gates
+
+**T0 on macOS** gains, after the existing commands of
+[0007 D7][d7-7], in `scripts/gate t0`:
+
+```sh
+# next to the existing deps=$(mktemp), whose trap now removes both files:
+wdeps=$(mktemp)
+trap 'rm -f "$deps" "$wdeps"' EXIT
+for arch in amd64 arm64; do
+	GOOS=windows GOARCH=$arch CGO_ENABLED=0 go build ./...
+	GOOS=windows GOARCH=$arch go vet ./...
+done
+GOOS=windows GOARCH=amd64 go list -deps ./cmd/cuttle >"$wdeps"
+rc=0
+grep -E 'internal/testenv|^golang\.org/x/net/' "$wdeps" || rc=$?
+test "$rc" -eq 1
+out=$(CGO_ENABLED=1 GOOS=windows GOARCH=amd64 go list -deps -f '{{if .CgoFiles}}{{.ImportPath}}{{end}}' ./cmd/cuttle)
+test -z "$out"
+```
+
+- `go vet` type-checks test files as well, so every test compiles for
+  Windows (D2). The existing `trap` gains `$wdeps` rather than being
+  replaced, so `$deps` is still removed, and the capture rules of
+  0007 D7 apply.
+- The unit tests of the Windows logic are untagged and run in the
+  existing `go test -short ./...` on macOS.
+- T0 applies to every change that touches Go code, as today. T1 and T2
+  stay on macOS; the binary tests gain `cuttle stop` (D8).
+- `GOOS=windows go test` is not run on macOS; a Windows test binary needs
+  Windows.
+
+**Optional Windows CI** (stage M5.7, the user's decision, Q2):
+`.github/workflows/windows-test.yml` on `push` to `main` and on
+`workflow_dispatch`, with the matrix `windows-2025` and `windows-11-arm`:
+Go 1.27.4 pinned, `go vet ./...`, `go build ./...`, and
+`go test -short -count=1 ./...`, including the windows-only tests of D2
+and D5. Tests that rely on Unix modes, `/tmp`, or Unix-only APIs either
+gain a Windows form or skip with a reason that names the assumption, and
+the job prints the skip list. It runs only after a push to `main`, and
+every push needs the user's approval, so its result is evidence after
+landing: a failure reopens the task that landed the change or opens a new
+one. Without `-race` at first, because the race detector needs cgo on
+windows/amd64 and does not exist on windows/arm64. The runners are
+administrators with UAC off (D5). Socket tests keep their files under
+`%TEMP%` on `C:`, because the images' `D:` drive moves to ReFS on
+2026-11-30 and AF_UNIX there is unverified.
+
+### D15. Outside tester and milestone close
+
+- The [Windows checklist](../WINDOWS_CHECKLIST.md) turns W1–W16 into
+  steps. Part A, steps A1–A23, covers what M5 delivers: W4 and W7–W14,
+  plus Smart App Control, the stop request, console close, the stale
+  socket, and statistics on Arm64. Part B covers the later interface
+  stage: W1–W3 and W6 with a probe, and W5 and W15, which can run now.
+  W16 is the CI job of D14, not a tester step.
+- The tester works as a standard user in a sandbox under
+  `%USERPROFILE%\cuttle-check`, on ports 18128 and 18129, and reports pass,
+  fail, or skip per step with short notes, never a MAC address, IP
+  address, user name, host name, or network name. The orchestrator
+  records the results in the [compatibility matrix](../COMPATIBILITY.md)
+  under a new Windows section, and defects become findings of the task
+  that owns the code.
+- **The tester tests the draft's own zips** (option (b) of Q1, the
+  recommendation). The tag is pushed, the workflow builds the draft, the
+  asset check passes, and the user sends the draft's zips and
+  `SHA256SUMS` to the tester; the draft is published only after Part A
+  passes (D13, release procedure steps 3–6). Publishing a draft does not
+  change its assets, and the published check requires their SHA-256 to be
+  the tested ones, so the published binary is the tested one by identity.
+  A build made elsewhere could not show that, because the version Go
+  stamps depends on the tags the checkout sees, and a build before the
+  tag differs from the release (D13). V13 therefore gates nothing.
+- **The cost:** a public tag `vX.Y.Z` exists before the Windows test
+  passes, although no Windows asset is published until it does.
+- **When Part A fails**, the same tag is not built again. The fix lands
+  on `main` and ships as the next patch version, which the tester tests
+  the same way, and the failed version's draft is deleted by the approved
+  step of D13.
+- **When the tester runs.** For the first Windows release, and for every
+  later release whose changes since the last tested release touch a
+  `_windows.go` file, `internal/sysx`, or a decision of this record.
+  Other releases rely on T0, the smoke job, and the asset check, and the
+  release procedure skips step 4.
+- **M5 closes** when every stage has landed with its evidence, the smoke
+  job has passed on both runners, and Part A's required steps pass on at
+  least one Windows 11 machine as a standard user, on the draft of the
+  first Windows release. As [AGENTS.md][agents] allows, the next
+  milestone's work may run while the tester works.
+
+### D16. Later: interface selection on Windows
+
+Interface selection comes in its own milestone after Part B of the
+checklist, with a probe that the project sends the tester. In outline
+([research 0004 §2][r4], [§3][r4-3]):
+
+1. **Evidence first.** A small probe, `tools/winprobe`, never linked into
+   cuttle, prints the adapter rows (W5), sets `IP_UNICAST_IF` in both byte
+   orders (W3), dials bound to one interface and reports the error, its
+   timing, and the local address (W1, W2), and logs the three change
+   notices with timestamps (W6).
+2. **Identity and kind.** `mac` stays the primary key; `device` matches
+   the adapter alias that `cuttle interfaces` shows, with the warning that
+   users can rename it. Kind comes from `PhysicalMediumType` (802.11 →
+   `wifi`, WirelessWan → `cellular`, 802.3 → `wired`), then `IfType`, with
+   adapters without the hardware and connector flags as `other`.
+3. **Online state.** `OperStatus` up, a usable unicast address, and a
+   default route on the interface in `GetIpForwardTable2` that
+   `DisableDefaultRoutes` does not disable. "Primary" becomes the lowest
+   effective metric for the family.
+4. **Notices.** `NotifyIpInterfaceChange`,
+   `NotifyUnicastIpAddressChange`, and `NotifyRouteChange2`, each
+   registered once per process with `windows.NewCallback` and fanned out
+   to watchers, because callbacks are never freed; the 200 ms debounce and
+   the 30 s safety re-read stay.
+5. **Bound dials.** `IP_UNICAST_IF` (index in network byte order) and
+   `IPV6_UNICAST_IF` (host order), after checking that the interface holds
+   a default route of the family, so cuttle's table rather than an
+   undocumented error decides the no-route case. The "only these
+   interfaces" promise of [0008 D6][d8-6] is made only if W1 shows strict
+   egress; otherwise the record adds a source-address bind under the
+   strong host model and states what remains.
+6. **Failover errors.** The D3 table, plus whatever W2 shows for a
+   vanished index at `setsockopt`.
+7. **`bind_private`.** The route query through `GetBestRoute2` (OS-9).
+8. **DNS per interface** becomes possible without cgo through
+   `DnsQueryEx` with an interface index, which macOS lacks.
+
+## Interfaces
+
+```go
+// internal/sysx
+
+// Platform describes the target where behavior differs (D2).
+type Platform struct {
+	GOOS               string // "darwin" or "windows"
+	InterfaceSelection bool   // false on windows (D9)
+	HostNoun           string // "this Mac" or "this PC"
+}
+
+var Darwin, Windows Platform // fixed values for tests
+func Host() Platform         // the running platform
+
+func Umask077()                       // darwin: syscall.Umask(0o077); windows: nothing
+var NoFollow, NonBlock int            // open flags for the .bak check (D5), constant per OS
+func IsLinkError(err error) bool      // darwin: ELOOP; windows: false
+func OpenFileLimit() (uint64, bool)   // darwin: RLIMIT_NOFILE; windows: 0, false
+
+// OpenPrivate opens or creates path with os.OpenFile's flags; a file it
+// creates is owner-only: mode 0600 under the umask, or the file DACL (D5).
+func OpenPrivate(path string, flag int) (*os.File, error)
+func MkdirAllPrivate(dir string) error // missing directories get 0700 or the directory DACL
+func MakePrivate(path string) error     // statistics files: darwin drops group and other bits; windows sets the file DACL
+func Replace(from, to string) error     // D6
+func SyncDir(dir string) error          // D6
+func CrashOutput(path string) error     // windows: debug.SetCrashOutput; darwin: nil
+// WatchProcess opens a watch on pid before the stop request, so a reused
+// PID is never mistaken for the instance (D8): OpenProcess(SYNCHRONIZE)
+// on windows, a kqueue EVFILT_PROC NOTE_EXIT event on darwin.
+func WatchProcess(pid int) (ProcessWatch, error)
+type ProcessWatch interface {
+	Wait(timeout time.Duration) error
+	Close() error
+}
+
+// Rule is one of the D5 checks.
+type Rule int
+
+const (
+	NoForeignWrite Rule = iota
+	OwnerOnly
+	PrivateDir
+	TrustedOwner
+)
+
+// CheckFile and CheckPath return "" when the file passes rule, and
+// otherwise the problem, worded for the platform (D5).
+func CheckFile(f *os.File, rule Rule) (problem string, err error)
+func CheckPath(path string, rule Rule) (problem string, err error)
+
+// Portable form of a Windows security descriptor, and the pure check.
+type ACE struct {
+	Type, Flags uint8
+	Mask        uint32
+	SID         string // "S-1-5-…"
+}
+type SecurityInfo struct {
+	Owner         string
+	DACL          []ACE
+	NullDACL      bool
+	Dir, Reparse  bool
+}
+func checkSecurity(si SecurityInfo, user string, rule Rule) string
+func privateSDDL(user string, dir bool) string
+
+// internal/netx
+
+type ErrClass uint8 // D3: ErrOther, ErrRefused, ErrReset, ErrPipe, …
+func ErrorClass(err error) ErrClass
+func errorClass(err error, table map[syscall.Errno]ErrClass) ErrClass
+var darwinErrnos, winsockErrnos map[syscall.Errno]ErrClass
+func PlatformErrno(c ErrClass) syscall.Errno // for internal/testenv
+var ErrBindUnsupported = errors.New("interface binding is not available on this platform")
+
+// internal/paths
+
+func ResolveFor(lookupEnv func(string) (string, bool), p sysx.Platform) (Paths, error)
+
+// internal/config
+
+// ValidateFor validates c for platform p; Validate uses sysx.Host() (D9).
+func ValidateFor(c *Config, p sysx.Platform) Result
+
+// internal/control
+
+// Server: POST /v1/stop answers 202 {"pid":…, "stopping":true} and then
+// calls Options.Stop once (D8).
+func (c *Client) Stop(ctx context.Context) (pid int, err error)
+
+// cmd/cuttle
+
+func drainBudget(goos string, cause stopCause) budget // D8
+```
+
+The names are a guide for the implementer; the behavior is what the
+decisions and criteria fix.
+
+## Failure behavior
+
+| Situation | Behavior |
+| --- | --- |
+| The process token's user cannot be read | Every command that checks files fails at start with the error |
+| A security descriptor cannot be read | The check fails with the error; for the configuration, `cuttle serve` and `cuttle check` exit 1 |
+| A file fails its D5 rule | As the mode check does today: the configuration stops `serve` and fails `check`; the password keeps login disabled; a socket directory leaves `serve` without the control socket and makes the commands exit 1 |
+| `sysx.Replace` keeps failing with a sharing violation | After 2 s the save fails, the target keeps its old content, and the temporary file is removed |
+| A log rename fails | The writer keeps appending and counts the failure ([0006 D7][d6-7]) |
+| The socket path is too long, or AF_UNIX refuses it | `cuttle serve` runs without the control socket; `cuttle stop` cannot reach it, and the guide gives `XDG_RUNTIME_DIR` as the fix |
+| `cuttle stop` times out | It exits 1 with the PID; the instance continues its drain or keeps running |
+| Console close | The 4 s drain; Windows ends the process at 5 s |
+| Logoff, shutdown, End | Terminated without a drain; at most 10 s of statistics lost; the next start replaces the stale socket |
+| A configuration with interface keys on Windows | Validation error at each key; the running configuration stays on reload |
+| A release workflow job fails | No release, or no draft; nothing is published. A workflow defect is fixed on `main` and dispatched again for the same tag; a defect in the tagged tree ships as the next patch version (D13) |
+| A release for the tag exists already, a draft included | The release job fails and changes nothing |
+| The release asset check fails | The draft stays unpublished; the cause decides between a new dispatch and the next patch version, as for a failed job |
+| The binary scan finds a new match | The D13 triage: a leak stops the release; public code or binary noise needs the user's acceptance before publication, and the accepted text goes only into `.env`, while tracked records name a generic description, the module, and a count |
+| A scan input is missing, unreadable, or empty, or a scan command fails | Exit 2 with no pass line; the release waits until the check runs to the end |
+| Part A fails on a draft | The draft is not published and is deleted by the approved step; the fix ships as the next patch version, tested the same way |
+| An existing statistics, log, or crash file has an owner outside T | Refused: statistics `unavailable`, `cuttle serve` stops at start for the log, no crash output for `crash.log` (D5) |
+
+## Acceptance criteria
+
+T0 and T1 run on macOS with the [0007](0007-test-environment-and-gates.md)
+mocks unless marked otherwise.
+
+| ID | Criterion | Check |
+| --- | --- | --- |
+| H1 | `GOOS=windows` builds and `go vet` pass for amd64 and arm64 with `CGO_ENABLED=0`; the Windows `cmd/cuttle` links neither `internal/testenv` nor any `golang.org/x/net/` package, and none of its packages has cgo files. | T0 gate (D14) |
+| H2 | For every darwin errno and every Winsock code of D3, wrapped as `*net.OpError` around `os.NewSyscallError("connectex", …)`, `errorClass` gives the D3 class with each table; `IsFailover`, `isStale`, `errReason`, the plan's `refused` result, the forwarding switch, and `isConnClosed` give, for each Winsock code, the answer they give today for its darwin errno; `10061` reads `connection refused` and does not fail over; `ERROR_NETNAME_DELETED` (64) is a reset; an unknown errno and an error without one are `other`. A darwin test checks the darwin literals against `syscall`. The existing failover and forwarding tests pass unchanged. | T0 `TestErrorClasses`, `TestErrnoTablesDarwin`; T1 existing suite |
+| H3 | With the Windows platform and Windows-style values: `LOCALAPPDATA` alone gives the five D4 paths and sources; each absolute `XDG_*` value is used; an empty or relative one falls back with its source; `HOME` is ignored; a missing or relative `LOCALAPPDATA` fails with its name; a 107-byte socket path is used and a 108-byte one is refused with the limit in the source; an `XDG_RUNTIME_DIR` that fails `PrivateDir` (injected) falls back. The darwin results of P1 are unchanged. | T0 `TestPathsWindows`, `TestPaths` |
+| H4 | `checkSecurity` passes a protected DACL of the user, SYSTEM, and Administrators, an inherited DACL of the same principals, an empty DACL, an owner of Administrators or SYSTEM, a deny entry for Everyone, and read-attributes, read-control, and synchronize for Everyone under `OwnerOnly`; it refuses, naming the SID and an `icacls` fix, write for Everyone, modify for Authenticated Users, `GENERIC_ALL`, `GENERIC_WRITE`, `WRITE_DAC` alone, and `DELETE` alone under `NoForeignWrite`; read and execute for Users under `OwnerOnly` but not under `NoForeignWrite`; an inherit-only write entry for Everyone on a directory under `PrivateDir` but not on a file; a null DACL; another user as owner; an unknown entry type; and a reparse point under `PrivateDir`; under `TrustedOwner` it passes an owner in T and refuses another account's. `privateSDDL` gives the two D5 strings. | T0 `TestCheckSecurity`, `TestPrivateSDDL` |
+| H5 | On Windows, a file and a directory made by `OpenPrivate` and `MkdirAllPrivate` read back with the D5 DACLs and pass their rules, and a Winsock and errno literal test passes. | Windows CI (D14) `TestPrivateFilesWindows`, `TestErrnoTablesWindows`; otherwise the checklist's W7 |
+| H6 | `Replace` with an injected rename and clock retries errors 5 and 32 until success within 2 s, does not retry other errors, and returns the last error after 2 s; the darwin form calls `os.Rename` once. `SyncDir` on the Windows flavor returns nil. | T0 `TestReplaceRetry` |
+| H7 | With an injected open and rename that refuse to rename an open file, as Windows does, rotation at a 64 KiB threshold keeps exactly five rotated files and loses no line; a refused rename leaves the writer appending to the current file with one counted failure. P6 passes unchanged. | T0 `TestRotateClosesFirst`; T1 `TestLogRotation` |
+| H8 | The built binary, with an open tunnel and an in-flight 2 s plain-HTTP response, gets `cuttle stop`: the response completes, the tunnel closes with outcome `shutdown`, the log has `msg=stopping cause=stop_request` and then `msg=stopped`, the service exits 0 within 8 s, and `cuttle stop` prints `stopped (pid N)` after the exit and exits 0. A second `cuttle stop` exits 1 naming the socket path; with a 0755 socket directory it exits 1 before dialing. | T1 `TestStopCommand` |
+| H9 | `POST /v1/stop` answers `202` with the PID before the stop callback runs, calls it once for two requests, and `GET` gets `405`. | T0 `TestControlStop` |
+| H10 | `drainBudget` gives 5 s, 1 s, and 1 s for darwin `SIGTERM` and `SIGINT`, for any stop request, and for Windows `SIGINT`, and 2.5 s, 0.5 s, and 1 s for Windows `SIGTERM`. | T0 `TestDrainBudget` |
+| H11 | On the Windows flavor, an entry at the socket path that refuses connections is stale whether or not its mode is `ModeSocket`, and a directory, a symbolic link, or a junction is not; on darwin only a socket is stale. | T0 `TestStaleSocketRule` |
+| H12 | With the Windows platform, each `[[interface]]` table, `proxy.interfaces`, a rule's and an upstream's `interfaces` (and `bind_private` once design 0010's stage D has landed) fails with the D9 message at its key path and line, with no MAC or device message; `interface_attempt_timeout` and `interface_demotion` pass; the starter file passes `cuttle check`; and a file without those keys gives the same result on both platforms. | T0 `TestConfigInterfacesUnavailable` |
+| H13 | With the Windows platform, `cuttle interfaces` with no flag, `--json`, `--all`, and `--watch` exits 1 with the D9 message and empty stdout, and an unknown flag exits 2; `cuttle explain` prints `system routing`; the status text prints `open files  n/a` for a zero `rlimit_nofile`. | T0 `TestInterfacesUnavailable`, `TestStatusTextWindows` |
+| H14 | With the Windows platform, the admin navigation has no Interfaces entry, `/interfaces` and `/interfaces/new` answer `200` with the D9 panel, the rule, upstream, and proxy forms render no interface field, a rule saved from its form has no `interfaces` key, the domains page has no interface filter, and the pages say `this PC` where macOS says `this Mac`. The admin check renders the panel at 1280 and 390 px in both appearances without sideways scrolling or console errors. | T1 `TestAdminWindowsPlatform`; T2 `TestAdminScreensSettings` via `scripts/admin-check` |
+| H15 | `tools/release` writes zips whose entries are exactly `cuttle.exe`, `LICENSE`, and `README.txt` in that order with the commit time; two runs on the same inputs give identical bytes; `SHA256SUMS` lists both zips, sorted; `notes` extracts a sample changelog's section, rewrites relative links to the tag, appends the Windows paragraph, and fails for a missing version. | T0 `TestReleaseZip`, `TestReleaseNotes` |
+| H16 | `tools/release verify` accepts binaries that `build` made at a clean tagged `HEAD` and refuses ones whose `Main.Version` is not the tag, among them a build made before the tag, which carries a pseudo-version; ones built from a dirty tree (`+dirty`, `vcs.modified=true`), without `-trimpath`, with cgo, or for the other architecture. `build` refuses an output directory inside the checkout. `scripts/release-asset-check --dir` passes on assets that `build` made and fails on a planted pattern match in `README.txt`, an extra asset, a wrong `SHA256SUMS` line, an extra zip entry, and a binary with a planted matching string that the baseline lacks; `--published` with a `SHA256SUMS` other than the assets' fails. The D13 binary scan exits 1 for a new text and for an accepted text that occurs in the tree, 0 when every new text is accepted and outside the tree, and 2 for a missing, unreadable, or empty input, an empty or invalid pattern, an unclean tree, a failing baseline build, and scratch copies whose first-pass or `-o` `grep` call is replaced by a command that exits 2; no run that exits 2 prints a pass line. | T1 `TestReleaseVerify`, `TestReleaseAssetCheck` |
+| H17 | After the workflow lands, a `dry_run` dispatch on `main` passes build and smoke on `windows-2025` and `windows-11-arm`, smoke including the refused `S-1-5-11` grant and `stats` `enabled`. At each release, the release job refuses a tag that already has a release, the draft holds exactly the three assets with attestations, the asset check passes on the draft, and after publication it passes with the draft's kept `SHA256SUMS`. | Post-landing and at each release (D13) |
+| H18 | Windows CI, if built: `go test -short ./...` passes on both runners, and every skipped test names its reason. | Post-landing (D14), optional |
+| H19 | Part A of the Windows checklist passes on at least one Windows 11 machine as a standard user, on the draft zips of the first Windows release, before the draft is published, with the results in the compatibility matrix. | T2, manual, outside tester (D15) |
+| H20 | On the M5.1 candidate, the orchestrator runs the D13 binary scan on `GOOS=windows` builds for both architectures, made with `-trimpath -ldflags='-s -w'`, with the `.env` patterns and a clean worktree at the candidate, and records its exit status and distinct-text counts and, for each new text, only its triage case, a generic description, its module or `GOROOT` package, and a count, never the text or the pattern; accepted texts go into `CUTTLE_RELEASE_ACCEPTED_TEXTS` in `.env`. The method is thus proven before a release depends on it. | M5.1, manual, orchestrator |
+
+## Implementation split
+
+Each stage is one task with one producer, lands on its own, and keeps
+macOS behavior, which the full T0 and T1 show. Windows builds before M5.6
+are not released.
+
+| Stage | Contents | Criteria | Gates |
+| --- | --- | --- | --- |
+| M5.1 — Windows build and seams | `internal/sysx` with umask, flags, open-file limit, and `Platform`; the owner and mode checks behind `sysx`, with fail-closed Windows stubs (D2); the D3 error classes and their callers; the D4 paths; the bind, interface-source, and (if stage D of 0010 has landed) route stubs; test files tagged or made portable; `tools/mockenv` darwin-only; the T0 additions in `scripts/gate` and the README; the early binary scan | H1, H2, H3, H20 | T0, T1 |
+| M5.2 — File security and the control socket | Private creation and the four rules (D5) for the configuration, password, `.bak`, socket directory, `XDG_RUNTIME_DIR`, and the existing statistics, log, and crash files; `Replace`, `SyncDir` (D6); the Windows control socket rules (D7) | H4, H5 (if CI exists), H6, H11 | T0, T1 |
+| M5.3 — Stop request and shutdown | `POST /v1/stop`, `cuttle stop`, `WatchProcess`, the drain budgets, rotation that closes first, crash output (D6, D8) | H7, H8, H9, H10 | T0, T1 |
+| M5.4 — Interface selection unavailable and wording | Validation, with `bind_private` if stage D of 0010 has landed; `cuttle interfaces`, status and explain, the admin UI, `HostNoun`, the starter's block (D9) | H12, H13, H14 | T0, T1, T2 admin check |
+| M5.5 — Windows guide | `docs/WINDOWS.md` from D10–D12, the README's Windows install section, the changelog | Review against D10–D12 | none (docs) |
+| M5.6 — Release tooling | `tools/release`, `windows-release.yml`, `scripts/release-asset-check` with the binary scan, the release procedure in 0006 D8 and AGENTS.md (D13); one `dry_run` dispatch on `main` after landing | H15, H16, H17 (dry run) | T0, T1; post-landing dry run |
+| M5.7 — Windows CI (optional, Q2) | `windows-test.yml`, Windows forms or skips of Unix-only tests (D14) | H5, H18 | Post-landing |
+
+M5.1 starts after TASK-0029, stage A of design 0010, has landed,
+because both change `internal/netx` and `internal/config`. M5.1 comes
+first in M5. M5.2 and M5.4 depend only on it and may run in parallel
+worktrees, since their files barely overlap. M5.3 follows M5.2,
+whose `OpenPrivate` and `CheckPath` it uses for the crash file and the
+client's directory check. M5.5 follows M5.3 and M5.4, whose commands it
+documents, and M5.6 follows M5.5, whose guide the zip's `README.txt`
+links. M5.7 follows M5.3 and M5.4. Against design 0010's stage D,
+whichever of stage D and M5.1 lands second adds the Windows stub of its
+route seam (D2), and whichever of stage D and M5.4 lands second adds
+`bind_private` to the D9 refusal. The milestone closes as D15 says.
+
+## Assumptions
+
+Each is checked by the [Windows checklist](../WINDOWS_CHECKLIST.md) or
+at the first release.
+
+| ID | Assumption | Smallest check |
+| --- | --- | --- |
+| V1 | New directories and files under `%LOCALAPPDATA%` and the user profile inherit entries only for the user, SYSTEM, and Administrators, so a directory that the user made there passes `PrivateDir`. | W7 |
+| V2 | Files that an elevated administrator creates are owned by that user or by Administrators. | W7 |
+| V3 | The socket file takes the private directory's inheritable entries, and another standard user cannot connect to it. | W8 |
+| V4 | AF_UNIX accepts a socket path under a profile with non-ASCII characters, and SQLite opens a statistics path there. | W8, optional step |
+| V5 | Notepad does not keep the configuration open, so a save from the admin UI succeeds while Notepad shows the file; a program that holds it without delete sharing makes the save fail after 2 s. | W9 |
+| V6 | `MOVEFILE_WRITE_THROUGH` renames succeed on NTFS for the configuration and the password file. | W9, W10 |
+| V7 | A standard user can register the interactive logon task of D11 with a logon trigger for their own account, and Task Scheduler restarts it after a non-zero exit within its restart settings. | W11 |
+| V8 | A standard user can register the S4U variant, which shows no window, has `LOCALAPPDATA`, and whose control socket the interactive session reaches. | W11 |
+| V9 | Loopback listeners raise no firewall prompt. | W12 |
+| V10 | A refused remote connect ends with `WSAECONNREFUSED` after about 1–2 s. | W4 |
+| V11 | `modernc.org/sqlite` works on windows/arm64, which runs its amd64 transpilation. | Checklist A11 on Arm64 |
+| V12 | The password prompt works in Windows Terminal, PowerShell, and `cmd.exe`; terminals without a console, such as Git Bash's, need `--stdin`. | W14 |
+| V13 | A `cuttle.exe` built locally with Homebrew's Go 1.27.4 at the tag is byte-identical to the workflow's build with the official Go 1.27.4. An observation only: it gates nothing, because the tested binary is the published one by identity (D15). | Every release, asset check step 7, recorded |
+| V14 | After a console window closes, the 4 s drain finishes and `msg=stopped` is logged before Windows ends the process. | Checklist A16 |
+| V15 | A name without address records fails with `WSANO_DATA`, so it is a lookup error rather than "not found" (inference from the Go source). | W15 notes, optional |
+
+## Changes to other records
+
+Applied by the stage that lands each change, so that accepted records
+describe landed behavior; this commit adds only the pointers to this
+record in 0006, 0007, and 0008, and the roadmap proposal.
+
+- **0002:** D1 module table (`golang.org/x/sys` direct, for
+  `x/sys/windows`) and package table (`internal/sysx`, `tools/release`);
+  Context (Windows clients).
+- **0003:** D9 (the Windows firewall, D11); D12 (no `RLIMIT_NOFILE` on
+  Windows).
+- **0004:** D4 (the D9 errors); D6 (`SIGHUP` on macOS only); D7 (the D6
+  replace and directory sync).
+- **0005:** D6 (`OwnerOnly` on Windows); D4 (statistics files' DACL).
+- **0006:** D1 (the D4 table); D2 (D5); D3 (`cuttle stop`, and
+  `cuttle interfaces` on Windows); D4 (`POST /v1/stop`, D7); D5 (no umask
+  and the crash file on Windows); D6 (the stop request and budgets); D7
+  (rotation that closes first, `crash.log`); D8 and the release procedure
+  (D13); acceptance (pointers to H8 and H17).
+- **0007:** D1 (the Windows CI layer, if built); D6 (the outside
+  tester's sandbox); D7 (the T0 additions, D14); E2 (the Windows
+  dependency checks).
+- **0008:** D1 (macOS only; Windows refuses, D9); D16 (the Windows
+  stubs); Consequences.
+- **0009:** D2 and D3 (no Interfaces entry and the panel on Windows);
+  `HostNoun` in the screens' wording.
+- **[0010][d10]:** its [OS-specific points][d10-os] answered by D10,
+  `bind_private` refused on Windows, and the Windows stub of the stage D
+  route seam.
+- **AGENTS.md** "Checkout and landing": releases are drafts made only by
+  `windows-release.yml`, tested by the outside tester when D15 asks for
+  it, and published after `scripts/release-asset-check` passes and with
+  the user's approval; agents never upload or replace assets, never
+  delete a published release, and delete a draft only by the approved
+  step of D13.
+- **`.env.example`** (M5.1): `CUTTLE_RELEASE_ACCEPTED_TEXTS`, the texts
+  that the binary scan's triage accepted, with a placeholder (D13).
+- **Repository settings** (the user, before the first Windows release):
+  the default workflow permission set to read, and immutable releases if
+  Q4 is accepted.
+- **README.md:** Windows install and limits, pointing to the guide; the
+  gate's Windows commands under Development.
+- **GLOSSARY:** "Outside tester", "Stop request", "Private DACL", and
+  "Release assets".
+- **COMPATIBILITY.md:** a Windows section at M5 close.
+
+## Open questions for the user
+
+- **Q1. How should the first Windows release be tested?** Go stamps the
+  release version into the binary from the tag, so a binary built before
+  the tag is not the release (D13). Three ways:
+  - **(a)** Tag the commit locally without pushing, build the zips with
+    the official Go 1.27.4 toolchain, record their hashes, and have the
+    tester test them; then push the tag and require the workflow's zips
+    to have the recorded hashes. Nothing is public before the test, but
+    the gate rests on the workflow reproducing a local build bit for bit
+    (V13), which no release has shown yet.
+  - **(b)** Push the tag, let the workflow build the draft, have the
+    tester test the draft's zips, and publish the draft after Part A
+    passes. The tested binary is the published one by identity. The
+    cost: a public tag `vX.Y.Z` exists before the Windows test passes,
+    and a failure costs that version its Windows assets, because the fix
+    ships as the next patch version. The pushed tag's source also stays
+    available for good: once anyone fetches that version through the Go
+    module proxy, the proxy keeps it, and the next version's `go.mod` can
+    only `retract` it.
+  - **(c)** Publish first and test afterwards. Users can download
+    binaries that nobody has yet started on Windows as a standard user.
+
+  Recommendation: (b), as D15 describes.
+- **Q2. Build the optional Windows CI job (M5.7)?** The release
+  workflow's smoke job already runs cuttle on `windows-2025` and
+  `windows-11-arm` at every tag, so the CI job adds only `go test -short`
+  on both runners after every approved push to `main`. That catches
+  defects in the Windows logic between releases, before a tag exists.
+  Public repositories run it at no cost; its cost is the work of making
+  the unit tests portable. Recommendation: yes.
+- **Q3. Attach macOS binaries to the release?** Recommendation: no
+  (D13).
+- **Q4. Enable GitHub's immutable releases on `neutrospec/cuttle`?** A
+  published release's assets and its tag can then be neither changed nor
+  deleted, so a published Windows zip stays the attested and tested one.
+  Drafts stay editable and deletable, which the release procedure needs.
+  It applies only to releases published after it is enabled, and it
+  supplements the workflow's own existing-release checks rather than
+  replacing them. Recommendation: yes, before the first Windows release.
+
+## Consequences
+
+- Windows users download two zips per release and run cuttle from a
+  console or a per-user logon task; there is no installer and no service.
+- The Windows build routes, chains, and serves the admin UI and
+  statistics like the macOS build, without interface selection.
+- Every macOS release also publishes Windows assets after a check that
+  the user approves; a release now has two independent outward steps, the
+  tap's and the draft's.
+- A release tag is public before its Windows test passes, and a Windows
+  defect in the tagged tree costs that version its Windows assets: the
+  fix ships as the next patch version (D13, D15).
+- Windows defects surface after landing, through the smoke job, the
+  optional CI job, and the outside tester; the macOS gates only show that
+  cuttle builds for Windows and that its Windows decisions are right in
+  isolation.
+- Unsigned binaries do not run where Smart App Control is on.
+- On Windows, names may reach every connected network's resolver, and a
+  logoff ends cuttle without a drain.
+- `cuttle stop` gives macOS a portable stop as well, and T1 tests the
+  stop path that Windows relies on.
+
+## Alternatives considered
+
+- **A Windows service through `x/sys/windows/svc`.** It would give a stop
+  control and a shutdown budget, but needs an administrator to install,
+  runs in another profile, and is the system-wide installation that the
+  roadmap excludes on macOS; and the scope excludes service registration
+  code.
+- **`cuttle service install`, writing the logon task.** Less typing for
+  users, but it is service registration code, which the scope excludes;
+  the guide's PowerShell does the same.
+- **A named pipe for the control endpoint.** It works on every Windows
+  version and has a clearer access model, but needs a new listener and
+  transport, while AF_UNIX keeps the HTTP server on a `net.Listener`. It
+  is the fallback if W8 fails (D7).
+- **Roaming AppData, or `os.UserConfigDir`.** The configuration is
+  machine-specific, and reading `LOCALAPPDATA` through the injected
+  environment keeps the resolution testable, as [0006 D1][d6-1] keeps it
+  for XDG.
+- **Keeping the mode checks.** Windows reports `0666` for every file, so
+  every check would refuse everything or nothing.
+- **Refusing files owned by Administrators.** An elevated `cuttle init`
+  would leave files that the standard user's next run refuses.
+- **`ReplaceFile` for atomic writes.** It keeps the replaced file's DACL,
+  so a loose ACL would survive a save, and `x/sys/windows` does not wrap
+  it.
+- **`os.Root` and `Root.Rename` with POSIX semantics.** It tolerates
+  readers that share delete access, but its behavior against readers that
+  do not is undocumented, and it would change every file path in cuttle;
+  close-first rotation and the retried replace cover the known cases.
+- **No SYN retransmission after a refusal** (`SIO_TCP_INITIAL_RTO`). It
+  would answer refusals at once, but one lost SYN would fail a healthy
+  connect (D3).
+- **`SO_EXCLUSIVEADDRUSE` on listeners.** It guards a port against a
+  second socket bound with `SO_REUSEADDR`; research 0004 did not settle
+  whether another account can do that, nor how the option interacts with
+  quick restarts. Left for the later Windows review.
+- **Go's own resolver (`PreferGo`).** It skips the NRPT and adapters
+  without a gateway (D10).
+- **A local build uploaded with `gh release`** (D13, B).
+- **Testing a build made before the tag, or at a local tag, and comparing
+  hashes later** (Q1, option (a)). It keeps the tag private until the
+  test passes, but a build before the tag carries another `Main.Version`
+  than the release, and at a local tag the gate would rest on bit-for-bit
+  reproduction across toolchains (V13), which no release has shown.
+- **A GUI-subsystem binary (`-H windowsgui`)** to avoid the console
+  window. It has no standard handles, so the CLI could not print.
+- **The Event Log.** Registering a source needs an administrator; cuttle's
+  own log carries over.
+- **Scoop, WinGet, or MSI now; signing.** The user chose release assets
+  only, unsigned.
+
+[agents]: ../../AGENTS.md#work-loop
+[d2-1]: 0002-proxy-core-and-routing.md#d1-toolchain-dependencies-and-layout
+[d3-9]: 0003-upstream-chaining-and-exposure.md#d9-listeners
+[d3-11]: 0003-upstream-chaining-and-exposure.md#d11-destination-address-policy-for-direct-routes
+[d3-12]: 0003-upstream-chaining-and-exposure.md#d12-connection-limits
+[d4-6]: 0004-configuration-and-reload.md#d6-reload
+[d4-7]: 0004-configuration-and-reload.md#d7-atomic-write
+[d5-4]: 0005-statistics-and-admin.md#d4-write-path
+[d5-6]: 0005-statistics-and-admin.md#d6-password
+[d6-1]: 0006-packaging-paths-and-lifecycle.md#d1-paths
+[d6-2]: 0006-packaging-paths-and-lifecycle.md#d2-permissions
+[d6-3]: 0006-packaging-paths-and-lifecycle.md#d3-command-line
+[d6-4]: 0006-packaging-paths-and-lifecycle.md#d4-control-socket
+[d6-5]: 0006-packaging-paths-and-lifecycle.md#d5-first-run
+[d6-6]: 0006-packaging-paths-and-lifecycle.md#d6-signals-and-shutdown
+[d6-7]: 0006-packaging-paths-and-lifecycle.md#d7-logging-and-rotation
+[d6-8]: 0006-packaging-paths-and-lifecycle.md#d8-tap-and-formula
+[d6-rp]: 0006-packaging-paths-and-lifecycle.md#release-procedure
+[d7-7]: 0007-test-environment-and-gates.md#d7-gates
+[d8-6]: 0008-interface-selection.md#d6-interface-lists
+[d8-8]: 0008-interface-selection.md#d8-failover
+[d8-16]: 0008-interface-selection.md#d16-dependencies-and-platform-code
+[d9]: 0009-web-configuration.md
+[d10]: 0010-resolved-address-rules-and-remote-private-reach.md
+[d10-os]: 0010-resolved-address-rules-and-remote-private-reach.md#os-specific-points
+[d9-12]: 0009-web-configuration.md#d12-security-and-privacy
+[r4]: ../research/0004-windows-platform.md
+[r4-1]: ../research/0004-windows-platform.md#1-inventory-of-macos-specific-code
+[r4-3]: ../research/0004-windows-platform.md#3-bound-dials-0008-d7-d8
+[r4-5]: ../research/0004-windows-platform.md#5-name-resolution-0008-d13-task-0027
+[r4-6]: ../research/0004-windows-platform.md#6-paths-and-permissions-0006-d1-d2-0004-d7
+[r4-7]: ../research/0004-windows-platform.md#7-control-socket-0006-d4
+[r4-8]: ../research/0004-windows-platform.md#8-signals-and-lifecycle-0006-d5-d6
+[r4-10]: ../research/0004-windows-platform.md#10-distribution
+[r4-11]: ../research/0004-windows-platform.md#11-listening-on-non-loopback-addresses-0003-d9
+[r4-12]: ../research/0004-windows-platform.md#12-clients-on-windows
+[r4-13]: ../research/0004-windows-platform.md#13-dependencies

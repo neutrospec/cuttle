@@ -409,3 +409,17 @@ removes entries. Append new entries at the end, oldest first.
   own final line, or query the state directly; check `ps` for leftover
   pollers before starting another. For pull request checks, use
   `watch_pull_request` instead of a poller.
+
+### 2026-11-27 — researcher — fetching Microsoft Learn pages
+
+- Task: TASK-0028, a research subagent reading learn.microsoft.com pages
+  for research note 0004.
+- Attempts: more than 3.
+- What failed: the web fetch tool returned whole learn.microsoft.com
+  pages of 40–60 KB even with a narrow prompt, so the quotes had to be
+  found again in the full text each time.
+- What to do instead: download the page into a new scratch directory with
+  `curl -sSL -A "Mozilla/5.0" -o <scratch>/page.html <url>`, strip the
+  markup with a small script run as `python3 -I <script> <file>`, and
+  search the text. For Chromium and Go sources on googlesource.com, append
+  `?format=TEXT` to the URL and decode with `base64 -d`.

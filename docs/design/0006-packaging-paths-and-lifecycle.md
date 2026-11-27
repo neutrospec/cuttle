@@ -5,6 +5,15 @@ D8 and the C2–C4 assumptions revised in TASK-0015 (M3.1) after checks with
 the installed Homebrew. Bottles, the release procedure, P13, C5, and C6
 added in TASK-0026.
 
+**Windows** — [0011](0011-windows-platform.md) (proposed, TASK-0028)
+gives the Windows counterparts of D1 (paths under `%LOCALAPPDATA%`), D2
+(owner-only DACLs), D3 (`cuttle stop`, and `cuttle interfaces` refused),
+D4 (`POST /v1/stop`, AF_UNIX on Windows), D5–D7 (no umask, the stop
+request and the console-close budget, rotation that closes first,
+`crash.log`), and extends the D8 release procedure with Windows release
+assets. This record stays the macOS contract until the stages of 0011
+land and update it.
+
 ## Context
 
 cuttle installs from a personal Homebrew tap and runs as a user-level

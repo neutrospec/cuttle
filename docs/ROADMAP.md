@@ -119,8 +119,52 @@ Decisions (user, 2026-11-26):
 | M4.3 — Other settings | Interfaces are defined from the detected system interfaces, and the proxy, remote-client, and general settings have forms; the admin password can be changed with the current password, while the first password is still set with `cuttle admin passwd`. |
 | M4.4 — Dashboard integration | A domain on the domains or live page can be routed with a new rule in a few clicks, and the headless Chrome check covers the form flows. |
 
+## M5 — Windows proxy core (proposed)
+
+Proposed in TASK-0028 by [design 0011](design/0011-windows-platform.md),
+on [research 0004](research/0004-windows-platform.md). cuttle builds for
+Windows 11 and Windows 10 22H2 on amd64 and arm64 without cgo. On
+Windows it routes, chains, accepts remote clients, serves the admin UI
+and statistics, reloads, and stops with a drain, and it misbehaves
+nowhere silently: Winsock errors read as errno values do on macOS,
+cuttle's files are private through owner-only ACLs, paths come from
+`%LOCALAPPDATA%`, and `cuttle stop` drains through the control socket.
+Every key that selects interfaces is a configuration error there. Each
+release tag gets attested Windows zips on the GitHub release, built and
+smoke-tested on GitHub's Windows runners by a workflow and checked before
+publication. There is no Windows machine in the project: acceptance uses
+macOS T0 with the Windows cross-builds, `go vet`, and unit tests of the
+Windows logic, macOS T1 and the admin check, the release workflow's
+smoke job, and the outside tester's [checklist](WINDOWS_CHECKLIST.md).
+
+Decisions (user, 2026-11-27): the Windows binaries ship only as assets of
+the `neutrospec/cuttle` release, a person outside the project tests on
+Windows, and the binaries are not signed. Scope (orchestrator,
+2026-11-27): the proxy core first, no interface selection, no service
+registration code, and the gateway role with an administrator's firewall
+rule.
+
+| Stage | Done when |
+| --- | --- |
+| M5.1 — Windows build and seams | `GOOS=windows` builds and `go vet` pass for amd64 and arm64 in T0, and every test compiles for Windows; connection errors classify through one table per platform, so Winsock codes give the reasons and outcomes that errno values give on macOS; paths resolve under `%LOCALAPPDATA%` with the `XDG_*` overrides, without `HOME`; the interface source and bound dial have Windows stubs, and the file checks fail closed until M5.2. It starts after TASK-0029 lands. macOS behavior is unchanged. Criteria: 0011 H1–H3 and H20. |
+| M5.2 — File security and the control socket | Files and directories that cuttle creates on Windows get owner-only DACLs; the configuration, password, `.bak`, and socket-directory checks read the owner and DACL instead of mode bits, and their messages give an `icacls` fix; atomic writes replace with write-through and retry sharing violations; a stale socket is replaced after a hard termination. Criteria: 0011 H4–H6 and H11. |
+| M5.3 — Stop request and shutdown | `cuttle stop` and `POST /v1/stop` drain on every platform; closing a Windows console window gets a 4 s drain; the log closes before it rotates; panics on Windows go to `crash.log`. Criteria: 0011 H7–H10. |
+| M5.4 — Interface selection unavailable | On Windows, `[[interface]]`, every `interfaces` list, and `bind_private` are configuration errors with one clear message, `cuttle interfaces` says the feature is unavailable, the admin UI hides interface fields and explains why, and the UI says "this PC". Criteria: 0011 H12–H14. |
+| M5.5 — Windows guide | `docs/WINDOWS.md` and the README give installation, console use, the per-user logon task with its 72-hour, battery, and priority settings fixed, upgrade, removal, the gateway's firewall rule, clients, unsigned binaries, and the limits. |
+| M5.6 — Release tooling | A workflow on each tag builds reproducible zips, smoke-tests them on `windows-2025` and `windows-11-arm`, attests them, and creates a draft release; `scripts/release-asset-check` checks the draft's assets for local values, with a binary scan against a baseline, and for the tagged `Main.Version`; the outside tester tests the draft's own zips when design 0011 D15 asks for it, and the user approves publication. A defect in the tagged tree ships as the next patch version. Criteria: 0011 H15–H17. |
+| M5.7 — Windows CI (optional) | `go test -short ./...` runs on both Windows runners after each push to `main`. Criteria: 0011 H18. |
+
+M5 closes when every stage has landed with its evidence, the smoke job
+has passed on both runners, and Part A of the checklist passes on at
+least one Windows 11 machine as a standard user, on the draft of the
+first Windows release before it is published (0011 H19).
+
 ## Later
 
+- Interface selection on Windows, after checks W1–W6 of research 0004
+  ([design 0011 D16](design/0011-windows-platform.md#d16-later-interface-selection-on-windows)).
+- Scoop or WinGet, and code signing, if the user wants them.
+- T1 on Windows runners, with the race detector on amd64.
 - T3 baselines for tunnel throughput, `CONNECT` latency, memory, and open
   descriptors, including the `ProcessType` comparison, then numeric
   targets.

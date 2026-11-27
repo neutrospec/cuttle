@@ -3,6 +3,13 @@
 **Status** — Proposed (TASK-0001, 2026-11-25; revised in iterations 2
 and 3).
 
+**Windows** — [0011 D14](0011-windows-platform.md#d14-gates) (proposed,
+TASK-0028) adds Windows cross-builds, `go vet`, and dependency checks to
+the D7 T0 commands, proposes an optional Windows CI job that runs after
+pushes to `main`, and adds the outside tester's
+[checklist](../WINDOWS_CHECKLIST.md) at M5 close; T1 and T2 stay on
+macOS.
+
 ## Context
 
 There is no local test network, egress proxy, or second site to test

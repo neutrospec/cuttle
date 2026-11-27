@@ -3,6 +3,14 @@
 **Status** — Proposed (TASK-0008, 2026-11-25; revised in iterations 2
 and 3).
 
+**Windows** — interface selection stays macOS-only.
+[0011 D9](0011-windows-platform.md#d9-interface-selection-unavailable-and-platform-wording)
+(proposed, TASK-0028) makes every key of D2 and D6 a configuration error
+on Windows and gives the D16 platform code Windows stubs, and
+[0011 D16](0011-windows-platform.md#d16-later-interface-selection-on-windows)
+outlines a later Windows implementation after checks W1–W6 of
+[research 0004](../research/0004-windows-platform.md#verification-on-windows).
+
 ## Context
 
 Network cost differs between the connections of the cuttle machine, so
