@@ -44,11 +44,13 @@ A closed task becomes one line under Closed:
 ### TASK-0027 — PAC-equivalent gateway routing: resolved-address rules and remote private reach
 
 - Milestone: none
-- Status: design
+- Status: review
 - Iteration: 2/3
-- Workers: designer, branch `t3/resolved-address-routing`
+- Workers: designer, branch `t3/resolved-address-routing`; fresh re-check
+  reviewer
 - Base: `df668d2`
-- Candidate: `7e1b145`, tree `2f36ffd` — design record 0010, returned
+- Candidate: `c8fc232`, tree `0f6730b` — design record 0010 with F1–F14
+  fixed (previous candidate `7e1b145`, tree `2f36ffd`)
 - Evidence: designer's link, anchor, whitespace, and address scans pass
   (exit 0); docs-only; reviewer's anchor and privacy scans pass
 - Findings: F1 major (`bind_private` breaks VPN routes; route-aware binding
@@ -56,7 +58,7 @@ A closed task becomes one line under Closed:
   (name matches admit any private address; Q2 widened), F4 medium (resolver
   fidelity);
   F5–F14 minor and nits, all fixed in this round
-- Next action: designer — fix F1–F14 in a new commit for a fresh re-check
+- Next action: reviewer — re-check the F1–F14 fixes in `c8fc232`
 
 ### TASK-0028 — Windows support: platform research and design
 
