@@ -55,6 +55,10 @@ A closed task becomes one line under Closed:
   (exit 0); docs-only; reviewer's anchor and privacy scans pass
 - Findings: F1–F14 fixed; N1 major (macOS gateway clones in the OS-9 route
   query) and N2–N5 minor fixed in `218e094`, awaiting re-check
+- User decisions (2026-11-27): Q1 build stage D (`bind_private`) now; Q2
+  accept the remote private reach exposure, with third-party suffixes in a
+  rule without `allow_remote_private` and `ports = [443]` where plain HTTP
+  is not needed
 - Next action: reviewer — re-check the N1–N5 fixes in `218e094`
 
 ### TASK-0028 — Windows support: platform research and design
