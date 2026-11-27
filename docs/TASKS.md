@@ -57,27 +57,22 @@ A closed task becomes one line under Closed:
 ### TASK-0028 — Windows support: platform research and design
 
 - Milestone: none yet (the design proposes one)
-- Status: design
+- Status: review
 - Iteration: 2/3
 - Workers: researcher (`t3/research-windows-platform`), designer (branch
   `t3/windows-platform-design`); fresh reviewer
-- Base: `0035c13`
-- Candidate: `2d93b2f`, tree `eca501e` — design 0011, the outside-tester
-  checklist, the M5 roadmap proposal, and research 0004 (cherry-picked as
-  `a5cd607`); W1–W16 unverified
+- Base: `0f2baac` (rebased)
+- Candidate: `a72f1c1`, tree `67c9c1e` — design 0011, checklist, M5
+  proposal, research 0004 (commits `dab8114`, `1cc4938`, `a72f1c1`); land
+  squashed, because `dab8114` still names the maintainer's country
 - Evidence: designer's link, table, whitespace, privacy, and address scans
   pass (exit 0); docs-only
-- Findings: F1 major (a binary tested before the tag differs from the
-  release; test the draft instead), F2–F4 medium (verify cannot read
-  `-ldflags` under `-trimpath`; the binary pattern scan matches the
-  embedded time-zone table; error 64 missing from `reset`), F5–F13 minor
-  (F12 privacy: research names the maintainer's country), N1–N9 nits; all
-  in this round
+- Findings: F1–F13 and N1–N9 fixed in `a72f1c1`, awaiting re-check
 - User decisions (2026-11-27): Windows binaries ship as assets of the
   `neutrospec/cuttle` GitHub release; a person outside the project tests on
   Windows, so project evidence is the Windows build; unsigned; no other
   channel for now
-- Next action: designer — fix F1–F13 and N1–N9 for a fresh re-check
+- Next action: reviewer — re-check the fixes in `a72f1c1`
 
 ## Closed
 
