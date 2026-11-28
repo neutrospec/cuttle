@@ -61,6 +61,12 @@ func TestWindowsLiterals(t *testing.T) {
 		{"INHERITED_ACE", aceInherited, windows.INHERITED_ACE},
 		{"ERROR_ACCESS_DENIED", uint64(errorAccessDenied), uint64(windows.ERROR_ACCESS_DENIED)},
 		{"ERROR_SHARING_VIOLATION", uint64(errorSharingViolation), uint64(windows.ERROR_SHARING_VIOLATION)},
+		{"ERROR_FILE_NOT_FOUND", uint64(errorFileNotFound), uint64(windows.ERROR_FILE_NOT_FOUND)},
+		{"ERROR_FILE_EXISTS", uint64(errorFileExists), uint64(windows.ERROR_FILE_EXISTS)},
+		{"WAIT_OBJECT_0", waitObject0, windows.WAIT_OBJECT_0},
+		{"WAIT_TIMEOUT", waitTimeout, uint64(windows.WAIT_TIMEOUT)},
+		{"WAIT_FAILED", waitFailed, windows.WAIT_FAILED},
+		{"INFINITE", infinite, windows.INFINITE},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s = %#x, want %#x", c.name, c.got, c.want)
@@ -304,5 +310,49 @@ func TestReplaceSharingWindows(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(target); string(data) != "new" {
 		t.Errorf("target %q", data)
+	}
+}
+
+// TestWatchProcessWindows checks the process handle watch of design 0011
+// D8 on a child process: it is still running within a short timeout, the
+// exit ends the wait, later waits report the exit, and a PID whose process
+// has exited and whose handles are closed cannot be watched. It runs only
+// on Windows.
+func TestWatchProcessWindows(t *testing.T) {
+	cmd := exec.Command("ping", "-n", "60", "127.0.0.1")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+	w, err := WatchProcess(pid)
+	if err != nil {
+		cmd.Process.Kill()
+		cmd.Wait()
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if err := w.Wait(50 * time.Millisecond); !errors.Is(err, ErrStillRunning) {
+		t.Errorf("running process: %v", err)
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Wait(10 * time.Second); err != nil {
+		t.Errorf("exit: %v", err)
+	}
+	if err := w.Wait(time.Second); err != nil {
+		t.Errorf("after the exit: %v", err)
+	}
+	cmd.Wait()
+	if err := w.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+	if w2, err := WatchProcess(pid); err == nil {
+		// Windows may reuse the PID at once; only a still-running reuse
+		// would make this succeed.
+		if w2.Wait(0) == nil {
+			t.Errorf("watched the exited pid %d", pid)
+		}
+		w2.Close()
 	}
 }

@@ -400,7 +400,9 @@ Move resolved items to Closed with their resolving commit or evidence.
     `TestAdminPages`). Q-R6 (implementer): a host whose key folds
     at the 20,000-key cap still uses a `max_hosts_per_hour` slot. Q-R7
     (docs): state that `stats_folded_total` counts folded records. Q-R8
-    (docs): rewrap the long line in 0006 D6.
+    (docs): rewrap the long line in 0006 D6. Q-R8 is settled in
+    TASK-0035, which rewrapped that paragraph of 0006 D6 while adding the
+    stop request.
   - P-R2–P-R7 (from the TASK-0011 review; M2.3 and docs): P-R2 (design):
     an admin port that cannot bind is only logged; show the admin listener
     state in `cuttle status` and record the port-squatting risk next to the
@@ -784,6 +786,11 @@ Move resolved items to Closed with their resolving commit or evidence.
     a mutation that wires the 10 s cache as the fresh reader survives
     `./cmd/cuttle`. Move the reader selection into a tested helper, or
     assert in a serve test that the fresh reader is not the cached one.
+    Settled in TASK-0035: `selfDeps` in `cmd/cuttle/serve.go` sets the
+    three readers of `proxy.Deps`, and `TestSelfDeps` checks that the
+    fresh reader is the system's fresh read, not its cache, and that an
+    injected reader answers both; a mutation that wires the cache as the
+    fresh reader fails it.
   - AJ-R2 (nit): the sources-overlap warning of `allow_remote_private`
     fires on public overlaps too, where its text about the sources'
     private addresses says nothing useful; warn only when the overlap
@@ -802,13 +809,24 @@ Move resolved items to Closed with their resolving commit or evidence.
     has no case with a deny entry before a foreign allow entry, and none
     that pins CREATOR GROUP (`S-1-3-1`) as untrusted; a scan that stops at
     the first deny entry, or a trusted CREATOR GROUP, survives. The
-    reviewer checked two added cases that catch both.
+    reviewer checked two added cases that catch both. Settled in
+    TASK-0035: `TestCheckSecurity` has a deny entry before a foreign
+    write entry and before a foreign read entry, and CREATOR GROUP as a
+    writer, as an inherit-only reader of a directory, and as an owner;
+    both mutations fail it.
   - AK-R2 (minor, test gap): the owner check of an existing file in the
     Windows `openPrivate` (`created`, the `OPEN_EXISTING` path) and
     `makePrivate` has no test on any platform. Add a Windows test that
     plants a file with an untrusted owner (`SeRestorePrivilege` on the
     elevated runner), or move the create-or-open sequence into untagged
     code with an injected `CreateFile`. Settle in M5.7 at the latest.
+    The `openPrivate` half is settled in TASK-0035: the create-or-open
+    sequence and the owner check are untagged (`winOpen`,
+    `ownerRefusal`), and `TestOpenPrivateSequence` covers a new file, an
+    existing file with a trusted and an untrusted owner, read-only and
+    `O_EXCL` opens, a file removed between the calls, and an unreadable
+    descriptor. The `makePrivate` half remains for M5.7: its sequence
+    shares `ownerRefusal` but is still Windows-only code.
   - AK-R3 (minor, design, defense in depth): on Windows the socket file's
     own DACL protects the control socket, because Everyone may bypass
     traverse checks; nothing checks it after `bind`. Check the socket file
@@ -823,7 +841,10 @@ Move resolved items to Closed with their resolving commit or evidence.
     execute bits for files under `OwnerOnly`. Research first.
   - Note for M5.3: the brief carries the D5 `crash.log` rule, the
     `TrustedOwner` check through `OpenPrivate` with one warning when it
-    refuses.
+    refuses. Done in TASK-0035: `sysx.CrashOutput` opens `crash.log`
+    through `OpenPrivate` with write flags (`TestCrashOutput`,
+    `TestOpenPrivateSequence`), and `cuttle serve` logs one warning when
+    it refuses (`TestCrashOutputWarning`).
   - TASK-0029 settled AF-R2 and AF-R3: the `bind_private` clause of R10
     moved to R14, with `TestExplainBindPrivate` for stage D; D9 and its
     example say that private addresses are bound when a default route
@@ -870,15 +891,25 @@ Move resolved items to Closed with their resolving commit or evidence.
     addresses or lost replies can use most of a dial's budget and leave
     default-routed addresses unbound; look at it if T3 measurements or
     G5 show it.
+  - AM-R1 (from the TASK-0035 review, minor, test gap): no test reaches
+    serve's passing of the handler part of the drain budget
+    (`p.ShutdownWithin(ctx, b.handlers)` in `cmd/cuttle/serve.go`); a fixed
+    1 s survives. It matters only for a Windows console close, where the
+    drain could take 4.5 s of the 5 s. Hold a handler open in
+    `TestShutdownBudgetWindows`, or record the bound through an injected
+    shutdown; settle with M5.7 or the next change to serve.
+  - AM-R2 (nit): a line of 0006 D6 in the paragraph that Q-R8 rewrapped is
+    77 characters wide.
 - Next action: orchestrator — include the open items (V5, V8, V11, V12, P1,
-  W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6–Q-R8, S-R1–S-R2,
-  X-R1–X-R5, Z-R7, AE-R1, AG-R3, AI-R1–AI-R3, AJ-R1–AJ-R6, AK-R1–AK-R5,
-  and AL-R1–AL-R3) in the
+  W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
+  X-R1–X-R5, Z-R7, AE-R1, AG-R3, AI-R1–AI-R3, AJ-R2–AJ-R6, AK-R2 (the
+  `makePrivate` half), AK-R3–AK-R5, AL-R1–AL-R3, and AM-R1–AM-R2) in the
   briefs of the stages they affect; the producer closes each item with
-  the commit that settles it. TASK-0034 settled AF-R1 and AF-R5–AF-R8;
-  TASK-0033 settled AI-R4 and Q-R1; TASK-0031 settled G1, AF-R4, and
-  AH-R1–AH-R3; TASK-0032 settled AG-R1, AG-R2, AG-R4, P-R3, and P-R7;
-  TASK-0029 settled Z2, Z-R6, Z-R9, AF-R2, and AF-R3;
+  the commit that settles it. TASK-0035 settled AJ-R1, AK-R1, Q-R8, and
+  the `openPrivate` half of AK-R2; TASK-0034 settled AF-R1 and
+  AF-R5–AF-R8; TASK-0033 settled AI-R4 and Q-R1; TASK-0031 settled G1,
+  AF-R4, and AH-R1–AH-R3; TASK-0032 settled AG-R1, AG-R2, AG-R4, P-R3,
+  and P-R7; TASK-0029 settled Z2, Z-R6, Z-R9, AF-R2, and AF-R3;
   TASK-0024 settled Z-R5, AC-R3, AD-R1–AD-R3, and AD-R5; TASK-0023
   settled the W25 case of Y-R3, T-R2, AA-R4, AA-R8, AB-R2–AB-R4,
   AB-R6–AB-R8, AC-R1, AC-R2, and AC-R4; TASK-0022 settled

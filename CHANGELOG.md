@@ -55,6 +55,15 @@ follow [Semantic Versioning](https://semver.org/).
   warns that the list does not apply to loopback addresses. The rule
   editor shows the checkbox with "Only these interfaces", and the rules
   chain shows a "bind private" badge.
+- `cuttle stop [--timeout DURATION]` asks the running instance to stop
+  over the control socket, with the full drain of design 0006 D6, as
+  `SIGINT` gets, and waits
+  until it has exited, 15 s by default; it prints `stopped (pid N)`. The
+  control socket answers the new `POST /v1/stop`, and the log line reads
+  `msg=stopping cause=stop_request`
+  ([design 0011 D8](docs/design/0011-windows-platform.md#d8-stop-request-signals-and-shutdown)).
+  Under `brew services`, launchd starts cuttle again after `cuttle stop`;
+  use `brew services stop cuttle` there.
 
 ### Changed
 

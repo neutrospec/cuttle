@@ -6,7 +6,11 @@ check, normalization, and platform check (D13), and named the landed
 interfaces. M5.2 (TASK-0033) gave the `icacls` fix for a directory its
 inheritable grant, stated which rules follow links and how `OpenPrivate`
 tells a new file from an existing one (D5), and named its landed
-interfaces.
+interfaces. M5.3 (TASK-0035) stated how the stop request writes its
+answer before the shutdown, how `cuttle stop` bounds its steps, that any
+signal after the shutdown has started exits at once, and the crash
+output's warning (D6, D8), moved `OpenPrivate`'s create-or-open sequence
+into untagged code (D5), and named its landed interfaces.
 
 ## Context
 
@@ -374,7 +378,9 @@ portable code:
   tries `CREATE_NEW` first and opens the existing file only when that
   fails with `ERROR_FILE_EXISTS`, because `OPEN_ALWAYS` reports an
   existing file only through `GetLastError`; the owner check then applies
-  to the file it opened rather than created (TASK-0033).
+  to the file it opened rather than created (TASK-0033). The sequence is
+  untagged code with the `CreateFile` calls injected, so that its owner
+  check runs on macOS too (TASK-0035, [OI-0006](../OPEN_ISSUES.md) AK-R2).
 - **The password cache key** compares the previous file with
   `os.SameFile`, its size, and its modification time, which replaces
   `Dev` and `Ino` on both platforms.
@@ -431,8 +437,11 @@ there does not prove the standard-user case; the outside tester checks it
   `<state>\cuttle\crash.log` for appending with the file DACL and passes
   it to `runtime/debug.SetCrashOutput` before it loads the configuration,
   so a panic or fatal error leaves its trace there. Configuration errors
-  at start already go to the log ([0006 D5][d6-5] step 4). On macOS
-  nothing changes.
+  at start already go to the log ([0006 D5][d6-5] step 4). A file that
+  cannot be opened or set, such as one that D5's `TrustedOwner` rule
+  refuses, logs one warning, `crash output unavailable; running without
+  it`, with the path and the error, and cuttle serves without crash
+  output (TASK-0035). On macOS nothing changes and no file is created.
 
 ### D7. Control socket
 
@@ -476,7 +485,11 @@ every platform the drain of [0006 D6][d6-6].
   true}`, writes the response, and then starts the shutdown of 0006 D6
   with the full budget, as `SIGINT` does. Duplicate requests change
   nothing. The log line is `msg=stopping cause=stop_request`; signals keep
-  `signal=<name>`. Another method on the path gets `405`.
+  `signal=<name>`. Another method on the path gets `405`. The server
+  writes the whole answer with its `Content-Length` and flushes it before
+  the shutdown starts, which closes the control socket, so the client
+  always reads it (TASK-0035). The control socket is the only channel: the
+  proxy and admin listeners have no stop request.
 - **`cuttle stop [--timeout DURATION]`** checks the socket directory,
   reads the instance's PID with `GET /v1/status`, and opens a watch on
   that process before it sends the request: `OpenProcess` with
@@ -488,6 +501,10 @@ every platform the drain of [0006 D6][d6-6].
   15 s, the formula's `stop_timeout`; when it passes, the command prints
   that the instance is still running and exits 1. Without a reachable
   socket it exits 1 and names the socket path, as `cuttle status` does.
+  The timeout bounds the whole command, the two requests included; a
+  timeout that is not positive is a usage error (exit status 2). A watch
+  that cannot open exits 1 before the request is sent, and a `202` with
+  another PID exits 1 without waiting (TASK-0035).
 - On macOS under `brew services`, launchd restarts the service after
   `cuttle stop`, because the service keeps it alive; the README says to
   use `brew services stop` there.
@@ -498,14 +515,17 @@ every platform the drain of [0006 D6][d6-6].
   Windows ends the process 5 s later, so `SIGTERM` on Windows gets a
   shorter budget: 2.5 s for in-flight exchanges, 0.5 s for handlers, and
   1 s for the statistics flush, 4 s in all. A second signal still exits at
-  once.
+  once; once the shutdown has started, by a signal or a stop request, any
+  `SIGTERM` or `SIGINT` exits at once with status 1 (TASK-0035).
 
   | Cause | Exchanges | Handlers | Statistics | Total |
   | --- | --- | --- | --- | --- |
   | darwin `SIGTERM`, `SIGINT`; any stop request; Windows `SIGINT` | 5 s | 1 s | 1 s | 7 s |
   | Windows `SIGTERM` (console close) | 2.5 s | 0.5 s | 1 s | 4 s |
 
-  `drainBudget(goos, cause)` in `cmd/cuttle` is the pure selection.
+  `drainBudget(goos, cause)` in `cmd/cuttle` is the pure selection; the
+  proxy's handler wait takes the budget's second part
+  (`Proxy.ShutdownWithin`, TASK-0035).
 - **Without a drain.** At logoff and shutdown, Windows terminates
   interactive processes without an event, and Task Scheduler's End calls
   `TerminateProcess`. cuttle then loses at most the last 10 s of
@@ -1361,9 +1381,17 @@ func CrashOutput(path string) error     // windows: debug.SetCrashOutput; darwin
 // on windows, a kqueue EVFILT_PROC NOTE_EXIT event on darwin.
 func WatchProcess(pid int) (ProcessWatch, error)
 type ProcessWatch interface {
-	Wait(timeout time.Duration) error
+	Wait(timeout time.Duration) error // nil after the exit; ErrStillRunning at the timeout
 	Close() error
 }
+// Landed in M5.3 (TASK-0035): the decisions are untagged, with the
+// system calls injected.
+var ErrStillRunning error
+type handleWatch struct{ h; wait; close }      // the Windows watch's results
+func waitMillis(d time.Duration) uint32       // rounds up, below INFINITE
+type winOpen struct{ create; open; security; close; user; name } // OpenPrivate's sequence (D5, AK-R2)
+func ownerRefusal(si SecurityInfo, user, path string, name func(string) string) error
+func crashOutputFor(p Platform, path string, open func(string, int) (*os.File, error), set func(*os.File) error) error
 
 // Rule is one of the D5 checks.
 type Rule int
@@ -1453,12 +1481,25 @@ func staleSocket(p sysx.Platform, mode fs.FileMode) bool // H11
 func DirWarning(path string) string
 
 // Server: POST /v1/stop answers 202 {"pid":…, "stopping":true} and then
-// calls Options.Stop once (D8).
+// calls Options.Stop once (D8). Landed in M5.3 (TASK-0035) as a method of
+// Service, which the server calls at most once, after it has flushed the
+// 202.
+type StopResult struct{ PID int; Stopping bool }
 func (c *Client) Stop(ctx context.Context) (pid int, err error)
 
 // cmd/cuttle
 
 func drainBudget(goos string, cause stopCause) budget // D8
+// Landed in M5.3 (TASK-0035): causeTerminate, causeInterrupt, and
+// causeStopRequest; budget{exchanges, handlers, stats}.
+
+// internal/proxy, M5.3 (TASK-0035)
+
+func (p *Proxy) ShutdownWithin(ctx context.Context, handlers time.Duration) error
+
+// internal/logx, M5.3 (TASK-0035): the rename and open of the rotation,
+// injected by TestRotateClosesFirst.
+func openWith(path string, maxBytes int64, keep int, rename, openFile) (*Writer, error)
 ```
 
 The names are a guide for the implementer; the behavior is what the

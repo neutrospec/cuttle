@@ -27,13 +27,17 @@ const (
 // past MaxBytes: .4 becomes .5 and so on down to the current file becoming
 // .1. A single write larger than MaxBytes goes into a file of its own.
 //
+// The writer closes the current file before it renames it and opens a new
+// one, so that its own handle never blocks the rename, which Windows
+// refuses for an open file (design 0011 D6).
+//
 // A failed rotation never stops logging: when a rename fails the writer
-// keeps appending to the current file, which then grows past MaxBytes, and
-// tries again after another MaxBytes; when the file cannot be reopened, that
-// write is lost and the next write tries again. Each failure increments
-// Failures, and the first failure of a run of failures is reported once to
-// Errors. A current file deleted by someone else is not a failure: the next
-// rotation opens a new one.
+// reopens the current file for appending, which then grows past MaxBytes,
+// and tries again after another MaxBytes; when the file cannot be reopened,
+// that write is lost and the next write tries again. Each failure
+// increments Failures, and the first failure of a run of failures is
+// reported once to Errors. A current file deleted by someone else is not a
+// failure: the next rotation opens a new one.
 type Writer struct {
 	// Errors receives one line for the first failure after a success. It is
 	// os.Stderr from Open.
@@ -43,7 +47,7 @@ type Writer struct {
 	path     string
 	max      int64
 	keep     int
-	f        *os.File
+	f        file
 	size     int64
 	retryAt  int64 // size at which a failed rotation is tried again
 	failing  bool
@@ -51,7 +55,14 @@ type Writer struct {
 
 	// Seams for tests.
 	rename   func(oldpath, newpath string) error
-	openFile func(name string, flag int, perm os.FileMode) (*os.File, error)
+	openFile func(name string, flag int, perm os.FileMode) (file, error)
+}
+
+// file is the writer's current file: an *os.File outside tests.
+type file interface {
+	io.Writer
+	io.Closer
+	Stat() (fs.FileInfo, error)
 }
 
 // Open opens path for appending, creating missing directories and the file
@@ -60,10 +71,16 @@ type Writer struct {
 // the trusted principals is refused (sysx.ErrUntrustedOwner), which stops
 // cuttle serve at start; a rotation that meets one counts as a failure.
 func Open(path string, maxBytes int64, keep int) (*Writer, error) {
+	return openWith(path, maxBytes, keep, os.Rename, openPrivate)
+}
+
+// openWith is Open with the rename and the open injected.
+func openWith(path string, maxBytes int64, keep int, rename func(oldpath, newpath string) error,
+	openFile func(name string, flag int, perm os.FileMode) (file, error)) (*Writer, error) {
 	if err := sysx.MkdirAllPrivate(filepath.Dir(path)); err != nil {
 		return nil, err
 	}
-	w := &Writer{Errors: os.Stderr, path: path, max: maxBytes, keep: keep, rename: os.Rename, openFile: openPrivate}
+	w := &Writer{Errors: os.Stderr, path: path, max: maxBytes, keep: keep, rename: rename, openFile: openFile}
 	if err := w.open(); err != nil {
 		return nil, err
 	}
@@ -72,8 +89,13 @@ func Open(path string, maxBytes int64, keep int) (*Writer, error) {
 
 // openPrivate is the writer's default open: sysx.OpenPrivate, which creates
 // the file with mode 0600 on darwin, as os.OpenFile with that mode did.
-func openPrivate(name string, flag int, _ os.FileMode) (*os.File, error) {
-	return sysx.OpenPrivate(name, flag)
+func openPrivate(name string, flag int, _ os.FileMode) (file, error) {
+	f, err := sysx.OpenPrivate(name, flag)
+	if err != nil {
+		// A nil *os.File in the interface would not be nil.
+		return nil, err
+	}
+	return f, nil
 }
 
 func (w *Writer) open() error {
@@ -133,15 +155,19 @@ func (w *Writer) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// rotate shifts the rotated files and starts a new current file. When the
-// current file cannot be renamed it stays open, and the next attempt waits
-// for another MaxBytes. A current file that someone else deleted counts as
+// rotate closes the current file, shifts the rotated files, and starts a
+// new current file (design 0011 D6). When the current file cannot be
+// renamed it is reopened for appending, and the next attempt waits for
+// another MaxBytes. A current file that someone else deleted counts as
 // rotated away: the rotated files stay as they are, and a new current file
 // is opened, so writes never keep growing a deleted file.
 func (w *Writer) rotate() error {
 	if _, err := os.Lstat(w.path); errors.Is(err, fs.ErrNotExist) {
 		return w.reopen(nil)
 	}
+	// Close first: the writer's own handle must never block the renames.
+	w.f.Close()
+	w.f = nil
 	var shiftErr error
 	for i := w.keep - 1; i >= 1; i-- {
 		err := w.rename(w.path+"."+strconv.Itoa(i), w.path+"."+strconv.Itoa(i+1))
@@ -151,6 +177,11 @@ func (w *Writer) rotate() error {
 	}
 	// ErrNotExist here means the file was deleted after the check above.
 	if err := w.rename(w.path, w.path+".1"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		// Keep appending to the current file, and try again after another
+		// MaxBytes.
+		if oerr := w.open(); oerr != nil {
+			return oerr
+		}
 		w.retryAt = w.size + w.max
 		if shiftErr != nil {
 			return shiftErr
@@ -160,11 +191,13 @@ func (w *Writer) rotate() error {
 	return w.reopen(shiftErr)
 }
 
-// reopen closes the current file and opens a new one at the path. It returns
-// the open error, or else prev.
+// reopen closes the current file, if it is open, and opens a new one at the
+// path. It returns the open error, or else prev.
 func (w *Writer) reopen(prev error) error {
-	w.f.Close()
-	w.f = nil
+	if w.f != nil {
+		w.f.Close()
+		w.f = nil
+	}
 	if err := w.open(); err != nil {
 		return err
 	}

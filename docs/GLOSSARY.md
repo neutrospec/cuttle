@@ -29,6 +29,10 @@ commits and the research notes use older wording; the
   them through its network's egress proxy.
 - **Example deployment.** The maintainer's own setup, mapped onto these
   terms in one labelled subsection of [0003 D13][d3-13].
+- **Stop request.** `POST /v1/stop` on the control socket, which
+  `cuttle stop` sends. The instance answers with its PID and then shuts
+  down with the full drain, as `SIGINT` does; the control socket is
+  the only channel that takes it ([0006 D6][d6-6], [0011 D8][d11-8]).
 
 ## Proxies and upstreams
 
@@ -216,6 +220,7 @@ notes, which keep their original wording.
 [d10-6]: design/0010-resolved-address-rules-and-remote-private-reach.md#d6-private-addresses-under-an-interface-list-bind_private
 [d10-7]: design/0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private
 [d11-5]: design/0011-windows-platform.md#d5-private-files-and-directories
+[d11-8]: design/0011-windows-platform.md#d8-stop-request-signals-and-shutdown
 [d2-4]: design/0002-proxy-core-and-routing.md#d4-rules-and-evaluation-order
 [d2-8]: design/0002-proxy-core-and-routing.md#d8-decision-log
 [d3-1]: design/0003-upstream-chaining-and-exposure.md#d1-upstreams-and-disclosure-modes
@@ -227,6 +232,7 @@ notes, which keep their original wording.
 [d3-11]: design/0003-upstream-chaining-and-exposure.md#d11-destination-address-policy-for-direct-routes
 [d3-13]: design/0003-upstream-chaining-and-exposure.md#d13-edge-gateway-and-egress-deployment
 [d5-10]: design/0005-statistics-and-admin.md#d10-settings
+[d6-6]: design/0006-packaging-paths-and-lifecycle.md#d6-signals-and-shutdown
 [d7-2]: design/0007-test-environment-and-gates.md#d2-mocks
 [d7-7]: design/0007-test-environment-and-gates.md#d7-gates
 [d7-8]: design/0007-test-environment-and-gates.md#d8-client-checks

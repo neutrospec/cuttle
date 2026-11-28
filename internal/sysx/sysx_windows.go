@@ -205,17 +205,12 @@ func checkOwner(h windows.Handle, path, user string) error {
 	if err != nil {
 		return &fs.PathError{Op: "check", Path: path, Err: err}
 	}
-	if pr := decide(si, user, path, TrustedOwner); !pr.OK() {
-		return &fs.PathError{Op: "open", Path: path, Err: untrustedOwnerError{pr.String()}}
-	}
-	return nil
+	return ownerRefusal(si, user, path, accountName)
 }
 
+// openPrivate runs the untagged sequence of winOpen with CreateFile; a new
+// file gets the private file descriptor.
 func openPrivate(path string, flag int) (*os.File, error) {
-	spec, err := openSpecFor(flag)
-	if err != nil {
-		return nil, &fs.PathError{Op: "open", Path: path, Err: err}
-	}
 	user, err := currentUser()
 	if err != nil {
 		return nil, &fs.PathError{Op: "open", Path: path, Err: err}
@@ -224,45 +219,31 @@ func openPrivate(path string, flag int) (*os.File, error) {
 	if err != nil {
 		return nil, &fs.PathError{Op: "open", Path: path, Err: err}
 	}
-	attrs := uint32(windows.FILE_ATTRIBUTE_NORMAL)
-	var h windows.Handle
-	created := false
-	switch spec.create {
-	case createNew:
-		// Never through a link, as syscall.Open does for O_EXCL.
-		h, err = openHandle(path, spec.access, windows.CREATE_NEW, attrs|windows.FILE_FLAG_OPEN_REPARSE_POINT, sa)
-		created = err == nil
-	case openExisting:
-		h, err = openHandle(path, spec.access, windows.OPEN_EXISTING, attrs, nil)
-	case createOrOpen:
-		// CREATE_NEW tells a new file from an existing one, which
-		// OPEN_ALWAYS reports only through GetLastError; a file removed
-		// between the two calls is created again.
-		for range 3 {
-			h, err = openHandle(path, spec.access, windows.CREATE_NEW, attrs, sa)
-			if err == nil {
-				created = true
-				break
+	const attrs = windows.FILE_ATTRIBUTE_NORMAL
+	o := winOpen{
+		create: func(path string, access uint32, noFollow bool) (uintptr, error) {
+			a := uint32(attrs)
+			if noFollow {
+				// Never through a link, as syscall.Open does for O_EXCL.
+				a |= windows.FILE_FLAG_OPEN_REPARSE_POINT
 			}
-			if !errors.Is(err, windows.ERROR_FILE_EXISTS) {
-				break
-			}
-			h, err = openHandle(path, spec.access, windows.OPEN_EXISTING, attrs, nil)
-			if !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
-				break
-			}
-		}
+			h, err := openHandle(path, access, windows.CREATE_NEW, a, sa)
+			return uintptr(h), err
+		},
+		open: func(path string, access uint32) (uintptr, error) {
+			h, err := openHandle(path, access, windows.OPEN_EXISTING, attrs, nil)
+			return uintptr(h), err
+		},
+		security: func(h uintptr) (SecurityInfo, error) { return handleSecurity(windows.Handle(h)) },
+		close:    func(h uintptr) error { return windows.CloseHandle(windows.Handle(h)) },
+		user:     user,
+		name:     accountName,
 	}
+	h, err := o.openPrivate(path, flag)
 	if err != nil {
 		return nil, err
 	}
-	if !created && spec.write {
-		if err := checkOwner(h, path, user); err != nil {
-			windows.CloseHandle(h)
-			return nil, err
-		}
-	}
-	return os.NewFile(uintptr(h), path), nil
+	return os.NewFile(h, path), nil
 }
 
 func mkdirAllPrivate(dir string) error {

@@ -12,9 +12,12 @@ D4 (`POST /v1/stop`, AF_UNIX on Windows), D5–D7 (no umask, the stop
 request and the console-close budget, rotation that closes first,
 `crash.log`), and extends the D8 release procedure with Windows release
 assets. This record stays the macOS contract until the stages of 0011
-land and update it; M5.1 (TASK-0032) landed the Windows paths of D1, and
+land and update it; M5.1 (TASK-0032) landed the Windows paths of D1,
 M5.2 (TASK-0033) the private DACLs and checks of D2 and the Windows
-control socket rules of D4.
+control socket rules of D4, and M5.3 (TASK-0035) `cuttle stop` and
+`POST /v1/stop` (D3, D4), the crash file and the stop request's drain
+(D5, D6), and rotation that closes first (D7), on both platforms where
+they apply.
 
 ## Context
 
@@ -124,6 +127,7 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
 | `cuttle check [--config PATH]` | Validate the configuration and print errors and warnings |
 | `cuttle explain [--config PATH] [--remote] [--address IP]... [--resolve] TARGET` | Show how the configuration routes `TARGET`; `--address` gives a name's addresses, `--resolve` looks it up once ([0010 D9][d10-9]) |
 | `cuttle reload` | Ask the running service to reload ([0004 D6][d4-6]) |
+| `cuttle stop [--timeout DURATION]` | Ask the running service to stop with the drain of D6 and wait for it to exit ([0011 D8][d11-8]) |
 | `cuttle status [--json]` | Show the running service's listeners, upstreams, interfaces, counters, tunnels, and paths |
 | `cuttle paths [--json]` | Print resolved paths (D1) |
 | `cuttle interfaces [--json] [--all] [--watch] [--config PATH]` | List the system interfaces with their kind, MAC, media, addresses, and default routes, and how they match the configuration's `[[interface]]` definitions; `--watch` prints state changes ([0008 D15][d8-15]) |
@@ -134,6 +138,16 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
   from `cuttle check` leave the status at 0. `cuttle check` reports a file
   that `cuttle serve` would refuse under D2, writable by group or others or
   owned by another user, as an error.
+- `cuttle stop` checks the socket directory as `cuttle status` does,
+  reads the service's PID from its status, opens a watch on that process
+  (a kqueue `NOTE_EXIT` event on macOS), sends `POST /v1/stop` (D4),
+  requires the answer to name the watched PID, waits for the exit, and
+  prints `stopped (pid N)`. `--timeout`, 15 s by default like the
+  formula's `stop_timeout`, bounds the whole command; when it passes, the
+  command prints that the service is still running and exits 1. Under
+  `brew services`, launchd restarts the service after `cuttle stop`,
+  because the service keeps it alive; stop it with `brew services stop
+  cuttle` there ([0011 D8][d11-8]).
 - `explain` reads the file, not the running service. `TARGET` is
   `host:port` for a tunnel, or an `http://` or `https://` URL, which maps to
   a plain-HTTP request or a tunnel to port 443. Example:
@@ -220,6 +234,7 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
 | --- | --- | --- |
 | `GET` | `/v1/status` | Version, PID, start time, name, paths, listeners with state, the admin listener with state, upstreams with state, interfaces with state ([0008 D15][d8-15]), configuration state, counters ([0002 D7][d2-7]), up to 500 active tunnels, statistics state with the last failed write, log state with the rotation failure count, open-file limit |
 | `POST` | `/v1/reload` | `200` with `restart_required` and warnings, or `422` with errors |
+| `POST` | `/v1/stop` | `202` with `{"pid": <pid>, "stopping": true}`, then the shutdown of D6 with the full budget; a repeated request changes nothing ([0011 D8][d11-8]) |
 
 ```json
 {"version": "0.1.0", "name": "cuttle-edge", "pid": 4242,
@@ -294,8 +309,9 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
 - `cuttle reload` exits 0 after a reload and prints `restart required:`
   with the keys of `restart_required` and each warning. When the service
   refuses the file it prints each error to stderr and exits 1.
-- Without a reachable socket, `cuttle status` and `cuttle reload` exit 1
-  and name the socket path.
+- Without a reachable socket, `cuttle status`, `cuttle reload`, and
+  `cuttle stop` exit 1 and name the socket path. Another method on a
+  path gets `405`.
 - `listeners` follows the order of `proxy.listen`, retrying listeners
   included.
 
@@ -316,9 +332,19 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
 8. Logs the version, name, paths, and listeners. Without a password file it
    logs that admin login stays disabled until `cuttle admin passwd` runs.
 
+On Windows ([0011 D5, D6](0011-windows-platform.md#d6-atomic-write-directory-sync-and-log-rotation))
+step 1 sets no umask, because the private DACLs of D2 replace it, and
+after step 2 cuttle opens `crash.log` beside the log for appending and
+makes it the runtime's crash output, so that a panic leaves its trace
+there. A `crash.log` whose owner is not a trusted principal, or that
+cannot be opened, logs one warning, `crash output unavailable; running
+without it`, and cuttle runs without crash output. On macOS launchd
+captures the crash output (D7), and no `crash.log` is created.
+
 ### D6. Signals and shutdown
 
-On `SIGTERM` or `SIGINT`:
+On `SIGTERM`, `SIGINT`, or a stop request (`POST /v1/stop`, D4, which
+`cuttle stop` sends):
 
 1. Close the proxy, admin, and control listeners.
 2. Close idle client connections and stop reading new requests.
@@ -341,23 +367,38 @@ The steps take at most 5 s + 1 s + 1 s = 7 s, which leaves 1 s of P5's
 `stop_timeout 15`; launchd's default of 5 s observed in research is too
 short ([research 0001 §2][r1-2]). A flush of the 20,000 keys that
 statistics hold at most before folding (0005 D4) took 72 ms in
-`TestStatsRowSize` without the race detector, so 1 s is ample. A second `SIGTERM` or `SIGINT` exits at once
-with status 1. `SIGHUP` reloads the configuration. A Go panic exits with
-status 2 and writes to stderr, which launchd sends to
+`TestStatsRowSize` without the race detector, so 1 s is ample. The log
+line `stopping` names the signal (`signal=terminated`,
+`signal=interrupt`) or `cause=stop_request`. Once the shutdown has
+started, by a signal or a stop request, a further `SIGTERM` or `SIGINT`
+exits at once with status 1. `SIGHUP` reloads the configuration. A Go
+panic exits with status 2 and writes to stderr, which launchd sends to
 `$(brew --prefix)/var/log/cuttle.log`.
+
+On Windows ([0011 D8][d11-8]) Ctrl+C and Ctrl+Break arrive as `SIGINT`
+and get the 7 s budget above, as every stop request does. Closing the
+console window arrives as `SIGTERM`, after which Windows ends the
+process at 5 s, so that `SIGTERM` gets 2.5 s for in-flight exchanges,
+0.5 s for handlers, and 1 s for the flush, 4 s in all. Windows never delivers
+`SIGHUP`; `cuttle reload` and the admin UI reload there. Logoff,
+shutdown, and Task Scheduler's End terminate cuttle without a drain.
 
 ### D7. Logging and rotation
 
 - `log/slog` text lines go to `$XDG_STATE_HOME/cuttle/cuttle.log`, and also
   to stderr when stderr is a terminal.
 - cuttle rotates its own log: before a write would take the file past
-  10 MiB, it renames `.4` to `.5` and so on down to the current file to
-  `.1`, then opens a new file. Five rotated files bound the total at
-  60 MiB. The writer is in-house and needs no dependency
+  10 MiB, it closes the current file, renames `.4` to `.5` and so on down
+  to the current file to `.1`, then opens a new file. Closing first means
+  that cuttle's own handle never blocks the rename, which Windows refuses
+  for an open file ([0011 D6][d11-6]). Five rotated files bound the total
+  at 60 MiB. The writer is in-house and needs no dependency
   ([research 0001 §7][r1-7]).
 - A failed rotation never stops logging. When a rename keeps failing, the
-  writer keeps appending to the current file, which then grows past
-  10 MiB, and tries again after each further 10 MiB. When the file cannot
+  writer reopens the current file and keeps appending to it, which then
+  grows past 10 MiB, and tries again after each further 10 MiB. On
+  Windows a viewer that holds a log file open without delete sharing
+  blocks its rename, which counts as such a failure. When the file cannot
   be reopened, that line is lost and the next write tries again. Every
   failure is counted, `cuttle status` shows the count as
   `log.rotation_failures` (D4), and the first failure of each run of
@@ -371,6 +412,8 @@ status 2 and writes to stderr, which launchd sends to
 - The launchd file receives only output from before the log opens,
   configuration errors at start (D5 step 4), the first failure of each run
   of log failures, and runtime panics, so it stays small without rotation.
+  Windows has no launchd file: panics and fatal errors also go to
+  `crash.log` beside the log (D5), which cuttle never rotates.
 - Levels: `debug` adds tunnel-open and connection events; `info` has
   decisions, lifecycle events, and interfaces coming online or leaving
   demotion; `warn` has rejected sources and connection limits, retrying
@@ -785,7 +828,7 @@ The tap never receives `vX.Y.Z` tags; they belong to `neutrospec/cuttle`.
 | P2 | `cuttle paths --json` equals the `paths` of `/v1/status` for the same environment; with a different `XDG_STATE_HOME` the CLI prints the mismatch warning. | T1 `TestPathsMatchService` |
 | P3 | After first run, every created directory is 0700 and every file 0600. A group-writable configuration stops `cuttle serve` with an error. | T1 `TestPermissions` |
 | P4 | `cuttle status` and `cuttle reload` work over the socket; a second `cuttle serve` exits with status 1; a stale socket is replaced; a 0755 socket directory leaves the service running without a control socket and logs a warning. | T1 `TestControlSocket` |
-| P5 | The built binary, sent `SIGTERM` with an open tunnel and an in-flight 2 s plain-HTTP response, completes the response, closes the tunnel, and exits 0 within 8 s; a second signal exits at once. | T1 `TestServeSIGTERM` |
+| P5 | The built binary, sent `SIGTERM` with an open tunnel and an in-flight 2 s plain-HTTP response, completes the response, closes the tunnel, and exits 0 within 8 s; a second signal exits at once. `cuttle stop` gets the same drain: [0011 H8][d11-ac]. | T1 `TestServeSIGTERM`; `TestStopCommand` |
 | P6 | With a test threshold of 64 KiB, rotation keeps exactly five rotated files. | T1 `TestLogRotation` |
 | P7 | `cuttle explain` prints the D3 fields for direct, upstream, block, and `--remote` targets, the `lookup` line, `--address`, and `--resolve` of [0010 D9][d10-9], and exits 2 for their misuse; `cuttle check` exits 0, 1, or 2 as specified. | T1 `TestExplainCommand`, `TestCheckCommand` |
 | P8 | `brew install --build-from-source neutrospec/tap/cuttle`, `brew test cuttle`, and `brew audit --strict neutrospec/tap/cuttle` pass. | T2 at M3 |
@@ -836,6 +879,9 @@ The tap never receives `vX.Y.Z` tags; they belong to `neutrospec/cuttle`.
 [d8-15]: 0008-interface-selection.md#d15-status-command-line-logging-counters-and-statistics
 [d8-16]: 0008-interface-selection.md#d16-dependencies-and-platform-code
 [d9-8]: 0009-web-configuration.md#d8-test-a-url
+[d11-6]: 0011-windows-platform.md#d6-atomic-write-directory-sync-and-log-rotation
+[d11-8]: 0011-windows-platform.md#d8-stop-request-signals-and-shutdown
+[d11-ac]: 0011-windows-platform.md#acceptance-criteria
 [oi]: ../OPEN_ISSUES.md
 [r1]: ../research/0001-homebrew-launchd-xdg.md
 [r1-1]: ../research/0001-homebrew-launchd-xdg.md#1-homebrew-formula-for-a-go-program-in-a-personal-tap

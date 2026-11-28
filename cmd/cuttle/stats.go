@@ -13,9 +13,9 @@ const (
 	// statsOpenTimeout bounds opening, migrating, and the first retention
 	// run of the statistics database at start (design 0006 D5 step 5).
 	statsOpenTimeout = 10 * time.Second
-	// statsFlushTimeout bounds the statistics flush at shutdown, so the
-	// drain, the handler wait, and the flush end within 7 s (design 0006 D6
-	// step 5).
+	// statsFlushTimeout bounds the statistics flush when serve ends
+	// without a shutdown, as after a failed start; a shutdown flushes
+	// within its budget (design 0006 D6 step 5, 0011 D8).
 	statsFlushTimeout = time.Second
 )
 
@@ -72,14 +72,14 @@ func (s *serveState) statsState() (string, string) {
 }
 
 // closeStats writes the pending statistics, the bytes of tunnels closed by
-// shutdown included, within statsFlushTimeout and closes the database
-// (design 0006 D6 step 5). It runs once.
-func (s *serveState) closeStats() {
+// shutdown included, within timeout and closes the database (design 0006
+// D6 step 5). It runs once.
+func (s *serveState) closeStats(timeout time.Duration) {
 	s.statsOnce.Do(func() {
 		if s.stats == nil {
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), statsFlushTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		s.stats.Close(ctx)
 	})

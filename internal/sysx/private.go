@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"syscall"
 	"time"
 )
@@ -193,6 +194,133 @@ func openSpecFor(flag int) (openSpec, error) {
 	}
 	return s, nil
 }
+
+// The Windows errors that OpenPrivate's sequence tells apart, as literals
+// (design 0011 D2); TestWindowsLiterals checks them on Windows.
+const (
+	errorFileNotFound syscall.Errno = 2  // ERROR_FILE_NOT_FOUND
+	errorFileExists   syscall.Errno = 80 // ERROR_FILE_EXISTS
+)
+
+// winOpen holds the Windows calls of OpenPrivate, so that tests run its
+// create-or-open sequence and the owner check of an existing file on any
+// host (design 0011 D5, OI-0006 AK-R2). Handles are Windows HANDLE values.
+type winOpen struct {
+	// create is CreateFile with CREATE_NEW and the private file
+	// descriptor; noFollow adds FILE_FLAG_OPEN_REPARSE_POINT.
+	create func(path string, access uint32, noFollow bool) (uintptr, error)
+	// open is CreateFile with OPEN_EXISTING and no descriptor.
+	open func(path string, access uint32) (uintptr, error)
+	// security reads the owner and DACL of a handle.
+	security func(h uintptr) (SecurityInfo, error)
+	// close is CloseHandle.
+	close func(h uintptr) error
+	// user is the SID of the process token's user, and name resolves a SID
+	// to its account name for the refusal's text.
+	user string
+	name func(sid string) string
+}
+
+// openPrivate is OpenPrivate on Windows. O_CREATE with O_EXCL creates the
+// file, never through a link; O_CREATE alone tries CREATE_NEW first and
+// opens the existing file only when that fails with ERROR_FILE_EXISTS,
+// because OPEN_ALWAYS reports an existing file only through GetLastError,
+// and a file removed between the two calls is created again. An existing
+// file that it opens to write is refused with ErrUntrustedOwner, and its
+// handle closed, when its owner is outside the trusted principals.
+func (o winOpen) openPrivate(path string, flag int) (uintptr, error) {
+	spec, err := openSpecFor(flag)
+	if err != nil {
+		return 0, &fs.PathError{Op: "open", Path: path, Err: err}
+	}
+	var h uintptr
+	created := false
+	switch spec.create {
+	case createNew:
+		h, err = o.create(path, spec.access, true)
+		created = err == nil
+	case openExisting:
+		h, err = o.open(path, spec.access)
+	case createOrOpen:
+		for range 3 {
+			h, err = o.create(path, spec.access, false)
+			if err == nil {
+				created = true
+				break
+			}
+			if !errors.Is(err, errorFileExists) {
+				break
+			}
+			h, err = o.open(path, spec.access)
+			if !errors.Is(err, errorFileNotFound) {
+				break
+			}
+		}
+	}
+	if err != nil {
+		return 0, err
+	}
+	if !created && spec.write {
+		if err := o.checkOwner(h, path); err != nil {
+			o.close(h)
+			return 0, err
+		}
+	}
+	return h, nil
+}
+
+// checkOwner refuses the existing file that h names with ErrUntrustedOwner
+// when its owner is outside the trusted principals (TrustedOwner).
+func (o winOpen) checkOwner(h uintptr, path string) error {
+	si, err := o.security(h)
+	if err != nil {
+		return &fs.PathError{Op: "check", Path: path, Err: err}
+	}
+	return ownerRefusal(si, o.user, path, o.name)
+}
+
+// ownerRefusal is the TrustedOwner decision for an existing file that
+// cuttle opens to write or makes private on Windows: nil for an owner in T,
+// and otherwise an error that wraps ErrUntrustedOwner with the check's
+// text (design 0011 D5).
+func ownerRefusal(si SecurityInfo, user, path string, name func(sid string) string) error {
+	if pr := checkSecurity(si, user, TrustedOwner).problem(path, user, si.Dir, name); !pr.OK() {
+		return &fs.PathError{Op: "open", Path: path, Err: untrustedOwnerError{pr.String()}}
+	}
+	return nil
+}
+
+// CrashOutput sends the runtime's report of a panic or fatal error to the
+// file at path as well as to stderr (design 0011 D6). On Windows nothing
+// captures stderr as launchd does on macOS, so cuttle serve opens
+// crash.log for appending with OpenPrivate, whose new file gets the private
+// DACL and whose existing file must have a trusted owner (TrustedOwner,
+// ErrUntrustedOwner), and passes it to debug.SetCrashOutput. On darwin it
+// does nothing and creates no file.
+func CrashOutput(path string) error {
+	return crashOutputFor(Host(), path, OpenPrivate, setCrashOutput)
+}
+
+// crashOutputFor is CrashOutput with platform p's form and the open and the
+// runtime call injected.
+func crashOutputFor(p Platform, path string, open func(string, int) (*os.File, error), set func(*os.File) error) error {
+	if p.GOOS != Windows.GOOS {
+		return nil
+	}
+	f, err := open(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE)
+	if err != nil {
+		return err
+	}
+	// SetCrashOutput keeps its own duplicate of the handle.
+	defer f.Close()
+	if err := set(f); err != nil {
+		return &fs.PathError{Op: "set crash output", Path: path, Err: err}
+	}
+	return nil
+}
+
+// setCrashOutput passes f to the runtime.
+func setCrashOutput(f *os.File) error { return debug.SetCrashOutput(f, debug.CrashOptions{}) }
 
 // mkdirAll creates path and its missing parents with mkdir, as os.MkdirAll
 // does: an existing directory passes, an existing file in the way fails,

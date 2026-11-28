@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -226,5 +227,220 @@ func TestUntrustedOwnerError(t *testing.T) {
 	}
 	if want := `open C:\x\cuttle.log: owned by ` + testOther + `, not by this user, SYSTEM, or Administrators`; err.Error() != want {
 		t.Errorf("%q", err.Error())
+	}
+}
+
+// fakeFiles is an injected Windows file system for winOpen: the owner SID
+// of each existing file, the handles it gave out, and the calls made.
+type fakeFiles struct {
+	owners   map[string]string
+	open     map[uintptr]string
+	next     uintptr
+	calls    []string
+	vanish   bool  // the next open finds the file gone, as after a removal
+	secErr   error // the error of security
+	closed   []uintptr
+	noFollow []bool
+}
+
+func (f *fakeFiles) handle(path string) uintptr {
+	f.next++
+	f.open[f.next] = path
+	return f.next
+}
+
+func (f *fakeFiles) winOpen() winOpen {
+	return winOpen{
+		create: func(path string, access uint32, noFollow bool) (uintptr, error) {
+			f.calls = append(f.calls, "create")
+			f.noFollow = append(f.noFollow, noFollow)
+			if _, ok := f.owners[path]; ok {
+				return 0, &fs.PathError{Op: "open", Path: path, Err: errorFileExists}
+			}
+			f.owners[path] = testUser
+			return f.handle(path), nil
+		},
+		open: func(path string, access uint32) (uintptr, error) {
+			f.calls = append(f.calls, "open")
+			if f.vanish {
+				f.vanish = false
+				delete(f.owners, path)
+			}
+			if _, ok := f.owners[path]; !ok {
+				return 0, &fs.PathError{Op: "open", Path: path, Err: errorFileNotFound}
+			}
+			return f.handle(path), nil
+		},
+		security: func(h uintptr) (SecurityInfo, error) {
+			f.calls = append(f.calls, "security")
+			if f.secErr != nil {
+				return SecurityInfo{}, f.secErr
+			}
+			return SecurityInfo{Owner: f.owners[f.open[h]], DACL: private(0)}, nil
+		},
+		close: func(h uintptr) error {
+			f.calls = append(f.calls, "close")
+			f.closed = append(f.closed, h)
+			delete(f.open, h)
+			return nil
+		},
+		user: testUser,
+		name: testName,
+	}
+}
+
+// TestOpenPrivateSequence checks OpenPrivate's create-or-open sequence on
+// Windows with injected calls (design 0011 D5, OI-0006 AK-R2): a new file
+// is created and not checked; an existing file opened to write is checked
+// and passes with a trusted owner; one with another account as owner is
+// refused with ErrUntrustedOwner, the SID, and its handle closed; a file
+// opened only to read is not checked; O_EXCL creates without following a
+// link and fails on an existing file without opening it; a file removed
+// between the two calls is created again; and a failed security read
+// refuses the file.
+func TestOpenPrivateSequence(t *testing.T) {
+	const (
+		logPath   = `C:\Users\user\AppData\Local\cuttle\cuttle.log`
+		crashPath = `C:\Users\user\AppData\Local\cuttle\crash.log`
+		logFlags  = os.O_WRONLY | os.O_APPEND | os.O_CREATE
+	)
+	newFiles := func(owners map[string]string) *fakeFiles {
+		return &fakeFiles{owners: owners, open: map[uintptr]string{}}
+	}
+	join := func(calls []string) string { return strings.Join(calls, ",") }
+
+	t.Run("new file", func(t *testing.T) {
+		f := newFiles(map[string]string{})
+		h, err := f.winOpen().openPrivate(logPath, logFlags)
+		if err != nil || h == 0 || join(f.calls) != "create" || f.noFollow[0] {
+			t.Errorf("%d, %v, calls %v, noFollow %v", h, err, f.calls, f.noFollow)
+		}
+	})
+	t.Run("existing file, trusted owner", func(t *testing.T) {
+		for _, owner := range []string{testUser, sidAdministrators, sidSystem} {
+			f := newFiles(map[string]string{logPath: owner})
+			h, err := f.winOpen().openPrivate(logPath, logFlags)
+			if err != nil || h == 0 || join(f.calls) != "create,open,security" || len(f.closed) != 0 {
+				t.Errorf("owner %s: %d, %v, calls %v", owner, h, err, f.calls)
+			}
+		}
+	})
+	t.Run("existing file, untrusted owner", func(t *testing.T) {
+		for _, c := range []struct{ path, owner string }{{logPath, testOther}, {crashPath, testOther}, {crashPath, sidUsers}, {crashPath, ""}} {
+			f := newFiles(map[string]string{c.path: c.owner})
+			h, err := f.winOpen().openPrivate(c.path, logFlags)
+			if h != 0 || !errors.Is(err, ErrUntrustedOwner) || join(f.calls) != "create,open,security,close" || len(f.open) != 0 {
+				t.Errorf("%s owned by %q: %d, %v, calls %v", c.path, c.owner, h, err, f.calls)
+				continue
+			}
+			if c.owner != "" && !strings.Contains(err.Error(), c.owner) {
+				t.Errorf("%q does not name %s", err, c.owner)
+			}
+			if !strings.HasPrefix(err.Error(), "open "+c.path+": ") {
+				t.Errorf("%q does not name the path", err)
+			}
+		}
+	})
+	t.Run("existing file opened to write without creating", func(t *testing.T) {
+		f := newFiles(map[string]string{logPath: testOther})
+		if _, err := f.winOpen().openPrivate(logPath, os.O_WRONLY|os.O_APPEND); !errors.Is(err, ErrUntrustedOwner) || join(f.calls) != "open,security,close" {
+			t.Errorf("%v, calls %v", err, f.calls)
+		}
+	})
+	t.Run("read only", func(t *testing.T) {
+		f := newFiles(map[string]string{logPath: testOther})
+		if h, err := f.winOpen().openPrivate(logPath, os.O_RDONLY); err != nil || h == 0 || join(f.calls) != "open" {
+			t.Errorf("%d, %v, calls %v", h, err, f.calls)
+		}
+	})
+	t.Run("exclusive", func(t *testing.T) {
+		f := newFiles(map[string]string{})
+		if h, err := f.winOpen().openPrivate(logPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL); err != nil || h == 0 || join(f.calls) != "create" || !f.noFollow[0] {
+			t.Errorf("new: %d, %v, calls %v, noFollow %v", h, err, f.calls, f.noFollow)
+		}
+		f = newFiles(map[string]string{logPath: testUser})
+		if _, err := f.winOpen().openPrivate(logPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL); !errors.Is(err, errorFileExists) || join(f.calls) != "create" {
+			t.Errorf("existing: %v, calls %v", err, f.calls)
+		}
+	})
+	t.Run("removed between the calls", func(t *testing.T) {
+		f := newFiles(map[string]string{logPath: testOther})
+		f.vanish = true
+		if h, err := f.winOpen().openPrivate(logPath, logFlags); err != nil || h == 0 || join(f.calls) != "create,open,create" {
+			t.Errorf("%d, %v, calls %v", h, err, f.calls)
+		}
+	})
+	t.Run("security unreadable", func(t *testing.T) {
+		f := newFiles(map[string]string{logPath: testUser})
+		f.secErr = errors.New("access denied")
+		if h, err := f.winOpen().openPrivate(logPath, logFlags); h != 0 || err == nil || errors.Is(err, ErrUntrustedOwner) || join(f.calls) != "create,open,security,close" {
+			t.Errorf("%d, %v, calls %v", h, err, f.calls)
+		}
+	})
+	t.Run("unsupported flag", func(t *testing.T) {
+		f := newFiles(map[string]string{})
+		if _, err := f.winOpen().openPrivate(logPath, os.O_WRONLY|os.O_TRUNC); err == nil || len(f.calls) != 0 {
+			t.Errorf("%v, calls %v", err, f.calls)
+		}
+	})
+}
+
+// TestCrashOutput checks the crash output of design 0011 D6: on Windows
+// it opens an existing crash.log for appending through OpenPrivate, with
+// flags whose existing file has its owner checked, passes the file to the
+// runtime, and closes its own handle; an untrusted owner refuses the file
+// and the runtime is never called; on darwin nothing is opened.
+func TestCrashOutput(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "crash.log")
+	if err := os.WriteFile(path, []byte("an earlier crash\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var opened []int
+	var set []*os.File
+	open := func(p string, flag int) (*os.File, error) {
+		if p != path {
+			return nil, errors.New("wrong path")
+		}
+		opened = append(opened, flag)
+		return os.OpenFile(p, flag, 0o600)
+	}
+	setter := func(f *os.File) error { set = append(set, f); return nil }
+
+	if err := crashOutputFor(Windows, path, open, setter); err != nil {
+		t.Fatal(err)
+	}
+	if len(opened) != 1 || opened[0] != os.O_WRONLY|os.O_APPEND|os.O_CREATE || len(set) != 1 || set[0].Name() != path {
+		t.Fatalf("opened %v, set %v", opened, set)
+	}
+	if spec, err := openSpecFor(opened[0]); err != nil || !spec.write || spec.create != createOrOpen {
+		t.Errorf("the crash file's flags skip the owner check: %+v, %v", spec, err)
+	}
+	if _, err := set[0].Write([]byte("x")); err == nil {
+		t.Error("crashOutputFor left its handle open")
+	}
+
+	refused := &fs.PathError{Op: "open", Path: path, Err: untrustedOwnerError{"owned by " + testOther + ", not by this user, SYSTEM, or Administrators"}}
+	set = nil
+	err := crashOutputFor(Windows, path, func(string, int) (*os.File, error) { return nil, refused }, setter)
+	if !errors.Is(err, ErrUntrustedOwner) || len(set) != 0 {
+		t.Errorf("untrusted owner: %v, set %v", err, set)
+	}
+	failing := func(*os.File) error { return errors.New("not supported") }
+	if err := crashOutputFor(Windows, path, open, failing); err == nil || !strings.Contains(err.Error(), path) {
+		t.Errorf("failing runtime call: %v", err)
+	}
+
+	opened, set = nil, nil
+	if err := crashOutputFor(Darwin, path, open, setter); err != nil || len(opened) != 0 || len(set) != 0 {
+		t.Errorf("darwin: %v, opened %v, set %v", err, opened, set)
+	}
+	if Host() == Darwin {
+		absent := filepath.Join(t.TempDir(), "crash.log")
+		if err := CrashOutput(absent); err != nil {
+			t.Errorf("CrashOutput: %v", err)
+		}
+		if _, err := os.Stat(absent); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("CrashOutput created %s on darwin: %v", absent, err)
+		}
 	}
 }

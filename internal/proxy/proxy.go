@@ -48,7 +48,8 @@ const (
 	RetryInterval = 30 * time.Second
 	// handlerWait bounds how long Shutdown waits, after closing tunnels and
 	// connections, for their handlers to write their decision lines, so
-	// shutdown stays within the 8 s budget of design 0006 D6.
+	// shutdown stays within the 8 s budget of design 0006 D6. Callers with
+	// a shorter budget use ShutdownWithin (design 0011 D8).
 	handlerWait = time.Second
 )
 
@@ -796,7 +797,11 @@ func (p *Proxy) retry(st *listenerState) {
 // waits, for at most handlerWait, until every handler has returned, so
 // their decision lines are written before the caller logs stopped and
 // closes the log.
-func (p *Proxy) Shutdown(ctx context.Context) error {
+func (p *Proxy) Shutdown(ctx context.Context) error { return p.ShutdownWithin(ctx, handlerWait) }
+
+// ShutdownWithin is Shutdown with the caller's bound on the wait for the
+// handlers, the second part of a drain budget (design 0011 D8).
+func (p *Proxy) ShutdownWithin(ctx context.Context, handlers time.Duration) error {
 	p.mu.Lock()
 	p.closing = true
 	p.mu.Unlock()
@@ -815,8 +820,8 @@ func (p *Proxy) Shutdown(ctx context.Context) error {
 	for _, t := range ts {
 		t.shutdown()
 	}
-	if n := p.handlers.wait(handlerWait); n > 0 {
-		p.log.Warn("shutdown: handlers still running", "count", n, "waited", handlerWait.String())
+	if n := p.handlers.wait(handlers); n > 0 {
+		p.log.Warn("shutdown: handlers still running", "count", n, "waited", handlers.String())
 	}
 	p.snap.Load().closeIdle()
 	p.ifm.Stop()

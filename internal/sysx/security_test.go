@@ -12,6 +12,9 @@ const (
 	sidEveryone = "S-1-1-0"
 	sidAuthUser = "S-1-5-11"
 	sidUsers    = "S-1-5-32-545"
+	// CREATOR GROUP stands for the primary group, not the owner, and is
+	// not trusted (OI-0006 AK-R1).
+	sidCreatorGroup = "S-1-3-1"
 )
 
 // Access masks as icacls shows them.
@@ -122,6 +125,12 @@ func TestCheckSecurity(t *testing.T) {
 		{"unknown inherit-only entry type on a file", NoForeignWrite, file(testUser, with(ACE{Type: 9, Flags: aceInheritOnly})), unknownEntry, ""},
 		{"unknown entry type, directory", PrivateDir, dir(testUser, with(ACE{Type: 11, Flags: aceInherited})), unknownEntry, ""},
 		{"first failing entry", NoForeignWrite, file(testUser, with(ACE{aceAllowed, 0, maskWrite, sidUsers}, allowEveryone(maskWrite))), foreignWrite, sidUsers},
+		// A deny entry is skipped, not the end of the scan (OI-0006 AK-R1).
+		{"deny entry before a foreign allow entry", NoForeignWrite, file(testUser, with(ACE{aceDenied, 0, maskFull, sidEveryone}, ACE{aceAllowed, 0, maskWrite, sidUsers})), foreignWrite, sidUsers},
+		{"deny entry before a foreign read entry, password", OwnerOnly, file(testUser, with(ACE{aceDenied, 0, maskWrite, sidUsers}, ACE{aceAllowed, 0, maskReadExecute, sidUsers})), foreignRead, sidUsers},
+		{"write for CREATOR GROUP", NoForeignWrite, file(testUser, with(ACE{aceAllowed, 0, maskWrite, sidCreatorGroup})), foreignWrite, sidCreatorGroup},
+		{"read for CREATOR GROUP, directory", PrivateDir, dir(testUser, with(ACE{aceAllowed, aceInheritOnly | aceObjectInherit, genericRead, sidCreatorGroup})), foreignRead, sidCreatorGroup},
+		{"CREATOR GROUP as owner", TrustedOwner, file(sidCreatorGroup, private(0)), untrustedOwner, sidCreatorGroup},
 		{"reparse point", PrivateDir, SecurityInfo{Owner: testUser, DACL: private(0), Dir: true, Reparse: true}, reparsePoint, ""},
 		{"reparse point of a file", PrivateDir, SecurityInfo{Owner: testUser, DACL: private(0), Reparse: true}, reparsePoint, ""},
 		{"reparse point before the owner", PrivateDir, SecurityInfo{Owner: testOther, NullDACL: true, Dir: true, Reparse: true}, reparsePoint, ""},

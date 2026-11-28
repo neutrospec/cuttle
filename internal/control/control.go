@@ -18,6 +18,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/neutrospec/cuttle/internal/paths"
@@ -263,15 +266,38 @@ type ReloadResult struct {
 	Errors          []string `json:"errors,omitempty"`
 }
 
+// StopResult is the response of POST /v1/stop: 202 with the instance's
+// PID (design 0011 D8).
+type StopResult struct {
+	PID      int  `json:"pid"`
+	Stopping bool `json:"stopping"`
+}
+
 // Service is what the control socket exposes.
 type Service interface {
 	Status() Status
 	// Reload reloads the configuration; ok is false when it was refused.
 	Reload() (res ReloadResult, ok bool)
+	// Stop starts the shutdown of design 0006 D6 with the full budget and
+	// returns at once (design 0011 D8). The server calls it at most once,
+	// after it has written the 202 of the first POST /v1/stop.
+	Stop()
 }
 
 // Serve serves svc on l until the returned server is closed.
 func Serve(l net.Listener, svc Service, log *slog.Logger) *http.Server {
+	srv := &http.Server{
+		Handler:           handler(svc),
+		ReadHeaderTimeout: 10 * time.Second,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
+	go srv.Serve(l)
+	return srv
+}
+
+// handler routes the control requests of design 0006 D4 and 0011 D8 to
+// svc; another method on a known path gets 405.
+func handler(svc Service) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/status", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, svc.Status())
@@ -284,21 +310,35 @@ func Serve(l net.Listener, svc Service, log *slog.Logger) *http.Server {
 		}
 		writeJSON(w, code, res)
 	})
-	srv := &http.Server{
-		Handler:           mux,
-		ReadHeaderTimeout: 10 * time.Second,
-		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
-	}
-	go srv.Serve(l)
-	return srv
+	// The stop request writes its whole response, with its length, and
+	// flushes it before the shutdown starts, which closes this server's
+	// connections; later requests answer the same and change nothing.
+	var stopping atomic.Bool
+	mux.HandleFunc("POST /v1/stop", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusAccepted, StopResult{PID: os.Getpid(), Stopping: true})
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		if stopping.CompareAndSwap(false, true) {
+			svc.Stop()
+		}
+	})
+	return mux
 }
 
+// writeJSON writes v with its Content-Length, so that a client reads the
+// whole response even when the server closes the connection after it.
 func writeJSON(w http.ResponseWriter, code int, v any) {
+	body, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	body = append(body, '\n')
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(code)
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	enc.Encode(v)
+	w.Write(body)
 }
 
 // Client talks to a running instance over its socket.
@@ -323,7 +363,7 @@ func NewClient(path string) *Client {
 // Status fetches the running instance's status.
 func (c *Client) Status(ctx context.Context) (*Status, error) {
 	var st Status
-	if _, err := c.do(ctx, http.MethodGet, "/v1/status", &st); err != nil {
+	if _, err := c.do(ctx, http.MethodGet, "/v1/status", &st, http.StatusOK); err != nil {
 		return nil, err
 	}
 	return &st, nil
@@ -333,14 +373,31 @@ func (c *Client) Status(ctx context.Context) (*Status, error) {
 // the configuration.
 func (c *Client) Reload(ctx context.Context) (res *ReloadResult, ok bool, err error) {
 	var r ReloadResult
-	code, err := c.do(ctx, http.MethodPost, "/v1/reload", &r)
+	code, err := c.do(ctx, http.MethodPost, "/v1/reload", &r, http.StatusOK, http.StatusUnprocessableEntity)
 	if err != nil {
 		return nil, false, err
 	}
 	return &r, code == http.StatusOK, nil
 }
 
-func (c *Client) do(ctx context.Context, method, path string, v any) (int, error) {
+// Stop sends the stop request and returns the PID that the instance
+// answered with (design 0011 D8). The instance's shutdown has started when
+// it returns without an error.
+func (c *Client) Stop(ctx context.Context) (pid int, err error) {
+	var r StopResult
+	if _, err := c.do(ctx, http.MethodPost, "/v1/stop", &r, http.StatusAccepted); err != nil {
+		return 0, err
+	}
+	if !r.Stopping || r.PID <= 0 {
+		return 0, fmt.Errorf("POST /v1/stop: unexpected answer %+v", r)
+	}
+	return r.PID, nil
+}
+
+// do sends a request and decodes the response into v; a status other than
+// those in codes is an error. It checks the socket directory before it
+// dials (design 0006 D2, 0011 D7).
+func (c *Client) do(ctx context.Context, method, path string, v any, codes ...int) (int, error) {
 	if err := CheckDir(filepath.Dir(c.path)); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return 0, fmt.Errorf("cannot reach the running service at %s: %w", c.path, err)
@@ -360,7 +417,7 @@ func (c *Client) do(ctx context.Context, method, path string, v any) (int, error
 	if err != nil {
 		return 0, err
 	}
-	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusUnprocessableEntity {
+	if !slices.Contains(codes, res.StatusCode) {
 		return 0, fmt.Errorf("%s %s: %s", method, path, res.Status)
 	}
 	if err := json.Unmarshal(body, v); err != nil {

@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -27,10 +28,6 @@ import (
 	"github.com/neutrospec/cuttle/internal/stats"
 	"github.com/neutrospec/cuttle/internal/sysx"
 )
-
-// shutdownDrain is how long serve waits for in-flight plain-HTTP exchanges
-// after SIGTERM or SIGINT (design 0006 D6).
-const shutdownDrain = 5 * time.Second
 
 // serveState is everything serve prepares before it binds a listener, and
 // the running configuration's state for status and reload.
@@ -55,6 +52,12 @@ type serveState struct {
 	interfaces iface.Source
 	routes     netx.Routes
 	timers     iface.Timers
+	// goos replaces runtime.GOOS in the choice of the drain budget, so
+	// that tests run the Windows budgets (design 0011 D8).
+	goos string
+	// stopRequests receives the control socket's stop request (design
+	// 0011 D8).
+	stopRequests chan struct{}
 
 	p         *proxy.Proxy
 	startCfg  *config.Config // the configuration the listeners were bound with
@@ -93,7 +96,7 @@ func prepareServe(lookup env, cfgFlag string, stderr io.Writer) (*serveState, er
 	if err != nil {
 		return nil, err
 	}
-	s := &serveState{paths: p, cfgPath: cfgFlag, level: new(slog.LevelVar)}
+	s := &serveState{paths: p, cfgPath: cfgFlag, level: new(slog.LevelVar), goos: runtime.GOOS, stopRequests: make(chan struct{}, 1)}
 	if s.cfgPath == "" {
 		s.cfgPath = p.Config.Path
 	}
@@ -106,6 +109,12 @@ func prepareServe(lookup env, cfgFlag string, stderr io.Writer) (*serveState, er
 		out = io.MultiWriter(s.logw, stderr)
 	}
 	s.log = logx.NewLogger(out, s.level)
+	// Before the configuration loads, so that a panic or fatal error from
+	// then on leaves its trace (design 0011 D6). A refused file leaves
+	// cuttle without crash output (D5).
+	if err := crashOutput(crashPath(p)); err != nil {
+		s.log.Warn("crash output unavailable; running without it", "path", crashPath(p), "error", err.Error())
+	}
 
 	wrote, err := config.EnsureStarter(s.cfgPath)
 	if wrote && errors.Is(err, config.ErrNotSynced) {
@@ -202,7 +211,7 @@ func (s *serveState) run(stderr io.Writer, listen func(network, address string) 
 	// D5 step 5: statistics; failure is not fatal.
 	live := stats.NewLive()
 	s.openStats(cfg, live)
-	defer s.closeStats()
+	defer s.closeStats(statsFlushTimeout)
 
 	// D5 step 6: the control socket. Another running instance stops
 	// startup; any other failure leaves cuttle running without the socket.
@@ -253,12 +262,6 @@ func (s *serveState) run(stderr io.Writer, listen func(network, address string) 
 		}
 		listeners = append(listeners, l)
 	}
-	selfAddrs, selfFresh, selfChanged := netx.InterfaceAddrs(10 * time.Second)
-	if s.selfAddrs != nil {
-		injected := s.selfAddrs
-		selfAddrs = injected
-		selfFresh = func() ([]netip.Addr, error) { return injected(), nil }
-	}
 	var network netx.Network = netx.System{}
 	if s.network != nil {
 		network = s.network
@@ -267,22 +270,21 @@ func (s *serveState) run(stderr io.Writer, listen func(network, address string) 
 	if s.interfaces != nil {
 		ifsrc = s.interfaces
 	}
-	p, err := proxy.New(cfg, proxy.Deps{
-		Network:        network,
-		SelfAddrs:      selfAddrs,
-		SelfAddrsFresh: selfFresh,
-		SelfChanged:    selfChanged,
-		Interfaces:     ifsrc,
-		Routes:         s.routeSource(),
-		Timers:         s.timers,
-		Listeners:      listeners,
-		Retry:          retry,
-		Bind:           listen,
-		RetryInterval:  retryInterval,
-		Logger:         s.log,
-		Live:           live,
-		Stats:          s.statsRecorder(),
-	})
+	deps := proxy.Deps{
+		Network:       network,
+		Interfaces:    ifsrc,
+		Routes:        s.routeSource(),
+		Timers:        s.timers,
+		Listeners:     listeners,
+		Retry:         retry,
+		Bind:          listen,
+		RetryInterval: retryInterval,
+		Logger:        s.log,
+		Live:          live,
+		Stats:         s.statsRecorder(),
+	}
+	selfDeps(&deps, s.selfAddrs, netx.InterfaceAddrs)
+	p, err := proxy.New(cfg, deps)
 	if err != nil {
 		closeAll()
 		return fail("start", err)
@@ -336,35 +338,10 @@ func (s *serveState) run(stderr io.Writer, listen func(network, address string) 
 				continue
 			}
 			s.log.Info("stopping", "signal", sig.String())
-			go func() {
-				for sig := range signals {
-					if sig != syscall.SIGHUP {
-						s.log.Warn("second signal; exiting at once", "signal", sig.String())
-						os.Exit(exitFailure)
-					}
-				}
-			}()
-			// D6 step 1: the admin and control listeners close with the
-			// proxy listeners.
-			closeAdmin()
-			if ctlSrv != nil {
-				ctlSrv.Close()
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), shutdownDrain)
-			err := p.Shutdown(ctx)
-			cancel()
-			if err != nil && !errors.Is(err, context.DeadlineExceeded) {
-				s.log.Warn("shutdown", "error", err.Error())
-			}
-			<-served
-			// D6 step 5, after every handler has recorded its decision.
-			s.closeStats()
-			// A reload that the control socket started before it closed
-			// writes its lines before stopped.
-			s.reloadMu.Lock()
-			s.log.Info("stopped")
-			s.reloadMu.Unlock()
-			return exitOK
+			return s.shutdown(drainBudget(s.goos, signalCause(sig)), p, served, signals, closeAdmin, ctlSrv)
+		case <-s.stopRequests:
+			s.log.Info("stopping", "cause", "stop_request")
+			return s.shutdown(drainBudget(s.goos, causeStopRequest), p, served, signals, closeAdmin, ctlSrv)
 		}
 	}
 }
@@ -377,6 +354,74 @@ func (s *serveState) routeSource() netx.Routes {
 		return s.routes
 	}
 	return netx.SystemRoutes{}
+}
+
+// shutdown runs the steps of design 0006 D6 within b (design 0011 D8) and
+// returns exit status 0. Once it has started, by a signal or a stop
+// request, a SIGTERM or SIGINT exits at once with status 1.
+func (s *serveState) shutdown(b budget, p *proxy.Proxy, served <-chan error, signals <-chan os.Signal, closeAdmin func(), ctlSrv *http.Server) int {
+	go func() {
+		for sig := range signals {
+			if sig != syscall.SIGHUP {
+				s.log.Warn("second signal; exiting at once", "signal", sig.String())
+				os.Exit(exitFailure)
+			}
+		}
+	}()
+	// D6 step 1: the admin and control listeners close with the proxy
+	// listeners.
+	closeAdmin()
+	if ctlSrv != nil {
+		ctlSrv.Close()
+	}
+	// D6 steps 2 to 4.
+	ctx, cancel := context.WithTimeout(context.Background(), b.exchanges)
+	err := p.ShutdownWithin(ctx, b.handlers)
+	cancel()
+	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		s.log.Warn("shutdown", "error", err.Error())
+	}
+	<-served
+	// D6 step 5, after every handler has recorded its decision.
+	s.closeStats(b.stats)
+	// A reload that the control socket started before it closed writes its
+	// lines before stopped.
+	s.reloadMu.Lock()
+	s.log.Info("stopped")
+	s.reloadMu.Unlock()
+	return exitOK
+}
+
+// Stop serves the control socket's POST /v1/stop: it hands the request to
+// the serve loop, which starts the shutdown with the full budget (design
+// 0011 D8). The control server calls it at most once.
+func (s *serveState) Stop() {
+	select {
+	case s.stopRequests <- struct{}{}:
+	default:
+	}
+}
+
+// crashOutput sets the runtime's crash output file; tests replace it.
+var crashOutput = sysx.CrashOutput
+
+// crashPath is the crash output file beside the log, <state>/cuttle/
+// crash.log (design 0011 D4, D6).
+func crashPath(p paths.Paths) string { return filepath.Join(filepath.Dir(p.Log.Path), "crash.log") }
+
+// selfDeps sets the readers of this host's own addresses in d (design 0003
+// D11, 0010 D7; OI-0006 AJ-R1): from read, the cache that refreshes at
+// most every 10 s for the address class, the fresh read that every remote
+// direct dial makes, which must bypass that cache, and the invalidation
+// after interface changes. An injected reader, from tests, answers both
+// reads.
+func selfDeps(d *proxy.Deps, injected func() []netip.Addr,
+	read func(time.Duration) (func() []netip.Addr, func() ([]netip.Addr, error), func())) {
+	d.SelfAddrs, d.SelfAddrsFresh, d.SelfChanged = read(10 * time.Second)
+	if injected != nil {
+		d.SelfAddrs = injected
+		d.SelfAddrsFresh = func() ([]netip.Addr, error) { return injected(), nil }
+	}
 }
 
 // Reload reads and validates the configuration file and applies it (design

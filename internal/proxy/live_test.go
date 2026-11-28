@@ -618,3 +618,23 @@ func TestShutdownWaitsForHandlers(t *testing.T) {
 		t.Errorf("handlers outlived the wait:\n%s", e.logs.String())
 	}
 }
+
+// TestShutdownWithinHandlerWait checks that ShutdownWithin bounds the wait
+// for handlers by the caller's budget (design 0011 D8): with a handler
+// that never returns, a 300 ms bound ends the wait after 300 ms, not the
+// 1 s of Shutdown, and the warning names the bound.
+func TestShutdownWithinHandlerWait(t *testing.T) {
+	e := newEnv(t, baseConfig)
+	e.p.handlers.enter() // a handler that outlives the drain
+	defer e.p.handlers.leave()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	start := time.Now()
+	e.p.ShutdownWithin(ctx, 300*time.Millisecond)
+	if el := time.Since(start); el < 250*time.Millisecond || el > 900*time.Millisecond {
+		t.Errorf("ShutdownWithin waited %v for the handler, want about 300ms", el)
+	}
+	if !strings.Contains(e.logs.String(), `msg="shutdown: handlers still running" count=1 waited=300ms`) {
+		t.Errorf("no warning with the bound:\n%s", e.logs.String())
+	}
+}

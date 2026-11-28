@@ -2,12 +2,15 @@ package logx
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -120,12 +123,12 @@ func TestWriterReopensAfterOpenFailure(t *testing.T) {
 	var errs bytes.Buffer
 	w.Errors = &errs
 	failed := false
-	w.openFile = func(name string, flag int, perm os.FileMode) (*os.File, error) {
+	w.openFile = func(name string, flag int, perm os.FileMode) (file, error) {
 		if !failed {
 			failed = true
 			return nil, &os.PathError{Op: "open", Path: name, Err: os.ErrPermission}
 		}
-		return os.OpenFile(name, flag, perm)
+		return openPrivate(name, flag, perm)
 	}
 	line := []byte(strings.Repeat("y", 99) + "\n")
 	lost := 0
@@ -217,4 +220,195 @@ func TestWriterRenameNotExist(t *testing.T) {
 	if w.Failures() != 0 || errs.Len() != 0 {
 		t.Errorf("failures %d, errors %q", w.Failures(), errs.String())
 	}
+}
+
+// winFS imitates Windows for the writer: a file that a handle holds open
+// can be neither renamed nor replaced, and the rename fails with
+// ERROR_SHARING_VIOLATION (design 0011 D6). held counts the handles per
+// path, the writer's own and a viewer's.
+type winFS struct {
+	mu      sync.Mutex
+	held    map[string]int
+	refused int
+}
+
+// errSharingViolation stands for ERROR_SHARING_VIOLATION, which Windows
+// returns for a rename of a file that a handle holds open.
+var errSharingViolation = errors.New("the file is being used by another process (sharing violation)")
+
+// heldFile is a file that winFS counts as open until it is closed.
+type heldFile struct {
+	*os.File
+	fs     *winFS
+	name   string
+	closed bool
+}
+
+func (h *heldFile) Close() error {
+	if !h.closed {
+		h.closed = true
+		h.fs.release(h.name)
+	}
+	return h.File.Close()
+}
+
+func (fs *winFS) hold(name string) {
+	fs.mu.Lock()
+	fs.held[name]++
+	fs.mu.Unlock()
+}
+
+func (fs *winFS) release(name string) {
+	fs.mu.Lock()
+	fs.held[name]--
+	fs.mu.Unlock()
+}
+
+func (fs *winFS) openFile(name string, flag int, perm os.FileMode) (file, error) {
+	f, err := os.OpenFile(name, flag, perm)
+	if err != nil {
+		return nil, err
+	}
+	fs.hold(name)
+	return &heldFile{File: f, fs: fs, name: name}, nil
+}
+
+func (fs *winFS) rename(oldpath, newpath string) error {
+	fs.mu.Lock()
+	open := fs.held[oldpath] > 0 || fs.held[newpath] > 0
+	if open {
+		fs.refused++
+	}
+	fs.mu.Unlock()
+	if open {
+		return &os.LinkError{Op: "rename", Old: oldpath, New: newpath, Err: errSharingViolation}
+	}
+	return os.Rename(oldpath, newpath)
+}
+
+// numberedLines returns the line numbers found in the log files from the
+// oldest rotated file to the current one, and fails on a file over max.
+func numberedLines(t *testing.T, path string, keep int, max int64) []int {
+	t.Helper()
+	var nums []int
+	for i := keep; i >= 0; i-- {
+		name := path
+		if i > 0 {
+			name += "." + strconv.Itoa(i)
+		}
+		data, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatalf("%s: %v", filepath.Base(name), err)
+		}
+		if int64(len(data)) > max && i > 0 {
+			t.Errorf("%s has %d bytes", filepath.Base(name), len(data))
+		}
+		for _, l := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+			n, err := strconv.Atoi(strings.Fields(l)[0][len("line-"):])
+			if err != nil {
+				t.Fatalf("%s: line %q", filepath.Base(name), l)
+			}
+			nums = append(nums, n)
+		}
+	}
+	return nums
+}
+
+// TestRotateClosesFirst checks rotation against a rename that, as on
+// Windows, refuses a file that a handle holds open (design 0011 D6, H7):
+// at a 64 KiB threshold the writer keeps exactly five rotated files of
+// whole lines and loses no line of those it keeps, and its own handle
+// never blocks a rename. A viewer that holds the current file makes one
+// rotation fail: the writer keeps appending to the same file with one
+// counted failure, and rotates again once the viewer closes it, after a
+// further 64 KiB.
+func TestRotateClosesFirst(t *testing.T) {
+	const max = 64 << 10
+	line := func(i int) []byte { return []byte(fmt.Sprintf("line-%06d %s\n", i, strings.Repeat("w", 88))) }
+	perFile := max / len(line(0))
+
+	t.Run("own handle", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "cuttle.log")
+		fs := &winFS{held: map[string]int{}}
+		w, err := openWith(path, max, DefaultKeep, fs.rename, fs.openFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer w.Close()
+		var errs bytes.Buffer
+		w.Errors = &errs
+		total := 9*perFile + 17 // nine rotations, and 17 lines in the current file
+		for i := range total {
+			if _, err := w.Write(line(i)); err != nil {
+				t.Fatalf("write %d: %v", i, err)
+			}
+		}
+		if fs.refused != 0 || w.Failures() != 0 || errs.Len() != 0 {
+			t.Fatalf("refused %d renames, failures %d, errors %q", fs.refused, w.Failures(), errs.String())
+		}
+		if _, err := os.Stat(path + ".6"); err == nil {
+			t.Error(".6 exists")
+		}
+		nums := numberedLines(t, path, DefaultKeep, max)
+		if want := DefaultKeep*perFile + 17; len(nums) != want {
+			t.Errorf("%d lines kept, want %d", len(nums), want)
+		}
+		for i, n := range nums {
+			if n != total-len(nums)+i {
+				t.Fatalf("line %d of the kept lines is %d: a line was lost or reordered", i, n)
+			}
+		}
+	})
+
+	t.Run("held by a viewer", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "cuttle.log")
+		fs := &winFS{held: map[string]int{}}
+		w, err := openWith(path, max, DefaultKeep, fs.rename, fs.openFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer w.Close()
+		var errs bytes.Buffer
+		w.Errors = &errs
+		fs.hold(path) // the viewer
+		i := 0
+		for ; i < perFile+10; i++ {
+			if _, err := w.Write(line(i)); err != nil {
+				t.Fatalf("write %d: %v", i, err)
+			}
+		}
+		if fs.refused != 1 || w.Failures() != 1 || strings.Count(errs.String(), "\n") != 1 {
+			t.Fatalf("refused %d, failures %d, errors %q", fs.refused, w.Failures(), errs.String())
+		}
+		if _, err := os.Stat(path + ".1"); err == nil {
+			t.Fatal("rotated past the viewer")
+		}
+		if fi, err := os.Stat(path); err != nil || fi.Size() != int64((perFile+10)*len(line(0))) {
+			t.Fatalf("current file after the refused rename: %v, %v", fi, err)
+		}
+		fs.release(path)
+		// The next attempt comes after a further 64 KiB, and succeeds.
+		for ; i < 2*perFile+20; i++ {
+			if _, err := w.Write(line(i)); err != nil {
+				t.Fatalf("write %d: %v", i, err)
+			}
+		}
+		if w.Failures() != 1 || fs.refused != 1 {
+			t.Errorf("failures %d, refused %d after the viewer closed", w.Failures(), fs.refused)
+		}
+		old, err := os.ReadFile(path + ".1")
+		if err != nil {
+			t.Fatalf("no rotation after the viewer closed: %v", err)
+		}
+		// The retry waits until the file holds a further 64 KiB beyond its
+		// size at the refusal, perFile lines.
+		L := len(line(0))
+		if got, want := strings.Count(string(old), "\n"), perFile+(max+L-1)/L; got != want {
+			t.Errorf(".1 holds %d lines, want %d", got, want)
+		}
+		cur, _ := os.ReadFile(path)
+		if n := strings.Count(string(old), "\n") + strings.Count(string(cur), "\n"); n != i {
+			t.Errorf("%d lines in the files, want %d", n, i)
+		}
+	})
 }

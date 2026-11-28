@@ -474,6 +474,9 @@ func (p *Process) code() int {
 // Signal sends sig to the process.
 func (p *Process) Signal(sig os.Signal) error { return p.cmd.Process.Signal(sig) }
 
+// PID returns the process ID.
+func (p *Process) PID() int { return p.cmd.Process.Pid }
+
 // Wait waits up to timeout for the process to exit and returns its exit
 // status; exited is false if it is still running.
 func (p *Process) Wait(timeout time.Duration) (code int, exited bool) {

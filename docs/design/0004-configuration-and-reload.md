@@ -355,7 +355,9 @@ port they chose and set `admin.listen` to `""` or another port they chose
 
 Triggers: `SIGHUP`, `cuttle reload` through the control socket
 ([0006 D4][d6-4]), and saving on the settings page
-([0005 D10][d5-10]).
+([0005 D10][d5-10]). `SIGHUP` works on macOS only: Windows never
+delivers it, so there `cuttle reload` and the settings page reload
+([0011 D8](0011-windows-platform.md#d8-stop-request-signals-and-shutdown)).
 
 1. Read and validate the file, and refuse it as startup does when it is
    writable by group or others or owned by another user

@@ -140,8 +140,12 @@ dropping tunnels
 ([0006 D4](docs/design/0006-packaging-paths-and-lifecycle.md#d4-control-socket),
 [0004 D6](docs/design/0004-configuration-and-reload.md#d6-reload)). A
 non-loopback listener that cannot bind, for example while a private link
-is down, is retried every 30 s and shows as `retrying`. `SIGTERM` drains
-in-flight requests for up to 5 s and closes tunnels.
+is down, is retried every 30 s and shows as `retrying`. `SIGTERM` and
+`cuttle stop` drain in-flight requests for up to 5 s and close tunnels;
+`cuttle stop` waits until the service has exited
+([0011 D8](docs/design/0011-windows-platform.md#d8-stop-request-signals-and-shutdown)).
+Under `brew services`, launchd starts cuttle again after `cuttle stop`,
+so stop the service with `brew services stop cuttle` instead.
 
 The admin UI covers stages M2.2 to M2.4 and milestone M4
 ([0005 D5–D10](docs/design/0005-statistics-and-admin.md#d5-admin-listener-and-host-allowlist),

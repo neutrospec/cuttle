@@ -2,13 +2,16 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -119,6 +122,7 @@ type fakeService struct {
 	name    string
 	calls   atomic.Int64
 	reloads atomic.Int64
+	stops   atomic.Int64
 }
 
 func (f *fakeService) Status() Status {
@@ -130,6 +134,8 @@ func (f *fakeService) Reload() (ReloadResult, bool) {
 	f.reloads.Add(1)
 	return ReloadResult{RestartRequired: []string{}, Warnings: []string{}}, true
 }
+
+func (f *fakeService) Stop() { f.stops.Add(1) }
 
 // serveAt serves a fake service on a socket at path, created directly so
 // that it can sit in a directory Listen would refuse.
@@ -219,8 +225,11 @@ func TestClientChecksDirectory(t *testing.T) {
 		if _, _, err := c.Reload(context.Background()); err == nil || !errors.Is(err, ErrInsecureDir) {
 			t.Errorf("reload to a 0755 directory: %v", err)
 		}
-		if n, r := f.calls.Load(), f.reloads.Load(); n != 0 || r != 0 {
-			t.Errorf("the socket received %d status and %d reload requests", n, r)
+		if _, err := c.Stop(context.Background()); err == nil || !errors.Is(err, ErrInsecureDir) {
+			t.Errorf("stop to a 0755 directory: %v", err)
+		}
+		if n, r, st := f.calls.Load(), f.reloads.Load(), f.stops.Load(); n != 0 || r != 0 || st != 0 {
+			t.Errorf("the socket received %d status, %d reload, and %d stop requests", n, r, st)
 		}
 	})
 
@@ -258,11 +267,17 @@ func TestClientChecksDirectory(t *testing.T) {
 		if _, ok, err := c.Reload(ctx); err != nil || !ok || f.reloads.Load() != 1 {
 			t.Errorf("reload: %v %v", ok, err)
 		}
+		if pid, err := c.Stop(ctx); err != nil || pid != os.Getpid() || f.stops.Load() != 1 {
+			t.Errorf("stop: pid %d, %v, %d calls", pid, err, f.stops.Load())
+		}
+		if pid, err := c.Stop(ctx); err != nil || pid != os.Getpid() || f.stops.Load() != 1 {
+			t.Errorf("second stop: pid %d, %v, %d calls", pid, err, f.stops.Load())
+		}
 	})
 }
 
-// TestServeRoutes checks that the control server answers only its two
-// routes.
+// TestServeRoutes checks that the control server answers only its three
+// routes, each to its own method.
 func TestServeRoutes(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens sockets")
@@ -277,7 +292,8 @@ func TestServeRoutes(t *testing.T) {
 	for _, c := range []struct {
 		method, path string
 		code         int
-	}{{"GET", "/v1/status", 200}, {"POST", "/v1/reload", 200}, {"POST", "/v1/status", 405}, {"GET", "/v1/reload", 405}, {"GET", "/", 404}} {
+	}{{"GET", "/v1/status", 200}, {"POST", "/v1/reload", 200}, {"POST", "/v1/status", 405}, {"GET", "/v1/reload", 405},
+		{"GET", "/v1/stop", 405}, {"PUT", "/v1/stop", 405}, {"DELETE", "/v1/stop", 405}, {"POST", "/v1/stop", 202}, {"GET", "/", 404}} {
 		req, _ := http.NewRequest(c.method, "http://cuttle"+c.path, nil)
 		res, err := hc.Do(req)
 		if err != nil {
@@ -288,5 +304,63 @@ func TestServeRoutes(t *testing.T) {
 		if res.StatusCode != c.code {
 			t.Errorf("%s %s: %d, want %d", c.method, c.path, res.StatusCode, c.code)
 		}
+	}
+}
+
+// stopService is a Service whose Stop runs a callback.
+type stopService struct {
+	fakeService
+	stop func()
+}
+
+func (s *stopService) Stop() { s.stop() }
+
+// TestControlStop checks POST /v1/stop (design 0011 D8, H9) without a
+// socket: it answers 202 with the PID and "stopping", whose whole body,
+// with its length, is written and flushed before the stop callback runs;
+// two requests call it once; and GET, HEAD, and PUT get 405 without
+// calling it.
+func TestControlStop(t *testing.T) {
+	var calls atomic.Int64
+	var rec *httptest.ResponseRecorder
+	svc := &stopService{}
+	svc.stop = func() {
+		calls.Add(1)
+		var r StopResult
+		if !rec.Flushed || rec.Code != http.StatusAccepted || json.Unmarshal(rec.Body.Bytes(), &r) != nil || r.PID != os.Getpid() || !r.Stopping {
+			t.Errorf("stop ran before the response was written: flushed %v, %d %q", rec.Flushed, rec.Code, rec.Body.String())
+		}
+	}
+	h := handler(svc)
+	for i := range 2 {
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "http://cuttle/v1/stop", nil))
+		var r StopResult
+		if rec.Code != http.StatusAccepted || json.Unmarshal(rec.Body.Bytes(), &r) != nil || r != (StopResult{PID: os.Getpid(), Stopping: true}) {
+			t.Errorf("request %d: %d %q", i, rec.Code, rec.Body.String())
+		}
+		if got, want := rec.Header().Get("Content-Length"), strconv.Itoa(rec.Body.Len()); got != want || rec.Header().Get("Content-Type") != "application/json" {
+			t.Errorf("request %d: Content-Length %q for %s bytes, type %q", i, got, want, rec.Header().Get("Content-Type"))
+		}
+	}
+	if n := calls.Load(); n != 1 {
+		t.Errorf("stop called %d times for two requests", n)
+	}
+	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPut} {
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(method, "http://cuttle/v1/stop", nil))
+		if rec.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s: %d", method, rec.Code)
+		}
+	}
+	if n := calls.Load(); n != 1 {
+		t.Errorf("stop called %d times", n)
+	}
+	// A fresh server stops again: the once is per server.
+	calls.Store(0)
+	rec = httptest.NewRecorder()
+	handler(svc).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "http://cuttle/v1/stop", nil))
+	if calls.Load() != 1 {
+		t.Errorf("a new server's stop called %d times", calls.Load())
 	}
 }

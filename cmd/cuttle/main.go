@@ -80,6 +80,8 @@ commands:
                                             match the [[interface]] definitions
   reload                                    ask the running service to reload
                                             its configuration
+  stop [--timeout DURATION]                 ask the running service to stop and
+                                            wait for it to exit (default 15s)
   admin passwd [--stdin]                    set the admin password; --stdin reads
                                             one line from standard input
   version                                   print the version
@@ -113,6 +115,8 @@ func run(args []string, lookup env, stdout, stderr io.Writer) int {
 		return cmdStatus(rest, lookup, stdout, stderr)
 	case "reload":
 		return cmdReload(rest, lookup, stdout, stderr)
+	case "stop":
+		return cmdStop(rest, lookup, stdout, stderr)
 	case "interfaces":
 		return cmdInterfaces(rest, lookup, stdout, stderr)
 	case "version", "--version", "-version":
