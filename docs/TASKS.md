@@ -44,21 +44,19 @@ A closed task becomes one line under Closed:
 ### TASK-0040 — M5.6 release tooling
 
 - Milestone: M5.6
-- Status: implement
+- Status: review
 - Iteration: 2/3
-- Workers: implementer, isolated worktree branch
-- Base: `4482de2`
-- Candidate: `583c665` (tree `ad1f694`), approved with non-blocking
-  findings
-- Evidence: T0, T1, and `actionlint` pass @ `ad1f694`; the reviewer's two
-  scratch builds were byte-identical and 6 more mutations were killed;
-  H17 waits for an approved push and dispatch
-- Findings: release-safety items taken in this round: the attestation
-  command's claim, `--published` requiring an immutable release, a
-  dispatch guard for `main`, the setup-go pin, the smoke job's
-  architecture check, the `GH_TOKEN` scope, and the job digest binding
-- Next action: implementer — integrate onto `main` and fix those items;
-  then a re-check
+- Workers: implementer, isolated worktree branch; fresh reviewer for the
+  re-check
+- Base: `3f31b15`
+- Candidate: `08bf7f3` (tree `7f35318`) on the implementer's branch, one
+  commit on `main`
+- Evidence: T0, T1, and `actionlint` pass @ `7f35318`; two scratch builds
+  byte-identical; 7 new mutation proofs caught; H17 waits for an approved
+  push and dispatch
+- Findings: the release-safety items fixed by the implementer, under
+  re-check
+- Next action: reviewer — re-check the fixes and the integration
 
 ### TASK-0041 — Refuse an unusable `XDG_RUNTIME_DIR` in the client commands
 
