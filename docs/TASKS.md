@@ -57,15 +57,16 @@ A closed task becomes one line under Closed:
 ### TASK-0038 — Windows wording in the admin UI and CLI
 
 - Milestone: M5 (before M5.6)
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: implementer, isolated worktree branch
-- Base: the commit that opens this entry
-- Candidate: none
-- Evidence: none
-- Findings: none; AN-R1 and AN-R2 are the scope
-- Next action: implementer — replace the macOS-only texts that Windows
-  shows, without changing macOS output
+- Workers: implementer, isolated worktree branch; fresh reviewer
+- Base: `8d8a549`
+- Candidate: `92ed9e2` (tree `8490503`) on the implementer's branch
+- Evidence: T0 and `scripts/admin-check` pass @ `8490503`, T1 @
+  `1254704`, which differs only in `docs/LESSONS.md`; macOS admin pages
+  and CLI usage byte-identical to the base; 18 mutation proofs caught
+- Findings: none yet; AN-R1–AN-R3 settled by the candidate
+- Next action: reviewer — review `92ed9e2`
 
 ## Closed
 
