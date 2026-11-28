@@ -502,3 +502,16 @@ removes entries. Append new entries at the end, oldest first.
   a done-marker file at the end of the script and wait for that; if
   `pgrep` is unavoidable, use a pattern that cannot match itself, such as
   `pgrep -f '[t]ools/mutate.py'`.
+
+### 2026-11-28 — reviewer — waiting on a background mutation script in T3
+
+- Task: TASK-0034 review, waiting for a background `python3 -I …/mutate.py`
+  run and then for a background `until [ -f done ]` waiter.
+- Attempts: 2.
+- What failed: `t3_background_wait` with `waiting: true` returned
+  `{"matched":[…]}` while both tasks were still running; the done marker
+  was absent and the log was still growing.
+- What to do instead: have the script write a done-marker file, and wait
+  with `Monitor` running `until [ -f <marker> ] || grep -q '^exit ' <log>;
+  do sleep 3; done; echo …`. Act only on its event or on the marker, never
+  on `matched` alone.

@@ -44,15 +44,18 @@ A closed task becomes one line under Closed:
 ### TASK-0034 — 0010 stage D: `bind_private`
 
 - Milestone: none
-- Status: review
-- Iteration: 1/3
-- Workers: implementer, isolated worktree branch; fresh reviewer
+- Status: implement
+- Iteration: 2/3
+- Workers: implementer, isolated worktree branch
 - Base: `f6b10a0`
-- Candidate: `3bfda9f` (tree `d87e15e`) on the implementer's branch
-- Evidence: T0, T1, and `scripts/admin-check` pass @ `d87e15e`; 19
-  mutation proofs caught
-- Findings: none yet; AF-R1 and AF-R5–AF-R8 settled by the candidate
-- Next action: reviewer — review `3bfda9f` against design 0010 stage D
+- Candidate: `3bfda9f` (tree `d87e15e`), returned
+- Evidence: T0, T1, and `scripts/admin-check` pass @ `d87e15e`; the
+  reviewer's 24 of 26 mutations caught, the two survivors defensive only
+- Findings: F1 (blocking): concurrent route queries in one process accept
+  each other's replies, so addresses are bound or left unbound wrongly;
+  F2–F4 nits and a minor, fixed in the same round
+- Next action: implementer — make route message sequence numbers unique
+  per process with a concurrent regression test; then a re-check
 
 ### TASK-0035 — M5.3 stop request and shutdown
 
