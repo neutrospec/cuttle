@@ -54,20 +54,6 @@ A closed task becomes one line under Closed:
   checklist step, and two glossary entries
 - Next action: reviewer — review `612611d` against design 0011 D8–D13
 
-### TASK-0038 — Windows wording in the admin UI and CLI
-
-- Milestone: M5 (before M5.6)
-- Status: review
-- Iteration: 1/3
-- Workers: implementer, isolated worktree branch; fresh reviewer
-- Base: `8d8a549`
-- Candidate: `92ed9e2` (tree `8490503`) on the implementer's branch
-- Evidence: T0 and `scripts/admin-check` pass @ `8490503`, T1 @
-  `1254704`, which differs only in `docs/LESSONS.md`; macOS admin pages
-  and CLI usage byte-identical to the base; 18 mutation proofs caught
-- Findings: none yet; AN-R1–AN-R3 settled by the candidate
-- Next action: reviewer — review `92ed9e2`
-
 ## Closed
 
 The history was rewritten on 2026-11-25 (TASK-0003) to remove local
@@ -84,6 +70,9 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0038 — Windows wording in the admin UI and CLI — landed `b9b6eb6`,
+  gates: T0 T1 T2 @ `8490503` (landed tree differs only in tracking
+  records); iteration 1 of 3; follow-ups AO-R1–AO-R2 in OI-0006
 - TASK-0036 — M5.4 interface selection unavailable on Windows, and
   wording — landed `96622e1`, gates: T0 T1 T2 @ `7a14ab1`, T0 on the landed
   tree, which differs only in documentation and tracking records;
