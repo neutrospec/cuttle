@@ -44,15 +44,15 @@ A closed task becomes one line under Closed:
 ### TASK-0033 — M5.2 file security and the control socket
 
 - Milestone: M5.2
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: implementer, isolated worktree branch
-- Base: the commit that opens this entry
-- Candidate: none
-- Evidence: none
-- Findings: none; AI-R4 applies to this stage
-- Next action: implementer — build M5.2 of design 0011 with H4, H6, and
-  H11
+- Workers: implementer, isolated worktree branch; fresh reviewer
+- Base: `d52ae3d`
+- Candidate: `4139417` (tree `97e0b5f`) on the implementer's branch
+- Evidence: T0 with the Windows builds and vet, and T1, pass @ `97e0b5f`;
+  16 mutation proofs caught; H5 tests wait for M5.7's Windows CI
+- Findings: none yet; AI-R4 and Q-R1 settled by the candidate
+- Next action: reviewer — review `4139417` against design 0011 M5.2
 
 ### TASK-0034 — 0010 stage D: `bind_private`
 
