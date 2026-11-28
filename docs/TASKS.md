@@ -44,18 +44,17 @@ A closed task becomes one line under Closed:
 ### TASK-0030 — Generalize the 0010 deployment description and rebuild unpushed history
 
 - Milestone: none
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: designer, isolated worktree branch
+- Workers: designer, isolated worktree branch; fresh reviewer
 - Base: `3b1980f`
 - Candidate: `428d219` (tree `c1ed74d`) for the 0010 text; a rebuild
-  script with a verified rebuilt chain on a local branch
-- Evidence: the script's checks pass on the chain up to `3b1980f`
-- Findings: none; the orchestrator asked to start the rebuild earlier so
-  that an older tracking line also loses a measurement claim
-- Next action: designer — extend the rebuild and rerun it on the current
-  `main`; then a fresh review; the orchestrator moves `main` before the
-  next push
+  script that now starts at `7eab375` and verifies on `main` at `67daa98`
+- Evidence: the script's checks pass, including a dry run with the
+  TASK-0029 squash
+- Findings: none open
+- Next action: reviewer — review the text and the rebuild; then the
+  orchestrator reruns it on the current `main` and moves `main`
 
 ### TASK-0031 — 0010 stage C: `allow_remote_private`
 
