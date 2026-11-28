@@ -41,21 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0037 — M5.5 Windows guide
-
-- Milestone: M5.5
-- Status: review
-- Iteration: 2/3
-- Workers: docs, isolated worktree branch; fresh reviewer for the
-  re-check
-- Base: `8d8a549`
-- Candidate: `41fd9d5` (tree `c53c895`) on the producer's branch
-- Evidence: link check 0 broken of 209; privacy scan clean; T0 passes
-- Findings: F1–F5 and F7–F9 fixed by the producer, with checklist steps
-  A24 (install and remove) and an optional QuickEdit part in A9; under
-  re-check
-- Next action: reviewer — re-check the fixes and the new steps
-
 ### TASK-0039 — M5.7 Windows CI
 
 - Milestone: M5.7
@@ -86,6 +71,10 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0037 — M5.5 Windows guide — landed `5c9de19`, gates: none @ the landed
+  tree (docs only; T0 passes on it); iteration 2 of 3; follow-ups
+  AP-R1–AP-R2 and AQ-R1–AQ-R3 in OI-0006, AQ before the first Windows
+  release
 - TASK-0038 — Windows wording in the admin UI and CLI — landed `b9b6eb6`,
   gates: T0 T1 T2 @ `8490503` (landed tree differs only in tracking
   records); iteration 1 of 3; follow-ups AO-R1–AO-R2 in OI-0006
