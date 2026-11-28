@@ -549,3 +549,15 @@ removes entries. Append new entries at the end, oldest first.
   copy the ID from its line `Command running in background with ID:
   <id>` into a separate `t3_background_wait` call; never guess or type an
   ID before that result is in.
+
+### 2026-11-28 — implementer — CLI commands with a watch mode in mutation runs
+
+- Task: TASK-0036, a mutation that removed the Windows refusal of
+  `cuttle interfaces`.
+- Attempts: 1 run lost to go test's 600 s timeout.
+- What failed: without the refusal, `cuttle interfaces --watch` blocked
+  until the test binary's timeout, so the mutation looked like a hang
+  rather than a kill.
+- What to do instead: call any command with a watch or follow mode
+  through a helper that bounds it, such as 10 s, and fails the test with
+  its own message when the bound expires.

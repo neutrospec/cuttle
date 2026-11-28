@@ -44,15 +44,15 @@ A closed task becomes one line under Closed:
 ### TASK-0036 — M5.4 interface selection unavailable on Windows, and wording
 
 - Milestone: M5.4
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: implementer, isolated worktree branch
-- Base: the commit that opens this entry
-- Candidate: none
-- Evidence: none
-- Findings: none; the D9 refusal gains `bind_private`, since stage D of
-  0010 has landed
-- Next action: implementer — build M5.4 of design 0011 with H12–H14
+- Workers: implementer, isolated worktree branch; fresh reviewer
+- Base: `ddf0b78`
+- Candidate: `94be3e2` (tree `7a14ab1`) on the implementer's branch
+- Evidence: T0, T1, and `scripts/admin-check` pass @ `7a14ab1`; 29
+  mutation proofs caught
+- Findings: none yet; AJ-R3 and AM-R1 settled by the candidate
+- Next action: reviewer — review `94be3e2` against design 0011 M5.4
 
 ## Closed
 
