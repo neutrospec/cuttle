@@ -48,11 +48,13 @@ A closed task becomes one line under Closed:
 - Iteration: 1/3
 - Workers: implementer, isolated worktree branch
 - Base: the commit that opens this entry
-- Candidate: none
-- Evidence: none
-- Findings: none; AF-R2 and AF-R3 apply to this stage
-- Next action: implementer — build stage A of design 0010 with R1–R8 and
-  R10–R13
+- Candidate: `dfc04a3` (tree `ec9ed4f`) on the implementer's branch
+- Evidence: T0, T1, and `scripts/admin-check` pass @ `ec9ed4f`; 11
+  mutation proofs caught
+- Findings: P1 (privacy, medium): added tests and docs repeat example
+  values of the real deployment; a possible `/rules/lookup` route clash
+  with a rule named `lookup` to check
+- Next action: implementer — fix P1, check the route, rerun the gates
 
 ### TASK-0030 — Generalize the 0010 deployment description and rebuild unpushed history
 
