@@ -41,21 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0034 — 0010 stage D: `bind_private`
-
-- Milestone: none
-- Status: review
-- Iteration: 2/3
-- Workers: implementer, isolated worktree branch; fresh reviewer for the
-  re-check
-- Base: `f6b10a0`
-- Candidate: `2d2bc52` (tree `933f95b`, LESSONS only on top of the gated
-  tree `f4092b4`) on the implementer's branch
-- Evidence: T0, T1, and `scripts/admin-check` pass @ `f4092b4`; the new
-  concurrent route test fails 20 of 20 runs with the old sequence numbers
-- Findings: F1–F4 fixed by the implementer, under re-check
-- Next action: reviewer — re-check the F1–F4 fixes
-
 ### TASK-0035 — M5.3 stop request and shutdown
 
 - Milestone: M5.3
@@ -86,6 +71,10 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0034 — 0010 stage D: `bind_private` — landed `77b1f19` (one commit
+  onto `main` after TASK-0033), gates: T0 T1 T2 @ `5d205cf`, run on the
+  landed tree; the re-checked tree `f4092b4` passed the same tiers;
+  iteration 2 of 3; follow-ups AL-R1–AL-R3 in OI-0006
 - TASK-0033 — M5.2 file security and the control socket — landed
   `9a26012` (one commit onto `main` after TASK-0031), gates: T0 T1 T2 @
   `b4c5f54`, run on the landed tree; the reviewed tree `97e0b5f` passed
