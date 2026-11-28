@@ -142,7 +142,9 @@ the `neutrospec/cuttle` release, a person outside the project tests on
 Windows, and the binaries are not signed. Scope (orchestrator,
 2026-11-27): the proxy core first, no interface selection, no service
 registration code, and the gateway role with an administrator's firewall
-rule.
+rule. Release (user, 2026-11-28): the next release waits until M5 is
+complete and ships design 0010's rule keys together with the first
+Windows assets.
 
 | Stage | Done when |
 | --- | --- |
