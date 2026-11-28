@@ -415,18 +415,19 @@ plain HTTP, the edge relays the gateway's `503` unchanged (D6).
   `proxy.remote.default` applies; its default is `block`.
 - A remote client whose action is `direct` gets `403` with rule
   `remote-direct`, unless `proxy.remote.allow_direct` is true. Then D11
-  limits it to public addresses. `proxy.remote.default = "direct"` is a
-  configuration error unless `allow_direct` is true.
+  limits it to public addresses, and to private addresses through a
+  `direct` rule with `allow_remote_private` ([0010 D7][d10-7]).
+  `proxy.remote.default = "direct"` is a configuration error unless
+  `allow_direct` is true.
 
-An edge instance needs only the gateway's upstream route. A remote `direct`
-route would give the edge side the gateway machine's network position,
-including its loopback admin UI and other local services
-([research 0002 §7][r2-7]).
-
-Proposed in [0010 D7 and D8](0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private)
-(TASK-0027): remote clients reach private addresses through `direct` rules
-that name them and set `allow_remote_private`; that record revises this
-rationale and the remote column of D11.
+An edge instance needs only the gateway's upstream route. A remote
+`direct` route gives the edge side the gateway machine's network position
+([research 0002 §7][r2-7]). Remote clients therefore reach only `public`
+addresses, unless a `direct` rule that names its destinations sets
+`allow_remote_private` ([0010 D7][d10-7]); `loopback`, `self`, `unusable`,
+and the private addresses of the remote sources stay refused, so the
+gateway machine's own services are never reachable. [0010 D8][d10-8]
+gives the threat model of that reach.
 
 ### D11. Destination address policy for direct routes
 
@@ -452,13 +453,13 @@ rationale and the remote column of D11.
    slip in between the match, the check, and the connection
    ([research 0002 §7][r2-7]).
 
-| Class | Addresses | Local client, IP literal | Local client, name | Remote client with `allow_direct` |
-| --- | --- | --- | --- | --- |
-| `unusable` | `0.0.0.0/8`, `::`, `169.254.0.0/16`, `fe80::/10`, `224.0.0.0/4`, `ff00::/8`, `240.0.0.0/4` | Refused | Refused | Refused |
-| `loopback` | `127.0.0.0/8`, `::1` | Through a rule with `allow_loopback` | Through a rule with `allow_loopback` | Refused |
-| `self` | This host's interface addresses, refreshed at most every 10 s, and at the next use after each interface re-read while the [0008 D5][d8-5] monitor runs | Allowed | Through a rule with `allow_loopback` | Refused |
-| `private` | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7` | Allowed | Through a rule with `allow_private` | Refused |
-| `public` | Everything else | Allowed | Allowed | Allowed |
+| Class | Addresses | Local client, IP literal | Local client, name | Remote client with `allow_direct` | Remote client, rule with `allow_remote_private` |
+| --- | --- | --- | --- | --- | --- |
+| `unusable` | `0.0.0.0/8`, `::`, `169.254.0.0/16`, `fe80::/10`, `224.0.0.0/4`, `ff00::/8`, `240.0.0.0/4` | Refused | Refused | Refused | Refused |
+| `loopback` | `127.0.0.0/8`, `::1` | Through a rule with `allow_loopback` | Through a rule with `allow_loopback` | Refused | Refused |
+| `self` | This host's interface addresses, refreshed at most every 10 s, and at the next use after each interface re-read while the [0008 D5][d8-5] monitor runs; read fresh for every direct dial of a remote client ([0010 D7][d10-7]) | Allowed | Through a rule with `allow_loopback` | Refused | Refused |
+| `private` | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7` | Allowed | Through a rule with `allow_private` | Refused | Allowed, by name and as a literal, except an address inside `proxy.remote.sources` |
+| `public` | Everything else | Allowed | Allowed | Allowed | Allowed |
 
 How the pieces compose:
 
@@ -467,6 +468,12 @@ How the pieces compose:
   addresses and names that resolve to `self`; `allow_private` covers names
   that resolve to `private` addresses. Neither implies the other,
   neither ever admits `unusable`, and both are ignored for remote clients.
+- `allow_remote_private`, on a `direct` rule that also has
+  `allow_private` and names its destinations, lets remote clients whose
+  request that rule decided reach `private` addresses, by name and as
+  literals, except those inside `proxy.remote.sources`, read in their
+  IPv4-mapped and NAT64 forms too ([0010 D7][d10-7]). It never admits
+  `loopback`, `self`, or `unusable`, and it is ignored for local clients.
 - A name with several addresses keeps the allowed ones; for example, a name
   with a public and a private address is dialed on the public one.
 - Private ranges are RFC 1918, carrier-grade NAT `100.64.0.0/10`, and IPv6
@@ -515,7 +522,8 @@ allow_private = true
   only by a local client through an `allow_loopback` rule. That equals
   local access and still meets the password and Host checks of
   [0005](0005-statistics-and-admin.md). Remote clients cannot reach
-  `loopback`, `self`, or `private` addresses at all.
+  `loopback` or `self` addresses at all, and reach `private` addresses
+  only as [0010 D7][d10-7] allows.
 - Upstream routes do no address check; the next proxy resolves. A name
   that reaches a rule with `resolved_cidrs` is looked up locally once to
   choose the route, whatever the action, and the local resolver and its
@@ -739,7 +747,7 @@ unless marked T0.
 | U12 | Non-disclosure: an original client with a distinctive source address sends a `CONNECT` and plain-HTTP requests (a `POST` with a chunked body, a chunked `POST` whose trailer carries disclosure fields, a `POST` with `Expect: 100-continue`, and `GET` targets `http://h/a{b}|c?x=1;y=2&z=%zz` and `http://h/q?b=2&a=1;c=3`) through edge (`via`) → gateway (`none`) → recording mock. The client also sends its own disclosure fields from the whole D5 list, among them `Via: 1.1 lab-gw`, `X-Real-IP`, `X-Forwarded`, `CDN-Loop`, and `HTTP_X_FORWARDED_FOR`, and one request has no `User-Agent`. The mock receives no field or value that cuttle added: every field it receives, apart from `Content-Length`, `Transfer-Encoding`, and `Trailer`, was sent by the client with the same value; no disclosure field arrives in the head or the trailer, the client's own included, and `Trailer` declares none; no value contains `cuttle-edge`, `cuttle-gateway`, or the original client address; and method, target, and body bytes equal the client's. `OPTIONS` and `TRACE` with `Max-Forwards: 0` arrive with the value unchanged and are answered by the mock. | `TestNoDisclosureChain` |
 | N1 | Validation rejects a wildcard or host-name listener, a non-loopback listener without `proxy.remote.sources`, `proxy.remote.default = "direct"` without `allow_direct`, and an upstream without `disclosure`; `cuttle check` warns about `0.0.0.0/0` or `::/0` in `sources`. | T0 `TestConfigExposure` |
 | N2 | A connection from a source outside the allowlist is closed with no byte read or written, increments `connections_rejected_total{reason="source"}`, logs the source address, and produces no decision. | `TestRemoteSourceRejected` |
-| N3 | A remote client gets a `block` rule's `403` with that rule's name, `403` with rule `remote-default` for unmatched names, `403` with rule `remote-direct` for a `direct` rule, and `403` with rule `port` for port 22 and for a port outside a configured `proxy.remote.ports`, without a lookup or dial in a configuration without address rules, while a request decided after an address rule makes one decision lookup and no dial ([0010 D3][d10-3]); each decision line has `source=remote`. With `allow_direct`, it reaches a public test address and gets `502 destination_ip_prohibited` for private, loopback, and `self` addresses, by name and as literals, even through rules with `allow_private` or `allow_loopback`, without a dial. A remote client's upstream route is checked from M1.3 by the chain tests (U6, U8, U12), in which the gateway instance serves the edge instance as a remote client. | `TestRemotePolicy` |
+| N3 | A remote client gets a `block` rule's `403` with that rule's name, `403` with rule `remote-default` for unmatched names, `403` with rule `remote-direct` for a `direct` rule, and `403` with rule `port` for port 22 and for a port outside a configured `proxy.remote.ports`, without a lookup or dial in a configuration without address rules, while a request decided after an address rule makes one decision lookup and no dial ([0010 D3][d10-3]); each decision line has `source=remote`. With `allow_direct`, it reaches a public test address and gets `502 destination_ip_prohibited` for private, loopback, and `self` addresses, by name and as literals, even through rules with `allow_private` or `allow_loopback`, without a dial; these refusals hold for every rule without `allow_remote_private`, whose reach [0010 G3][d10-ac] checks. A remote client's upstream route is checked from M1.3 by the chain tests (U6, U8, U12), in which the gateway instance serves the edge instance as a remote client. | `TestRemotePolicy` |
 | N4 | A local client's direct request for a name resolving to `127.0.0.1`, `192.0.2.50` (`self`), `169.254.1.1`, `fe80::1`, or `0.0.0.0` gets `502 destination_ip_prohibited` with zero dials. A name resolving to `10.20.0.5` is refused without `allow_private` and dialed with it; the literals `10.20.0.5` and `192.0.2.50` are dialed without any rule flag. `localhost:3000` and `127.0.0.1:8443` reach loopback mocks through the starter `loopback` rule. | `TestDirectAddressPolicy` |
 | N5 | After a reload removes a remote source, its kept-alive connection is closed at the next request. | `TestReloadRemovesSource` |
 | N6 | Connections over `max_connections` or `max_connections_per_source` are closed after accept and counted with `reason="limit"`. | `TestConnectionLimits` |
@@ -779,6 +787,10 @@ deployment of D13 ([OI-0001][oi]).
   changes, but advertises an open port on the gateway machine's LAN.
 - **Remote `direct` by default.** Not needed for the chain, and it exposes
   the gateway machine's network position.
+- **Private reach for remote clients through every `allow_private` rule,
+  or through a global switch.** It would open rules meant for the gateway
+  machine's own LAN; [0010 D7][d10-7] adds a per-rule key that names
+  each destination instead.
 - **Checking the socket address in `net.Dialer.ControlContext`.** Equivalent
   protection, but it keeps Go's resolver on the dial path, which tests could
   not replace without a fake DNS server.
@@ -791,6 +803,9 @@ deployment of D13 ([OI-0001][oi]).
 [d10-3]: 0010-resolved-address-rules-and-remote-private-reach.md#d3-the-decision-lookup
 [d10-4]: 0010-resolved-address-rules-and-remote-private-reach.md#d4-matching-addresses-and-the-dial-set
 [d10-5]: 0010-resolved-address-rules-and-remote-private-reach.md#d5-one-lookup-per-request-across-routes-and-hops
+[d10-7]: 0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private
+[d10-8]: 0010-resolved-address-rules-and-remote-private-reach.md#d8-threat-model-and-the-revised-rationale-of-0003-d10-and-d11
+[d10-ac]: 0010-resolved-address-rules-and-remote-private-reach.md#acceptance-criteria
 [d4-3]: 0004-configuration-and-reload.md#d3-schema
 [d4-6]: 0004-configuration-and-reload.md#d6-reload
 [d5-1]: 0005-statistics-and-admin.md#d1-recorded-data

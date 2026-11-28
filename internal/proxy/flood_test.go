@@ -53,10 +53,11 @@ func TestRejectedSourceFlood(t *testing.T) {
 	}
 	logs := &logBuffer{}
 	p, err := New(mustParse(t, remoteConfig), Deps{
-		Network:   testenv.NewNet(),
-		SelfAddrs: testenv.SelfAddrs,
-		Listeners: []net.Listener{&floodListener{Listener: ln}},
-		Logger:    newTestLogger(logs),
+		Network:        testenv.NewNet(),
+		SelfAddrs:      testenv.SelfAddrs,
+		SelfAddrsFresh: testenv.SelfAddrsFresh,
+		Listeners:      []net.Listener{&floodListener{Listener: ln}},
+		Logger:         newTestLogger(logs),
 	})
 	if err != nil {
 		t.Fatal(err)

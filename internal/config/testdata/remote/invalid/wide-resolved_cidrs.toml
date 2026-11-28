@@ -1,0 +1,29 @@
+# want: 14 rule[1].resolved_cidrs[1]: "0.0.0.0/0" is wider than /8, the widest private range of IPv4, a catch-all by address that allow_remote_private does not allow; list narrower prefixes
+# want: 15 rule[1].resolved_cidrs[2]: "0.0.0.0/1" is wider than /8
+# want: 16 rule[1].resolved_cidrs[3]: "10.0.0.0/7" is wider than /8
+# want: 17 rule[1].resolved_cidrs[4]: "::/6" is wider than /7, the widest private range of IPv6
+# want: 18 rule[1].resolved_cidrs[5]: "64:ff9b::/96" holds every NAT64 address, which embeds every IPv4 address
+# want: 19 rule[1].resolved_cidrs[6]: "64:ff9b::/100" embeds the IPv4 prefix 0.0.0.0/4, wider than /8
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[rule]]
+name = "office"
+resolved_cidrs = [
+  "0.0.0.0/0",
+  "0.0.0.0/1",
+  "10.0.0.0/7",
+  "::/6",
+  "64:ff9b::/96",
+  "64:ff9b::/100",
+  "10.0.0.0/8",
+  "fc00::/7",
+  "64:ff9b::a00:0/104",
+]
+action = "direct"
+allow_private = true
+allow_remote_private = true
+
+[proxy.remote]
+allow_direct = true

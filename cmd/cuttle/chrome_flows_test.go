@@ -280,6 +280,78 @@ func formFlows(t *testing.T, chrome *testenv.Chrome, p *testenv.ChromePage, base
 	chrome.Call(p.Session, "Emulation.setScriptExecutionDisabled", map[string]any{"value": false}, nil)
 
 	pastedPrefixFlow(t, p, base, eval, wait, click, text, apply, doc, shoot)
+	remotePrivateFlow(t, p, base, eval, wait, click, text, apply, doc, shoot)
+}
+
+// remotePrivateFlow is the browser part of G6 of design 0010: with
+// remote direct routes allowed, a new rule with "Let remote clients reach
+// private addresses" but without "Allow private" shows the live error
+// under the checkbox, which goes once Allow private is ticked; the rule
+// saves with the key, and the chain shows the "remote private" badge.
+// Turning Allow direct off on the Remote clients page saves after a
+// review that lists the no-effect warning, which the rule editor's live
+// check then shows under the checkbox.
+func remotePrivateFlow(t *testing.T, p *testenv.ChromePage, base string, eval func(string, any), wait func(string, string),
+	click func(string), text func(string) string, apply func(string) string, doc func() *config.Doc, shoot func(string)) {
+	t.Helper()
+	p.Navigate(base + "/remote")
+	click(`.settings-form input[name="allow_direct"]`)
+	click(`.settings-form [data-primary]`)
+	apply("allow direct")
+	if d := doc(); !d.Remote.AllowDirect.V {
+		t.Fatalf("allow_direct not saved: %+v", d.Remote)
+	}
+
+	p.Navigate(base + "/rules/new")
+	eval(`(() => { const n = document.getElementById("f-name"); n.value = "office"; n.dispatchEvent(new Event("input", {bubbles: true}));
+		const d = document.getElementById("f-domains-entry"); d.focus(); d.value = "internal.example";
+		d.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true, cancelable: true}));
+		document.querySelector('.rule-form input[name="action"][value="direct"]').click();
+		document.getElementById("f-allow_remote_private").click(); return true })()`, nil)
+	wait("the live error", `document.querySelector("#f-allow_remote_private-issues .err")`)
+	if got := text("#f-allow_remote_private-issues .err"); !strings.Contains(got, "needs allow_private on this rule") {
+		t.Errorf("live error: %q", got)
+	}
+	var invalid bool
+	eval(`document.getElementById("field-allow_remote_private").classList.contains("invalid") &&
+		document.getElementById("f-allow_remote_private").getAttribute("aria-invalid") === "true"`, &invalid)
+	if !invalid {
+		t.Errorf("the checkbox is not marked invalid")
+	}
+	shoot("flow-remote-private-error")
+	click(`.rule-form input[name="allow_private"]`)
+	wait("the error to go", `!document.querySelector("#f-allow_remote_private-issues .err, #f-allow_remote_private-issues .wrn")`)
+	click(`.rule-form [data-primary]`)
+	apply("remote private")
+	if r, i := doc().Rule("office"); i != 0 || !r.AllowRemotePrivate.V || !r.AllowPrivate.V || r.Action != "direct" {
+		t.Errorf("office rule at %d: %+v", i, r)
+	}
+	p.Navigate(base + "/rules")
+	if got := text(`.rule[data-name="office"] .flags`); !strings.Contains(got, "remote private") {
+		t.Errorf("office flags: %q", got)
+	}
+
+	p.Navigate(base + "/remote")
+	click(`.settings-form input[name="allow_direct"]`)
+	click(`.settings-form [data-primary]`)
+	wait("the remote review", `document.getElementById("review-dialog").open`)
+	if got := text("#review-dialog"); !strings.Contains(got, "no effect while proxy.remote.allow_direct is false") {
+		t.Errorf("remote review lacks the warning: %q", got)
+	}
+	apply("allow direct off")
+	if d := doc(); d.Remote.AllowDirect.Set {
+		t.Errorf("allow_direct still set: %+v", d.Remote)
+	}
+	p.Navigate(base + "/rules/office")
+	// A change that is taken back starts the live check and leaves the
+	// form unchanged, so leaving the page later does not ask.
+	eval(`(() => { const n = document.getElementById("f-note"); n.value = "Office"; n.dispatchEvent(new Event("input", {bubbles: true}));
+		n.value = ""; n.dispatchEvent(new Event("input", {bubbles: true})); return true })()`, nil)
+	wait("the live warning", `document.querySelector("#f-allow_remote_private-issues .wrn")`)
+	if got := text("#f-allow_remote_private-issues .wrn"); got != "no effect while proxy.remote.allow_direct is false" {
+		t.Errorf("live warning: %q", got)
+	}
+	shoot("flow-remote-private-warning")
 }
 
 // pastedPrefixFlow is the W26 flow of design 0010 R11: a pasted list of

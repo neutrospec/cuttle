@@ -74,7 +74,7 @@ func init() {
 		"proxy.save/interface_demotion":          {Hint: "How long an interface that failed stays behind the others. 0s disables demotion.", Placeholder: "30s, the default", Mono: true},
 		"remote.save/sources":                    {Hint: "CIDRs of the machines that may connect, one per line, such as 192.0.2.0/24. Empty: no remote client is accepted.", Mono: true},
 		"remote.save/ports_list":                 {Hint: "Destination ports, one per line.", Mono: true},
-		"remote.save/allow_direct":               {Hint: "Remote clients may then take direct routes, but only to public addresses: never this Mac, its loopback, or its private networks. Without it, a direct rule refuses them."},
+		"remote.save/allow_direct":               {Hint: "Remote clients may then take direct routes to public addresses, and to private ones only through a direct rule that lets them; never this Mac or its loopback. Without it, a direct rule refuses them."},
 		"remote.save/max_connections_per_source": {Hint: "Connections at once from one source address, 1 to 65536.", Placeholder: "128, the default", Mono: true, Numeric: true},
 		"general.save/name":                      {Hint: "Lowercase letters, digits, and hyphens. It appears in the Via header, so the other instances of a chain see it, and in logs.", Mono: true},
 		"general.save/admin_at":                  {Hint: "A loopback IP:port, such as 127.0.0.1:3129.", Mono: true},

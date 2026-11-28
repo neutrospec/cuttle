@@ -469,3 +469,36 @@ removes entries. Append new entries at the end, oldest first.
 - What to do instead: replace the whole condition, as in
   `true || die …`, and read the mutated line's logic before counting a
   survivor.
+
+### 2026-11-28 — implementer — header line numbers of config samples
+
+- Task: TASK-0031, writing validator samples under
+  `internal/config/testdata/remote/` whose `# want:` and `# warn:` header
+  lines name the line of each expected issue.
+- Attempts: 2 failures of the same kind, and one shell expansion.
+- What failed: the line numbers were counted by hand without the header
+  lines themselves, so `wide-cidrs.toml` and `listener.toml` both
+  expected each issue one line early, and the test printed the same
+  issues as missing. Before that, samples written by
+  `cat > file <<EOF` in a `for key in …` loop got `rule[1].c` instead of
+  `rule[1].cidrs[1]`: in the Bash tool's zsh, `$key[1]` inside an
+  unquoted heredoc is an array subscript, the first character of
+  `$key`.
+- What to do instead: generate samples with a script that computes each
+  header's line from the body (header count plus the body line), or
+  check the numbers with `grep -n '' <file>` before running the test.
+  Write `${key}[1]`, or generate the file in Python, when a heredoc
+  needs a variable followed by `[`.
+
+### 2026-11-28 — reviewer — waiting on a background script with `pgrep -f`
+
+- Task: TASK-0031 review, waiting until a backgrounded mutation script
+  (`python3 -I …/tools/mutate.py`) had exited.
+- Attempts: 3 waiters, none of which ever exited.
+- What failed: `until ! pgrep -f 'tools/mutate.py' >/dev/null; do sleep 5;
+  done` matched the waiter's own shell, whose command line contains the
+  pattern, so the loops ran on after the script ended, until `TaskStop`.
+- What to do instead: wait for the task's own completion notice, or write
+  a done-marker file at the end of the script and wait for that; if
+  `pgrep` is unavoidable, use a pattern that cannot match itself, such as
+  `pgrep -f '[t]ools/mutate.py'`.

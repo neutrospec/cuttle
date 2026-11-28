@@ -208,7 +208,8 @@ bottom, where the first match decides.
   name and note, its patterns as chips (hosts, domains, and CIDRs, then
   resolved prefixes marked "resolves to" ([0010 D12][d10-12]), with
   "+12 more" after the first few), its ports, an action badge, flags
-  (loopback, private, an interface list), and the requests and bytes it
+  (loopback, private, remote private ([0010 D12][d10-12]), an interface
+  list), and the requests and bytes it
   decided in the last 24 hours. A thin vertical line joins the rows, with
   a node per rule in the color of its action, and ends at a last row,
   "No rule matched", that shows `proxy.default` for local clients and
@@ -254,9 +255,14 @@ Form, in this order:
 4. **Direct options**, shown only for Direct: "Allow loopback and this
    Mac's own addresses" (`allow_loopback`), "Allow private addresses that
    names resolve to" (`allow_private`), each with one sentence from
-   [0003 D11][d3-11], and the interface list (D3.8 list editor) with the
-   choice "Use the default list (proxy.interfaces)" or "Only these
-   interfaces, in this order".
+   [0003 D11][d3-11]; "Let remote clients reach private addresses through
+   this rule" (`allow_remote_private`), always editable, whose hint says
+   that every page in a remote client's browser can then reach the rule's
+   names and prefixes, and under which the live check shows the
+   validator's error without `allow_private` and its warning while
+   `proxy.remote.allow_direct` is false ([0010 D12][d10-12]); and the
+   interface list (D3.8 list editor) with the choice "Use the default
+   list (proxy.interfaces)" or "Only these interfaces, in this order".
 5. **Position**, for a new rule only: "First", "Before …" with a select
    of rules, or "Last". The default is first, because a new rule is
    usually an exception to the rules below it.
@@ -361,7 +367,9 @@ next start".
   (remote clients refused)", which writes `ports = []`; Default route for
   remote clients (Direct is disabled unless "Allow direct" is on, with
   the reason), Allow direct with the [0003 D10][d3-10] consequence in one
-  sentence, and the per-source limit. When every listener is loopback
+  sentence, and the per-source limit. Turning Allow direct off always
+  saves; its review lists the "no effect" warning of each rule with
+  `allow_remote_private` ([0010 D12][d10-12]). When every listener is loopback
   and no source is set, the page opens with "Remote clients are off:
   every listener is a loopback address. Add a listener on a private link
   address on the Proxy page, then allow its sources here."
@@ -554,7 +562,7 @@ The last column says what an empty, cleared, or unset field means.
 | `[[rule]]` `name`, `note` | Rules | Text | `name` required and always written (D6); a cleared note unsets |
 | `[[rule]]` `hosts`, `domains`, `cidrs`, `resolved_cidrs`, `ports` | Rules | List inputs; `resolved_cidrs` after CIDRs ([0010 D12][d10-12]) | An emptied list unsets, because the validator refuses `[]`, which would widen the rule |
 | `[[rule]]` `action` | Rules | Action control | Required |
-| `[[rule]]` `allow_loopback`, `allow_private` | Rules | Checkboxes | Unset is `false`; cleared unsets |
+| `[[rule]]` `allow_loopback`, `allow_private`, `allow_remote_private` | Rules | Checkboxes; `allow_remote_private` shows its issues under itself ([0010 D12][d10-12]) | Unset is `false`; cleared unsets |
 | `[[rule]]` `interfaces` | Rules | Interface list editor | "Use the default list" unsets; "Only these" with an empty list gets the validator's empty-list error |
 | `admin.listen` | General | Three choices: Default, On at (text), Disabled; Restart | Default unsets (127.0.0.1:3129); Disabled writes `""`, which disables the admin UI; On at with an empty field is a form error, "Enter an IP:port, or choose Default or Disabled" |
 | `stats.retention_days`, `max_hosts_per_hour` | General | Integer | Cleared unsets (30, 1000) |
@@ -625,7 +633,7 @@ explicitly, so that a later reorder does not rename it.
 - Keys within a table in the order of the 0004 D3 tables, with `note`
   right after `name`; for a rule, `name`, `note`, `hosts`, `domains`,
   `cidrs`, `resolved_cidrs`, `ports`, `action`, `allow_loopback`,
-  `allow_private`, `interfaces`. Only keys that the model sets are
+  `allow_private`, `allow_remote_private`, `interfaces`. Only keys that the model sets are
   written; a table with no set key is left out. The change summary
   counts `resolved_cidrs` entries as for other lists, as in
   `resolved_cidrs +600`.
@@ -908,7 +916,9 @@ Both inputs are at most 256 KiB, so the cost is bounded.
   [0003 D11][d3-11] table, as the dial would, and adds an `address` line:
   `unusable` addresses (link-local, multicast, and the rest) are refused
   for every client; `loopback` needs the matched rule's `allow_loopback`;
-  a remote client with `allow_direct` reaches only `public` addresses. A
+  a remote client with `allow_direct` reaches only `public` addresses,
+  and `private` ones outside `proxy.remote.sources` through a rule with
+  `allow_remote_private` ([0010 D7][d10-7]). A
   refused literal reads "refused: <class> address, 502
   destination_ip_prohibited" ([0002 D6][d2-6]), so
   `http://169.254.169.254/` no longer looks like an allowed direct
@@ -1231,7 +1241,7 @@ unless marked otherwise. "Review" means `POST /config/draft` with
 | --- | --- | --- |
 | W24 | The overview shows the route sentence and stacked bar from the route totals, and the configuration summary; with statistics unavailable it shows the reason instead. | T1 `TestAdminPages` |
 | W25 | "Route…" on the overview, domains, and live pages opens the prefilled rule form with the D3.12 match choices (host, each parent down to two labels, `/32` or `/128` for literals), the exact host preselected for `cdn.video.example.com` and for `user.github.io`, and the current decision; a host that is not a valid name fills nothing; "Add to rule" lists only rules with the same action and no ports; `/domains?rule=` filters by rule. | T1 `TestAdminRouteHost` |
-| W26 | Headless Chrome, as in A10, with the script: log in; add a rule by pasting three domains into the list input; see the live check flag an invalid entry; see the live test shadowed by an earlier rule; reorder two rules by keyboard and review once; apply and see the toast; add an upstream; define an interface from the detected table; change the password and stay signed in; route a host from the domains page in four activations; paste 601 prefixes into Resolved CIDRs, see the list turn into its textarea with its count, and save it; and "Look up" a name in Test a URL and see Resolves to filled and the rule that matched by address marked ([0010 R11][d10-ac]). Every page renders at 390 px wide without horizontal scrolling, in light and dark appearance, with no console error and no CSP violation report. No window opens. | T2 `scripts/admin-check` runs `TestAdminChrome` |
+| W26 | Headless Chrome, as in A10, with the script: log in; add a rule by pasting three domains into the list input; see the live check flag an invalid entry; see the live test shadowed by an earlier rule; reorder two rules by keyboard and review once; apply and see the toast; add an upstream; define an interface from the detected table; change the password and stay signed in; route a host from the domains page in four activations; paste 601 prefixes into Resolved CIDRs, see the list turn into its textarea with its count, and save it; and "Look up" a name in Test a URL and see Resolves to filled and the rule that matched by address marked ([0010 R11][d10-ac]); and, with Allow direct on, tick "Let remote clients reach private addresses" without Allow private and see the live error under it, save the rule and see its "remote private" badge, and turn Allow direct off after a review that lists the warning, which the editor's live check then shows under the checkbox ([0010 G6][d10-ac]). Every page renders at 390 px wide without horizontal scrolling, in light and dark appearance, with no console error and no CSP violation report. No window opens. | T2 `scripts/admin-check` runs `TestAdminChrome` |
 
 M4 closes with W1–W26 on one candidate tree, the T0 and T1 gates, the T2
 check W26, and an independent review.
@@ -1304,6 +1314,7 @@ producer of that stage, so each record matches the code it describes.
   the editor show the file with the full address anyway, so masking one
   view would protect nothing.
 
+[d10-7]: 0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private
 [d10-9]: 0010-resolved-address-rules-and-remote-private-reach.md#d9-explain-and-test-a-url
 [d10-12]: 0010-resolved-address-rules-and-remote-private-reach.md#d12-admin-ui
 [d10-ac]: 0010-resolved-address-rules-and-remote-private-reach.md#acceptance-criteria

@@ -47,6 +47,8 @@ type serveState struct {
 	// network, selfAddrs, interfaces, and timers replace the system
 	// resolver and dialer, this host's addresses, the darwin interface
 	// source, and the real timers of its monitor in tests (design 0007 D3).
+	// An injected selfAddrs also answers the fresh reads of remote direct
+	// dials (design 0010 D7).
 	network    netx.Network
 	selfAddrs  func() []netip.Addr
 	interfaces iface.Source
@@ -249,9 +251,11 @@ func (s *serveState) run(stderr io.Writer, listen func(network, address string) 
 		}
 		listeners = append(listeners, l)
 	}
-	selfAddrs, selfChanged := netx.InterfaceAddrs(10 * time.Second)
+	selfAddrs, selfFresh, selfChanged := netx.InterfaceAddrs(10 * time.Second)
 	if s.selfAddrs != nil {
-		selfAddrs = s.selfAddrs
+		injected := s.selfAddrs
+		selfAddrs = injected
+		selfFresh = func() ([]netip.Addr, error) { return injected(), nil }
 	}
 	var network netx.Network = netx.System{}
 	if s.network != nil {
@@ -262,18 +266,19 @@ func (s *serveState) run(stderr io.Writer, listen func(network, address string) 
 		ifsrc = s.interfaces
 	}
 	p, err := proxy.New(cfg, proxy.Deps{
-		Network:       network,
-		SelfAddrs:     selfAddrs,
-		SelfChanged:   selfChanged,
-		Interfaces:    ifsrc,
-		Timers:        s.timers,
-		Listeners:     listeners,
-		Retry:         retry,
-		Bind:          listen,
-		RetryInterval: retryInterval,
-		Logger:        s.log,
-		Live:          live,
-		Stats:         s.statsRecorder(),
+		Network:        network,
+		SelfAddrs:      selfAddrs,
+		SelfAddrsFresh: selfFresh,
+		SelfChanged:    selfChanged,
+		Interfaces:     ifsrc,
+		Timers:         s.timers,
+		Listeners:      listeners,
+		Retry:          retry,
+		Bind:           listen,
+		RetryInterval:  retryInterval,
+		Logger:         s.log,
+		Live:           live,
+		Stats:          s.statsRecorder(),
 	})
 	if err != nil {
 		closeAll()

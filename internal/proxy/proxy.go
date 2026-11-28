@@ -52,11 +52,18 @@ const (
 	handlerWait = time.Second
 )
 
-// Deps are the proxy's injected dependencies. Network and SelfAddrs are
-// required: internal packages have no default network (design 0007 D3).
+// Deps are the proxy's injected dependencies. Network, SelfAddrs, and
+// SelfAddrsFresh are required: internal packages have no default network
+// (design 0007 D3).
 type Deps struct {
-	Network   netx.Network
+	Network netx.Network
+	// SelfAddrs returns this host's own addresses from a cache that holds
+	// the last successful read (design 0003 D11).
 	SelfAddrs func() []netip.Addr
+	// SelfAddrsFresh reads them again, bypassing the cache, and reports a
+	// failed read; every direct dial of a remote client uses it (design
+	// 0010 D7).
+	SelfAddrsFresh func() ([]netip.Addr, error)
 	// Listeners are the proxy listeners, already bound.
 	Listeners []net.Listener
 	// Retry lists the configured listener addresses that could not bind at
@@ -137,6 +144,9 @@ type Proxy struct {
 
 	conns connLimits
 	warn  *warnLimiter
+	// selfWarn limits the "own addresses unknown" warning (design 0010
+	// D7).
+	selfWarn everyInterval
 	// ifm keeps the state of the configured interfaces (design 0008).
 	ifm *iface.Monitor
 
@@ -310,6 +320,9 @@ func New(cfg *config.Config, deps Deps) (*Proxy, error) {
 	if deps.SelfAddrs == nil {
 		return nil, errors.New("proxy: Deps.SelfAddrs is required")
 	}
+	if deps.SelfAddrsFresh == nil {
+		return nil, errors.New("proxy: Deps.SelfAddrsFresh is required")
+	}
 	if len(deps.Listeners)+len(deps.Retry) == 0 {
 		return nil, errors.New("proxy: no listeners")
 	}
@@ -329,13 +342,14 @@ func New(cfg *config.Config, deps Deps) (*Proxy, error) {
 		deps.Clock = time.Now
 	}
 	p := &Proxy{
-		deps:    deps,
-		log:     deps.Logger,
-		live:    deps.Live,
-		rec:     deps.Stats,
-		tunnels: map[tracked]struct{}{},
-		warn:    newWarnLimiter(deps.Logger),
-		done:    make(chan struct{}),
+		deps:     deps,
+		log:      deps.Logger,
+		live:     deps.Live,
+		rec:      deps.Stats,
+		tunnels:  map[tracked]struct{}{},
+		warn:     newWarnLimiter(deps.Logger),
+		selfWarn: everyInterval{interval: warnInterval},
+		done:     make(chan struct{}),
 	}
 	p.ifm = iface.NewMonitor(iface.Options{
 		Source: deps.Interfaces, Logger: deps.Logger, Live: deps.Live, Clock: deps.Clock,
@@ -487,6 +501,9 @@ func (p *Proxy) newSnapshot(cfg *config.Config, ups map[string]*upstream) *snaps
 		dialer: &netx.Dialer{
 			Network:        p.deps.Network,
 			SelfAddrs:      p.deps.SelfAddrs,
+			SelfAddrsFresh: p.deps.SelfAddrsFresh,
+			SelfUnknown:    p.warnSelfUnknown,
+			Sources:        cfg.Proxy.Remote.Sources,
 			Timeout:        cfg.Proxy.ConnectTimeout,
 			Stagger:        dialStagger,
 			AttemptTimeout: cfg.Proxy.InterfaceAttemptTimeout,
@@ -822,6 +839,16 @@ func (p *Proxy) Close() error {
 // and within the warning budget (design 0003 D10, D12).
 func (p *Proxy) warnSource(a netip.Addr) {
 	p.warn.warn(warnKey{a, "source"}, "rejected source", "source", a.String(), "reason", "not in proxy.remote.sources")
+}
+
+// warnSelfUnknown logs, at most once per minute, that a remote client's
+// direct dial was refused because no read of this host's addresses has
+// succeeded (design 0010 D7).
+func (p *Proxy) warnSelfUnknown() {
+	if p.selfWarn.due(p.now()) {
+		p.log.Warn("own addresses unknown", "cause", "no read of this host's interface addresses has succeeded",
+			"effect", "remote direct dials refused")
+	}
 }
 
 // warnLimit logs a connection over a limit, at most once per minute per

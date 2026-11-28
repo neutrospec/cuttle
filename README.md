@@ -181,7 +181,11 @@ file do; a name that reaches such a rule is looked up once, and a direct
 route dials only the addresses that matched
 ([design 0010](docs/design/0010-resolved-address-rules-and-remote-private-reach.md),
 stage A). `cuttle explain --address` and `--resolve`, and "Resolves to"
-and "Look up" in Test a URL, show how such a name routes.
+and "Look up" in Test a URL, show how such a name routes. A `direct` rule
+with `allow_remote_private` (and `allow_private`) lets remote clients,
+such as an edge instance, reach the private addresses that the rule
+names, while loopback, this host's own addresses, and the private
+addresses of the remote sources stay refused (stage C).
 
 Only the Host values `127.0.0.1:<port>` and `localhost:<port>` are
 served. `cuttle status` shows whether the admin listener is listening,

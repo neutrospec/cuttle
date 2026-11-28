@@ -171,8 +171,9 @@ first Windows release before it is published (0011 H19).
 - Upstream failover lists, TLS connections to upstream proxies, and
   upstream authentication, if a need appears.
 - Statistics grouped by registrable domain, and metrics export.
-- Converting U-labels, and remote `direct` routes to private ranges by
-  explicit rule.
+- Converting U-labels. Remote `direct` routes to private ranges by
+  explicit rule are delivered by `allow_remote_private`
+  ([design 0010 D7](design/0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private)).
 - Closing established tunnels that a reload newly blocks.
 - Name lookups per interface, so that a pinned destination resolves
   through its own interface and a dead uplink behind the primary interface

@@ -1,0 +1,13 @@
+# want: 13 rule[1].allow_remote_private: applies only to rules whose action is "direct"
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[proxy.remote]
+allow_direct = true
+
+[[rule]]
+name = "office"
+domains = ["internal.example"]
+action = "block"
+allow_remote_private = true

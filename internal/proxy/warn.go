@@ -33,10 +33,10 @@ type warnKey struct {
 // the map full, is counted as suppressed, and one summary line per
 // interval reports the count: the rejected or limited connections that got
 // no warning line and were not covered by a line for their address and
-// reason within the interval. It also shows the size of a flood. The
-// summary is written at the end of the interval, by the timer or by the
-// first later warning that is not such a repeat, whichever runs first, or
-// at Shutdown.
+// reason within one interval before it. It also shows the size of a
+// flood. The summary is written at the end of the interval, by the timer
+// or by the first later warning that is not such a repeat, whichever runs
+// first, or at Shutdown.
 type warnLimiter struct {
 	log      *slog.Logger
 	interval time.Duration
@@ -124,7 +124,8 @@ func (w *warnLimiter) onTimer() {
 
 // summaryLocked writes the summary line when warnings were suppressed in
 // the current interval. Its count leaves out repeats that the per-address
-// rule dropped, because a line within the interval covers them.
+// rule dropped, because a line within one interval before them covers
+// them.
 func (w *warnLimiter) summaryLocked() {
 	if w.suppressed > 0 {
 		w.log.Warn("warnings suppressed", "count", w.suppressed, "budget", w.budget, "interval", w.interval.String(),
@@ -143,4 +144,23 @@ func (w *warnLimiter) stop() {
 	}
 	w.summaryLocked()
 	w.suppressed = 0
+}
+
+// everyInterval lets an event through at most once per interval, by the
+// time the caller passes, so a test can drive it with an injected clock.
+type everyInterval struct {
+	interval time.Duration
+	mu       sync.Mutex
+	last     time.Time
+}
+
+// due reports whether the event may happen at now, and if so records it.
+func (e *everyInterval) due(now time.Time) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.last.IsZero() && now.Sub(e.last) < e.interval {
+		return false
+	}
+	e.last = now
+	return true
 }

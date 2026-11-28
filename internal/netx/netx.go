@@ -107,16 +107,24 @@ func NonPublic(p netip.Prefix) bool {
 // 0010 D4).
 func Embedded(a netip.Addr) netip.Addr { return policy.Embedded(a) }
 
+// EmbeddedPrefix returns the prefix as address conditions read it: a
+// prefix inside the NAT64 prefix 64:ff9b::/96 yields the IPv4 prefix it
+// embeds, and every other prefix is returned masked (design 0010 D4, D7).
+func EmbeddedPrefix(p netip.Prefix) netip.Prefix {
+	p = p.Masked()
+	if a := p.Addr(); a.Is6() && p.Bits() >= 96 && policy.Embedded(a) != a.WithZone("") {
+		return netip.PrefixFrom(policy.Embedded(a), p.Bits()-96).Masked()
+	}
+	return p
+}
+
 // PrefixClass returns the class that every address of the prefix has,
 // read as classification reads it, and true; false when the prefix spans
 // classes or is public. A prefix inside the NAT64 prefix is judged by the
 // IPv4 prefix it embeds. Class self is never returned, because it depends
 // on this host's addresses (design 0010 D11).
 func PrefixClass(p netip.Prefix) (Class, bool) {
-	p = p.Masked()
-	if a := p.Addr(); a.Is6() && p.Bits() >= 96 && policy.Embedded(a) != a.WithZone("") {
-		p = netip.PrefixFrom(policy.Embedded(a), p.Bits()-96).Masked()
-	}
+	p = EmbeddedPrefix(p)
 	for _, c := range []struct {
 		class Class
 		list  []netip.Prefix
@@ -156,12 +164,30 @@ func containsAny(ps []netip.Prefix, a netip.Addr) bool {
 	return false
 }
 
-// Allowed reports whether a direct route may reach an address of class c
-// (design 0003 D11 table). literal is true when the client named the address
-// as an IP literal rather than a name.
-func Allowed(c Class, src policy.SourceClass, literal bool, d policy.Decision) bool {
-	if src == policy.SourceRemote {
-		return c == ClassPublic
+// Allowed reports whether the direct route of decision d may reach address
+// a of class c (design 0003 D11 table, 0010 D7). literal is true when the
+// client named the address as an IP literal rather than a name. sources
+// is proxy.remote.sources: a remote client never reaches a private
+// address inside it, read as classification reads it, so its IPv4-mapped
+// and NAT64 forms are refused as well.
+func Allowed(a netip.Addr, c Class, literal bool, d policy.Decision, sources []netip.Prefix) bool {
+	if !ClassAllowed(c, literal, d) {
+		return false
+	}
+	if d.Source == policy.SourceRemote && c == ClassPrivate {
+		return !containsAny(sources, Embedded(a.WithZone("")))
+	}
+	return true
+}
+
+// ClassAllowed is the class table of Allowed, without the check of
+// proxy.remote.sources, which needs the address: a remote client reaches
+// public addresses, and private ones through a rule with
+// allow_remote_private; a local client reaches what the 0003 D11 table
+// says.
+func ClassAllowed(c Class, literal bool, d policy.Decision) bool {
+	if d.Source == policy.SourceRemote {
+		return c == ClassPublic || (c == ClassPrivate && d.AllowRemotePrivate)
 	}
 	switch c {
 	case ClassUnusable:
@@ -226,8 +252,21 @@ type Info struct {
 // Dialer resolves and dials direct routes.
 type Dialer struct {
 	Network Network
-	// SelfAddrs returns this host's interface addresses.
+	// SelfAddrs returns this host's interface addresses from a cache that
+	// holds the last successful read (design 0003 D11).
 	SelfAddrs func() []netip.Addr
+	// SelfAddrsFresh reads this host's interface addresses again,
+	// bypassing the cache, and reports a failed read. Every direct dial of
+	// a remote client classifies with it; a failed or empty read falls
+	// back to SelfAddrs, and an empty cache refuses the dial (design 0010
+	// D7).
+	SelfAddrsFresh func() ([]netip.Addr, error)
+	// SelfUnknown is called when a remote client's dial is refused because
+	// no read of this host's addresses has succeeded; nil does nothing.
+	SelfUnknown func()
+	// Sources is proxy.remote.sources, whose private addresses remote
+	// clients never reach (design 0010 D7).
+	Sources []netip.Prefix
 	// Timeout bounds the lookup and all connection attempts together.
 	Timeout time.Duration
 	// Stagger is the delay before the next address is tried (RFC 8305).
@@ -284,15 +323,18 @@ func (dl *Dialer) Dial(ctx context.Context, d policy.Decision, started time.Time
 			return nil, Info{}, &DialError{Type: ErrDNS, Detail: "lookup returned no address"}
 		}
 	}
-	var self []netip.Addr
-	if dl.SelfAddrs != nil {
-		self = dl.SelfAddrs()
+	self, known := dl.ownAddrs(d.Source)
+	if !known {
+		if dl.SelfUnknown != nil {
+			dl.SelfUnknown()
+		}
+		return nil, Info{}, &DialError{Type: ErrProhibited, Detail: "own addresses unknown"}
 	}
 	var allowed []classified
 	var refused []string
 	for _, a := range addrs {
 		c := Classify(a, self)
-		if !Allowed(c, d.Source, literal, d) {
+		if !Allowed(a, c, literal, d, dl.Sources) {
 			if !slices.Contains(refused, c.String()) {
 				refused = append(refused, c.String())
 			}
@@ -318,6 +360,25 @@ func (dl *Dialer) Dial(ctx context.Context, d policy.Decision, started time.Time
 	}
 	return dialList(ctx, dl.Network, dl.Interfaces, d.Interfaces, dl.Stagger, dl.AttemptTimeout, dl.Timeout, allowed, gone,
 		func(c Class) bool { return c != ClassPublic })
+}
+
+// ownAddrs returns this host's own addresses for classifying a dial. A
+// local client's dial reads the cache. A remote client's dial reads them
+// fresh, so an address the host has just gained is self at once; a read
+// that fails or finds no address falls back to the cache, which holds the
+// last successful read, and known is false when that is empty too, so a
+// remote client is never classified without own addresses (design 0010
+// D7).
+func (dl *Dialer) ownAddrs(src policy.SourceClass) (self []netip.Addr, known bool) {
+	if src == policy.SourceRemote && dl.SelfAddrsFresh != nil {
+		if list, err := dl.SelfAddrsFresh(); err == nil && len(list) > 0 {
+			return list, true
+		}
+	}
+	if dl.SelfAddrs != nil {
+		self = dl.SelfAddrs()
+	}
+	return self, src != policy.SourceRemote || len(self) > 0
 }
 
 // classified is an allowed address with its class.
@@ -657,9 +718,6 @@ const (
 	LookupError     = "error"
 	LookupCanceled  = "canceled"
 )
-
-// LookupResults lists the lookup values in the order of design 0010 D10.
-var LookupResults = []string{LookupOK, LookupNotFound, LookupNoAddress, LookupTimeout, LookupError, LookupCanceled}
 
 // LookupResult classifies the result of a decision lookup for the log and
 // the counter. clientGone reports that the client left before the lookup

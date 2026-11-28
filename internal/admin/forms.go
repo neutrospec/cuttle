@@ -57,6 +57,10 @@ type formField struct {
 	// compared and written only through its choice, so a sub-field of an
 	// option that is not chosen keeps no key.
 	Under string
+	// Slot marks a sub-field whose page draws its own issue slot, so that
+	// its issues show under it rather than under its choice, such as the
+	// live messages of allow_remote_private (design 0010 D12).
+	Slot bool
 }
 
 // choiceOption is one option of a choice field.
@@ -551,7 +555,7 @@ func (f *form) parseError(name string, entry int, msg string) {
 // summary.
 func (f *form) addIssue(name string, entry int, msg string, warn bool) {
 	fd, _ := f.op.field(name)
-	if fd.Under != "" && entry == 0 {
+	if fd.Under != "" && entry == 0 && !fd.Slot {
 		// An issue of a sub-field without an entry shows under its choice.
 		if c, ok := f.op.field(fd.Under); ok {
 			fd = c

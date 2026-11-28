@@ -112,7 +112,9 @@ type DocRule struct {
 	Action        string
 	AllowLoopback Opt[bool]
 	AllowPrivate  Opt[bool]
-	Interfaces    Opt[[]string]
+	// AllowRemotePrivate is allow_remote_private (design 0010 D7).
+	AllowRemotePrivate Opt[bool]
+	Interfaces         Opt[[]string]
 }
 
 // DocOf parses data as Parse does and, when it is valid, also returns its
@@ -184,15 +186,16 @@ func docOf(raw map[string]any) *Doc {
 	}
 	for i, m := range rawTables(raw, "rule") {
 		r := DocRule{
-			Note:          optStr(m, "note"),
-			Hosts:         optStrings(m, "hosts"),
-			Domains:       optStrings(m, "domains"),
-			CIDRs:         optStrings(m, "cidrs"),
-			ResolvedCIDRs: optStrings(m, "resolved_cidrs"),
-			Ports:         optInts(m, "ports"),
-			AllowLoopback: optBool(m, "allow_loopback"),
-			AllowPrivate:  optBool(m, "allow_private"),
-			Interfaces:    optStrings(m, "interfaces"),
+			Note:               optStr(m, "note"),
+			Hosts:              optStrings(m, "hosts"),
+			Domains:            optStrings(m, "domains"),
+			CIDRs:              optStrings(m, "cidrs"),
+			ResolvedCIDRs:      optStrings(m, "resolved_cidrs"),
+			Ports:              optInts(m, "ports"),
+			AllowLoopback:      optBool(m, "allow_loopback"),
+			AllowPrivate:       optBool(m, "allow_private"),
+			AllowRemotePrivate: optBool(m, "allow_remote_private"),
+			Interfaces:         optStrings(m, "interfaces"),
 		}
 		r.Name, _ = m["name"].(string)
 		if _, named := m["name"]; !named {

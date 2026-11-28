@@ -26,13 +26,37 @@ follow [Semantic Versioning](https://semver.org/).
   lookups by result.
 - `cuttle check` also warns about a `cidrs` entry inside an earlier
   rule's prefix, not only an equal one, and about a rule after a rule
-  whose only condition is `ports`.
+  whose only condition is `ports`. These warnings, and the existing
+  warnings about a `hosts`, `domains`, or `cidrs` entry that repeats an
+  earlier rule, stop at 20 per rule and key, followed by one line
+  `… and N more`.
+- Remote private reach: a `direct` rule with `allow_remote_private`, and
+  `allow_private`, lets remote clients, such as an edge instance, reach
+  the private addresses that the rule names by host, domain, or prefix
+  ([design 0010 D7](docs/design/0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private)).
+  Loopback, this host's own addresses, and the private addresses of
+  `proxy.remote.sources` stay refused. `cuttle check` refuses the key
+  without `allow_private`, on a rule with only `ports`, or with a prefix
+  wider than `/8` (IPv4) or `/7` (IPv6), and warns while
+  `proxy.remote.allow_direct` is false, when a prefix holds one of this
+  instance's listeners, and when it overlaps `proxy.remote.sources`. The
+  rule editor has the checkbox with its messages in place, and the rules
+  chain shows a "remote private" badge.
+
+### Changed
+
+- A remote client's direct dial reads this host's own addresses fresh
+  instead of from the 10 s cache, so an address the host has just gained
+  is refused at once. If no read of the host's addresses has ever
+  succeeded, remote direct dials are refused with
+  `502 destination_ip_prohibited` and "own addresses unknown", and a
+  warning is logged at most once a minute.
 
 ### Upgrading
 
 - Releases before this one refuse a file that contains a
-  `resolved_cidrs` key, as an unknown key. Before downgrading, remove
-  every `resolved_cidrs` line from the configuration.
+  `resolved_cidrs` or `allow_remote_private` key, as an unknown key.
+  Before downgrading, remove every such line from the configuration.
 
 ## [0.2.0] - 2026-11-26
 

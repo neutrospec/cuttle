@@ -107,12 +107,18 @@ instead of the first, precisely because "first" depends on the resolver.
     entry inside an earlier rule's `cidrs` entry, which extends today's
     equality check to containment, and a rule after a rule whose only
     condition is `ports`. Both are warnings, so every valid file stays
-    valid;
+    valid. The cap of 20 warnings per rule and key (D11) applies to them
+    and to the existing repeat warnings of `hosts`, `domains`, and
+    `cidrs`;
   - a remote client's direct dial reads this host's own addresses fresh
     instead of from the 10 s cache (D7). An address the host has just
     gained is refused as `self` at once, and one it has just lost is no
     longer refused as `self`, instead of up to 10 s later; the
-    classification of every other address is unchanged.
+    classification of every other address is unchanged. An instance
+    whose reads of its own addresses have never succeeded refuses every
+    remote direct dial with `502 destination_ip_prohibited`, the detail
+    "own addresses unknown", and a new warning at most once a minute,
+    instead of classifying without own addresses.
 - Rules stay first-match in file order ([0002 D4][d2-4]). An address
   condition never makes a request bypass an earlier rule.
 - A request is resolved at most once. The address that decided the route
@@ -573,7 +579,9 @@ The user decided to build it now (Questions for the user, Q1).
   `bind_private`, the private addresses that only a default route covers
   are bound instead (D6).
 - The `details` of a remote refusal stay as today: the refused classes,
-  and no interface names ([0008 D10][d8-10]).
+  and no interface names ([0008 D10][d8-10]). The one exception is the
+  refusal of an instance whose own addresses are unknown (above), whose
+  detail is "own addresses unknown".
 
 ### D8. Threat model, and the revised rationale of 0003 D10 and D11
 
@@ -1108,16 +1116,24 @@ func (p *Policy) Decide(t authority.Authority, k Kind, s SourceClass, lookup Loo
   `d.Matched` when set, else `d.Addrs` when `d.Looked` succeeded, answers
   `dns_error` at once when `d.Looked` failed, and otherwise looks up as
   today.
-- `netx.Allowed` gains the D7 row: for a remote client, `private` is
-  allowed when `d.AllowRemotePrivate` is set and `Embedded(a)` is outside
-  `proxy.remote.sources`. For every direct dial of a remote client, the
+- `netx.Allowed(a, c, literal, d, sources)` gains the D7 row: for a
+  remote client, `private` is allowed when `d.AllowRemotePrivate` is set
+  and `Embedded(a)` is outside `sources`, `proxy.remote.sources`.
+  `netx.ClassAllowed(c, literal, d)` is its class table without the
+  sources, for `config.Explain` of a name without addresses. `Decide`
+  sets `AllowRemotePrivate` for a remote client's `direct` route only.
+  For every direct dial of a remote client, the
   dialer classifies with own addresses read through a new
   `SelfAddrsFresh func() ([]netip.Addr, error)` in `Deps`, which
   bypasses the cache and reports a failed read; an error or an empty
   list falls back to the cached `SelfAddrs`, and an empty cached list
-  refuses the dial (D7). Local clients keep the cached `SelfAddrs`.
+  refuses the dial (D7) and calls the dialer's `SelfUnknown` hook, which
+  logs the warning. Local clients keep the cached `SelfAddrs`.
   `proxy.New` fails when `SelfAddrsFresh` is nil, as it does for
-  `SelfAddrs`.
+  `SelfAddrs`. The system implementation is portable:
+  `netx.InterfaceAddrs` returns the cached read, the fresh read, which
+  replaces the cache when it succeeds, and the invalidation of
+  [0008 D5][d8-5] (OS-8).
 - The route seam of D6:
 
   ```go

@@ -91,8 +91,10 @@ func TestAllowedTable(t *testing.T) {
 		{ClassSelf, R, true, both, false},
 		{ClassLoopback, R, true, both, false},
 	} {
-		if got := Allowed(c.class, c.src, c.literal, c.d); got != c.want {
-			t.Errorf("Allowed(%s, %s, literal=%v, %+v) = %v", c.class, c.src, c.literal, c.d, got)
+		d := c.d
+		d.Source = c.src
+		if got := ClassAllowed(c.class, c.literal, d); got != c.want {
+			t.Errorf("ClassAllowed(%s, %s, literal=%v, %+v) = %v", c.class, c.src, c.literal, c.d, got)
 		}
 	}
 }

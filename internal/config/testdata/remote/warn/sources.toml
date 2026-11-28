@@ -1,0 +1,23 @@
+# warn: 14 rule[1].resolved_cidrs[1]: "10.8.0.0/24" overlaps proxy.remote.sources "10.8.0.1/32"; allow_remote_private never admits the private addresses of the sources, but other hosts in the overlap stay reachable
+# warn: 14 rule[1].resolved_cidrs[2]: "64:ff9b::a08:0/120" overlaps proxy.remote.sources "10.8.0.1/32"
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[proxy.remote]
+sources = ["10.8.0.1/32", "192.168.1.0/24"]
+allow_direct = true
+
+[[rule]]
+name = "office"
+domains = ["internal.example"]
+resolved_cidrs = ["10.8.0.0/24", "64:ff9b::a08:0/120", "10.20.0.0/16"]
+action = "direct"
+allow_private = true
+allow_remote_private = true
+
+[[rule]]
+name = "unflagged"
+cidrs = ["192.168.1.0/24"]
+action = "direct"
+allow_private = true

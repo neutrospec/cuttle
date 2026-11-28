@@ -220,7 +220,8 @@ func ruleChanges(s *summary, a, b DocRule) []string {
 	}
 	c = append(c,
 		keyDiff("allow_loopback", diff(a.AllowLoopback, b.AllowLoopback)),
-		keyDiff("allow_private", diff(a.AllowPrivate, b.AllowPrivate)))
+		keyDiff("allow_private", diff(a.AllowPrivate, b.AllowPrivate)),
+		keyDiff("allow_remote_private", diff(a.AllowRemotePrivate, b.AllowRemotePrivate)))
 	if s.renamedList(a.Interfaces, b.Interfaces) {
 		s.refRules++
 	} else {

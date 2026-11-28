@@ -411,7 +411,7 @@ action = "upstream:gw"
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, err := New(mustParse(t, c.cfg), Deps{Network: testenv.NewNet(), SelfAddrs: testenv.SelfAddrs, Listeners: []net.Listener{ln}})
+		p, err := New(mustParse(t, c.cfg), Deps{Network: testenv.NewNet(), SelfAddrs: testenv.SelfAddrs, SelfAddrsFresh: testenv.SelfAddrsFresh, Listeners: []net.Listener{ln}})
 		if err != nil {
 			t.Errorf("%s: %v", c.name, err)
 		} else if st := p.Upstreams(); len(st) != 1 || st[0].Name != "gw" || st[0].State != StateUp {

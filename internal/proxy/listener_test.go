@@ -52,7 +52,7 @@ listen = ""
 [proxy.remote]
 sources = ["10.8.0.1/32", "fe80::/10", "2001:db8::1/128"]
 `)
-	p, err := New(cfg, Deps{Network: testenv.NewNet(), SelfAddrs: testenv.SelfAddrs, Listeners: []net.Listener{idleListener{}}})
+	p, err := New(cfg, Deps{Network: testenv.NewNet(), SelfAddrs: testenv.SelfAddrs, SelfAddrsFresh: testenv.SelfAddrsFresh, Listeners: []net.Listener{idleListener{}}})
 	if err != nil {
 		t.Fatal(err)
 	}

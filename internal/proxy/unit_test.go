@@ -128,10 +128,11 @@ func (idleListener) Addr() net.Addr            { return &net.TCPAddr{IP: net.IPv
 func newUnitProxy(t *testing.T, n *testenv.Net, logs io.Writer) *Proxy {
 	t.Helper()
 	p, err := New(mustParse(t, baseConfig), Deps{
-		Network:   n,
-		SelfAddrs: testenv.SelfAddrs,
-		Listeners: []net.Listener{idleListener{}},
-		Logger:    newTestLogger(logs),
+		Network:        n,
+		SelfAddrs:      testenv.SelfAddrs,
+		SelfAddrsFresh: testenv.SelfAddrsFresh,
+		Listeners:      []net.Listener{idleListener{}},
+		Logger:         newTestLogger(logs),
 	})
 	if err != nil {
 		t.Fatal(err)

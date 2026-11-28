@@ -677,7 +677,7 @@ func (v *validator) rules(raw map[string]any, c *Config, upstreams map[string]bo
 		rm := te.m
 		base := elem("rule", te.i)
 		v.known(rm, base, "name", "note", "hosts", "domains", "cidrs", "resolved_cidrs", "ports", "action", "allow_loopback", "allow_private",
-			"interfaces")
+			"allow_remote_private", "interfaces")
 		v.note(rm, base)
 		r := policy.Rule{Name: "rule-" + strconv.Itoa(te.i+1)}
 		var at patternIdx
@@ -769,6 +769,10 @@ func (v *validator) rules(raw map[string]any, c *Config, upstreams map[string]bo
 				r.AllowPrivate = b
 			}
 		}
+		if b, ok := v.boolean(rm, base, "allow_remote_private"); ok && b {
+			r.AllowRemotePrivate = true
+			v.remotePrivate(&r, base, at)
+		}
 		list, listed := v.interfaceList(rm, base, false)
 		if listed {
 			if r.Route.Action != policy.ActionDirect {
@@ -841,6 +845,7 @@ func (v *validator) crossChecks(c *Config) {
 	}
 
 	v.ruleWarnings(c)
+	v.remotePrivateWarnings(c)
 	v.interfaceWarnings(c)
 
 	// Upstreams that no action uses.
@@ -853,6 +858,100 @@ func (v *validator) crossChecks(c *Config) {
 	for i, u := range c.Upstreams {
 		if u.Name != "" && !used[u.Name] {
 			v.warnf(sub(elem("upstream", v.upstreamIdx[i]), "name"), "upstream %q is not used by any action", u.Name)
+		}
+	}
+}
+
+// nat64 is the NAT64 prefix, whose addresses embed an IPv4 address that
+// classification and address conditions read (design 0003 D11, 0010 D4).
+var nat64 = netip.MustParsePrefix("64:ff9b::/96")
+
+// remotePrivate reports the errors of allow_remote_private on rule r at
+// base, whose patterns were written at the indexes in at (design 0010 D7):
+// a rule that is not direct, lacks allow_private, or names no destination
+// but ports, and each prefix that is a catch-all by address.
+func (v *validator) remotePrivate(r *policy.Rule, base string, at patternIdx) {
+	path := sub(base, "allow_remote_private")
+	switch {
+	case r.Route.Action != policy.ActionDirect:
+		v.errf(path, "applies only to rules whose action is \"direct\"")
+	case !r.AllowPrivate:
+		v.errf(path, "needs allow_private on this rule, so that remote clients never reach more than local ones")
+	case portsOnly(r) && len(r.Ports) > 0:
+		v.errf(path, "needs hosts, domains, cidrs, or resolved_cidrs: with ports alone, remote clients would reach every private address on those ports")
+	}
+	check := func(key string, k int, p netip.Prefix) {
+		if why := remoteTooWide(p); why != "" {
+			v.errf(elem(sub(base, key), k), "%q %s, a catch-all by address that allow_remote_private does not allow; list narrower prefixes", p.String(), why)
+		}
+	}
+	for k, p := range r.CIDRs {
+		check("cidrs", at.cidrs[k], p)
+	}
+	for k, p := range r.Resolved.Prefixes() {
+		check("resolved_cidrs", at.resolved[k], p)
+	}
+}
+
+// remoteTooWide says why prefix p is too wide for a rule with
+// allow_remote_private, or returns "": an IPv4 prefix wider than /8 or an
+// IPv6 prefix wider than /7, the widest private range of each family, and
+// a prefix that overlaps the NAT64 prefix judged by the IPv4 width it
+// embeds, its length minus 96, so that the NAT64 prefix itself and every
+// shorter prefix that holds it are refused (design 0010 D7).
+func remoteTooWide(p netip.Prefix) string {
+	switch {
+	case p.Addr().Is4() && p.Bits() < 8:
+		return "is wider than /8, the widest private range of IPv4"
+	case p.Addr().Is4():
+	case p.Bits() < 7:
+		return "is wider than /7, the widest private range of IPv6"
+	case p.Overlaps(nat64) && p.Bits() <= nat64.Bits():
+		return "holds every NAT64 address, which embeds every IPv4 address"
+	case p.Overlaps(nat64) && p.Bits()-nat64.Bits() < 8:
+		return fmt.Sprintf("embeds the IPv4 prefix %s, wider than /8", netx.EmbeddedPrefix(p))
+	}
+	return ""
+}
+
+// remotePrivateWarnings reports, for each rule with allow_remote_private,
+// that the key has no effect while proxy.remote.allow_direct is false, and
+// each prefix of the rule that contains one of this instance's
+// non-loopback listener addresses or overlaps proxy.remote.sources,
+// comparing the forms that classification reads (design 0010 D7, D11).
+func (v *validator) remotePrivateWarnings(c *Config) {
+	for j := range c.Rules {
+		r := &c.Rules[j]
+		if !r.AllowRemotePrivate {
+			continue
+		}
+		base := elem("rule", v.ruleIdx[j])
+		if !c.Proxy.Remote.AllowDirect {
+			v.warnf(sub(base, "allow_remote_private"), "no effect while proxy.remote.allow_direct is false")
+		}
+		at := v.ruleElems[j]
+		check := func(key string, k int, p netip.Prefix) {
+			path, e := elem(sub(base, key), k), netx.EmbeddedPrefix(p)
+			for _, l := range c.Proxy.Listen {
+				if a := netx.Embedded(l.Addr()); !a.IsLoopback() && e.Contains(a) {
+					v.warnf(path, "%q contains this instance's listener %s, which usually means that it covers the private link; remote clients reach the other hosts there",
+						p.String(), l.Addr())
+					break
+				}
+			}
+			for _, s := range c.Proxy.Remote.Sources {
+				if e.Overlaps(netx.EmbeddedPrefix(s)) {
+					v.warnf(path, "%q overlaps proxy.remote.sources %q; allow_remote_private never admits the private addresses of the sources, but other hosts in the overlap stay reachable",
+						p.String(), s.String())
+					break
+				}
+			}
+		}
+		for k, p := range r.CIDRs {
+			check("cidrs", at.cidrs[k], p)
+		}
+		for k, p := range r.Resolved.Prefixes() {
+			check("resolved_cidrs", at.resolved[k], p)
 		}
 	}
 }

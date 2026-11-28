@@ -40,13 +40,14 @@ var ruleFormFields = []formField{
 	{Name: "resolved_cidrs", Key: "resolved_cidrs", Label: "Resolved CIDRs", Kind: fieldList},
 	{Name: "ports", Key: "ports", Label: "Ports", Kind: fieldPorts},
 	{Name: "action", Key: "action", Label: "Route", Kind: fieldChoice, Options: []choiceOption{
-		{Value: "direct", Fields: []string{"allow_loopback", "allow_private"}},
+		{Value: "direct", Fields: []string{"allow_loopback", "allow_private", "allow_remote_private"}},
 		{Value: "upstream", Fields: []string{"upstream"}},
 		{Value: "block"},
 	}},
 	{Name: "upstream", Key: "action", Label: "Upstream", Kind: fieldText, Under: "action"},
 	{Name: "allow_loopback", Key: "allow_loopback", Label: "Allow loopback", Kind: fieldCheck, Under: "action"},
 	{Name: "allow_private", Key: "allow_private", Label: "Allow private", Kind: fieldCheck, Under: "action"},
+	{Name: "allow_remote_private", Key: "allow_remote_private", Label: "Remote private reach", Kind: fieldCheck, Under: "action", Slot: true},
 	{Name: "ifaces", Key: "interfaces", Label: "Interfaces", Kind: fieldChoice, Options: []choiceOption{
 		{Value: "default"},
 		{Value: "only", Fields: []string{"ifaces_list"}},
@@ -92,7 +93,7 @@ func ruleValues(r config.DocRule) map[string]string {
 		"name": r.Name, "note": r.Note.V, "domains": strings.Join(r.Domains.V, "\n"), "hosts": strings.Join(r.Hosts.V, "\n"),
 		"cidrs": strings.Join(r.CIDRs.V, "\n"), "resolved_cidrs": strings.Join(r.ResolvedCIDRs.V, "\n"),
 		"ports": optInts(r.Ports), "action": route.Action, "upstream": route.Upstream,
-		"allow_loopback": optBool(r.AllowLoopback), "allow_private": optBool(r.AllowPrivate),
+		"allow_loopback": optBool(r.AllowLoopback), "allow_private": optBool(r.AllowPrivate), "allow_remote_private": optBool(r.AllowRemotePrivate),
 		"ifaces": ifaces, "ifaces_list": strings.Join(r.Interfaces.V, "\n"), "position": "",
 	}
 }
@@ -127,7 +128,7 @@ func editRuleForm(r config.DocRule, f *form, d *config.Doc) config.DocRule {
 	r.ResolvedCIDRs = f.List("resolved_cidrs", r.ResolvedCIDRs)
 	r.Ports = f.Ports("ports", r.Ports)
 	if opt, changed := f.Choice("action"); changed {
-		r.AllowLoopback, r.AllowPrivate = config.Opt[bool]{}, config.Opt[bool]{}
+		r.AllowLoopback, r.AllowPrivate, r.AllowRemotePrivate = config.Opt[bool]{}, config.Opt[bool]{}, config.Opt[bool]{}
 		switch opt {
 		case "direct":
 			r.Action = "direct"
@@ -136,6 +137,9 @@ func editRuleForm(r config.DocRule, f *form, d *config.Doc) config.DocRule {
 			}
 			if f.Checked("allow_private") {
 				r.AllowPrivate = config.Some(true)
+			}
+			if f.Checked("allow_remote_private") {
+				r.AllowRemotePrivate = config.Some(true)
 			}
 		case "upstream":
 			r.Action = "upstream:" + strings.TrimSpace(f.Value("upstream"))
@@ -500,6 +504,9 @@ func (s *Server) rulesView(ctx context.Context, st confState, doc *config.Doc, q
 		if r.AllowPrivate.V {
 			row.Flags = append(row.Flags, "allows private")
 		}
+		if r.AllowRemotePrivate.V {
+			row.Flags = append(row.Flags, "remote private")
+		}
 		if r.Interfaces.Set {
 			row.Flags = append(row.Flags, "via "+strings.Join(r.Interfaces.V, ", "))
 		}
@@ -707,7 +714,7 @@ func (s *Server) getRule(w http.ResponseWriter, r *http.Request, _ string, v ses
 		return
 	case name == "new":
 		vals := map[string]string{"action": "direct", "ifaces": "default", "position": "first",
-			"allow_loopback": "false", "allow_private": "false"}
+			"allow_loopback": "false", "allow_private": "false", "allow_remote_private": "false"}
 		if f := r.URL.Query().Get("from"); config.ValidName(config.KindRule, f) {
 			if dup, err := st.doc.DuplicateRule(f); err == nil {
 				vals = ruleValues(dup)

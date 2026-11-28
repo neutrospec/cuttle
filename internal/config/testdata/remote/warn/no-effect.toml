@@ -1,0 +1,11 @@
+# warn: 11 rule[1].allow_remote_private: no effect while proxy.remote.allow_direct is false
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[rule]]
+name = "office"
+domains = ["internal.example"]
+action = "direct"
+allow_private = true
+allow_remote_private = true

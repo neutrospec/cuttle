@@ -408,3 +408,7 @@ func (c *limitConn) Write(b []byte) (int, error) {
 func SelfAddrs() []netip.Addr {
 	return []netip.Addr{netip.MustParseAddr("192.0.2.50")}
 }
+
+// SelfAddrsFresh is the fresh read of SelfAddrs that remote direct dials
+// make (design 0010 D7); it never fails.
+func SelfAddrsFresh() ([]netip.Addr, error) { return SelfAddrs(), nil }

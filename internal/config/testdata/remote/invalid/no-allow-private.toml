@@ -1,0 +1,13 @@
+# want: 13 rule[1].allow_remote_private: needs allow_private on this rule, so that remote clients never reach more than local ones
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[proxy.remote]
+allow_direct = true
+
+[[rule]]
+name = "office"
+domains = ["internal.example"]
+action = "direct"
+allow_remote_private = true

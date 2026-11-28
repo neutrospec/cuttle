@@ -326,7 +326,9 @@ Move resolved items to Closed with their resolving commit or evidence.
     `:126-127` say "within the interval" where the code and 0003 D12 use a
     sliding last minute; say "within one interval before it". G2, optional:
     end the flood before `late()` in one minute of the "sustained flood"
-    case, so it also detects a missing `onTimer` reschedule.
+    case, so it also detects a missing `onTimer` reschedule. G1 is
+    settled in TASK-0031: both comments say "within one interval before"
+    the warning.
   - W-R1–W-R2 (from the TASK-0006 final re-check): W-R1 (docs): 0003 D5
     l.163 and l.169 say "trace fields", which the glossary retires; say
     "fields that reveal a hop", and optionally note in the D6 known limit
@@ -761,6 +763,34 @@ Move resolved items to Closed with their resolving commit or evidence.
   - AI-R4 (note for M5.2): `sysx.CheckPath` follows links, which darwin's
     runtime-dir check relies on; the Windows `PrivateDir` rule of 0011 D5
     must read without following reparse points.
+  - TASK-0031 settled AF-R4 and AH-R1–AH-R3: 0010 D1 lists the refusal
+    with "own addresses unknown" and its warning, D7 names that detail as
+    the one exception to the refused classes, and D1 and the changelog say
+    that the cap of 20 also applies to the `hosts`, `domains`, and `cidrs`
+    repeat warnings; `TestRemotePrivateReach` asserts `502
+    destination_ip_prohibited` for a remote client through a
+    `resolved_cidrs` rule with `allow_private` only, with plain, NAT64,
+    and IPv4-mapped answers, and a mutation that lets remote clients
+    through the dial filter fails it; and `netx.LookupResults` is removed.
+  - AJ-R1 (from the TASK-0031 review, minor, test gap): no test covers the
+    production wiring `SelfAddrsFresh: selfFresh` in `cmd/cuttle/serve.go`;
+    a mutation that wires the 10 s cache as the fresh reader survives
+    `./cmd/cuttle`. Move the reader selection into a tested helper, or
+    assert in a serve test that the fresh reader is not the cached one.
+  - AJ-R2 (nit): the sources-overlap warning of `allow_remote_private`
+    fires on public overlaps too, where its text about the sources'
+    private addresses says nothing useful; warn only when the overlap
+    contains private addresses.
+  - AJ-R3 (nit): the rule editor's hint for the checkbox says "the remote
+    sources stay out of reach"; only their private addresses do (D7).
+  - AJ-R4 (nit): 0010 D1 and 0003 D11's `self` row should say that the
+    own-address cache keeps the last read that found an address, also for
+    local clients.
+  - AJ-R5 (nit): `TestDecideRemotePrivate` adds a `nas.lan` fixture where
+    Z-R9 prefers reserved names such as `nas.home.arpa`.
+  - AJ-R6 (nit, performance): `ownAddrs.fresh` reads interfaces under the
+    readers' shared mutex, which serializes remote direct dials; look at it
+    only if T3 measurements show contention.
   - TASK-0029 settled AF-R2 and AF-R3: the `bind_private` clause of R10
     moved to R14, with `TestExplainBindPrivate` for stage D; D9 and its
     example say that private addresses are bound when a default route
@@ -780,12 +810,13 @@ Move resolved items to Closed with their resolving commit or evidence.
     and its wording through the hook (`TestPasswordFileProblems`). P-R7:
     0002 D1 lists `golang.org/x/sys`, a direct requirement since M5.1.
 - Next action: orchestrator — include the open items (V5, V8, V11, V12, P1,
-  W1–W3, Z4, G1–G2, P-R4–P-R6, Q-R1–Q-R4, Q-R6–Q-R8, S-R1–S-R2,
-  X-R1–X-R5, Z-R7, AE-R1, AF-R1, AF-R4–AF-R8, AG-R3, AH-R1–AH-R3,
-  and AI-R1–AI-R4) in the
+  W1–W3, Z4, G2, P-R4–P-R6, Q-R1–Q-R4, Q-R6–Q-R8, S-R1–S-R2,
+  X-R1–X-R5, Z-R7, AE-R1, AF-R1, AF-R5–AF-R8, AG-R3, AI-R1–AI-R4, and
+  AJ-R1–AJ-R6) in the
   briefs of the stages they affect; the producer closes each item with
-  the commit that settles it. TASK-0032 settled AG-R1, AG-R2, AG-R4,
-  P-R3, and P-R7; TASK-0029 settled Z2, Z-R6, Z-R9, AF-R2, and AF-R3;
+  the commit that settles it. TASK-0031 settled G1, AF-R4, and
+  AH-R1–AH-R3; TASK-0032 settled AG-R1, AG-R2, AG-R4, P-R3, and P-R7;
+  TASK-0029 settled Z2, Z-R6, Z-R9, AF-R2, and AF-R3;
   TASK-0024 settled Z-R5, AC-R3, AD-R1–AD-R3, and AD-R5; TASK-0023
   settled the W25 case of Y-R3, T-R2, AA-R4, AA-R8, AB-R2–AB-R4,
   AB-R6–AB-R8, AC-R1, AC-R2, and AC-R4; TASK-0022 settled

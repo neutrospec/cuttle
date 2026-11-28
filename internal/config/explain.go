@@ -219,20 +219,21 @@ func explain(cfg *Config, t authority.Authority, kind policy.Kind, source policy
 				e.InterfacesFrom = "rule " + e.Rule
 			}
 		}
-		e.Address = addressVerdict(e.Decision, in)
+		e.Address = addressVerdict(e.Decision, in, cfg.Proxy.Remote.Sources)
 	}
 	return e
 }
 
-// addressVerdict applies the destination address table of design 0003 D11
-// to a direct decision without resolving anything: to an IP literal, to
-// the dial set of a name with addresses, or to the classes a name may
-// resolve to.
-func addressVerdict(d policy.Decision, in explainInput) *AddressVerdict {
+// addressVerdict applies the destination address table of design 0003 D11,
+// with the remote column of design 0010 D7 and proxy.remote.sources, to a
+// direct decision without resolving anything: to an IP literal, to the
+// dial set of a name with addresses, or to the classes a name may resolve
+// to.
+func addressVerdict(d policy.Decision, in explainInput, sources []netip.Prefix) *AddressVerdict {
 	t := d.Target
 	if t.IsIP() {
 		c := netx.Classify(t.Addr, nil)
-		return &AddressVerdict{Literal: true, Class: c.String(), Allowed: netx.Allowed(c, d.Source, true, d)}
+		return &AddressVerdict{Literal: true, Class: c.String(), Allowed: netx.Allowed(t.Addr, c, true, d, sources)}
 	}
 	v := &AddressVerdict{}
 	if in.err != nil {
@@ -245,12 +246,12 @@ func addressVerdict(d policy.Decision, in explainInput) *AddressVerdict {
 		}
 		for _, a := range dial {
 			c := netx.Classify(a, nil)
-			v.Dial = append(v.Dial, DialAddr{Addr: a, Class: c.String(), Allowed: netx.Allowed(c, d.Source, false, d)})
+			v.Dial = append(v.Dial, DialAddr{Addr: a, Class: c.String(), Allowed: netx.Allowed(a, c, false, d, sources)})
 		}
 		return v
 	}
 	for _, c := range []netx.Class{netx.ClassPublic, netx.ClassPrivate, netx.ClassSelf, netx.ClassLoopback} {
-		if netx.Allowed(c, d.Source, false, d) {
+		if netx.ClassAllowed(c, false, d) {
 			v.Classes = append(v.Classes, c.String())
 		}
 	}
@@ -330,6 +331,9 @@ func (e Explanation) ActionText() string {
 		}
 		if e.AllowPrivate {
 			flags = append(flags, "allow_private")
+		}
+		if e.AllowRemotePrivate {
+			flags = append(flags, "allow_remote_private")
 		}
 		if len(flags) > 0 {
 			action += " (" + strings.Join(flags, ", ") + ")"

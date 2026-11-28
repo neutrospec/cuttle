@@ -113,6 +113,9 @@ type Rule struct {
 	Route         Route
 	AllowLoopback bool
 	AllowPrivate  bool
+	// AllowRemotePrivate lets remote clients whose request this direct
+	// rule decided reach private addresses (design 0010 D7).
+	AllowRemotePrivate bool
 	// Interfaces is the rule's interface list, which replaces the default
 	// list on a direct route; nil when the rule has none (design 0008 D6).
 	Interfaces []string
@@ -145,6 +148,9 @@ type Decision struct {
 	Upstream      string
 	AllowLoopback bool
 	AllowPrivate  bool
+	// AllowRemotePrivate is the deciding rule's allow_remote_private, set
+	// for a remote client's direct route only (design 0010 D7).
+	AllowRemotePrivate bool
 	// Interfaces is the list in force for a direct route: the rule's list,
 	// else proxy.interfaces; empty follows system routing (design 0008 D6).
 	Interfaces []string
@@ -216,8 +222,12 @@ func (p *Policy) Decide(t authority.Authority, k Kind, s SourceClass, lookup Loo
 		if r.matches(t, &d, i+1, lookup) {
 			d.Rule, d.RuleIndex = r.Name, i+1
 			d.Action, d.Upstream = r.Route.Action, r.Route.Upstream
-			if s == SourceLocal && r.Route.Action == ActionDirect {
+			switch {
+			case r.Route.Action != ActionDirect:
+			case s == SourceLocal:
 				d.AllowLoopback, d.AllowPrivate = r.AllowLoopback, r.AllowPrivate
+			default:
+				d.AllowRemotePrivate = r.AllowRemotePrivate
 			}
 			list = r.Interfaces
 			matched = true

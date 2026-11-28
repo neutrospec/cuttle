@@ -70,7 +70,7 @@ func TestDecisionLogResolved(t *testing.T) {
 	n.Map("inside.cuttle.test", "198.18.0.9", "10.20.0.5")
 	n.Map("outside.cuttle.test", "198.18.0.9")
 	logs := &logBuffer{}
-	p, err := New(mustParse(t, resolvedUnitConfig), Deps{Network: n, SelfAddrs: testenv.SelfAddrs,
+	p, err := New(mustParse(t, resolvedUnitConfig), Deps{Network: n, SelfAddrs: testenv.SelfAddrs, SelfAddrsFresh: testenv.SelfAddrsFresh,
 		Listeners: []net.Listener{idleListener{}}, Logger: newTestLogger(logs)})
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func TestDecisionLogResolved(t *testing.T) {
 	logs2 := &logBuffer{}
 	n2 := testenv.NewNet()
 	p2, err := New(mustParse(t, strings.Replace(resolvedUnitConfig, `resolved_cidrs = ["10.20.0.0/16"]`, `cidrs = ["10.20.0.0/16"]`, 1)),
-		Deps{Network: n2, SelfAddrs: testenv.SelfAddrs, Listeners: []net.Listener{idleListener{}}, Logger: newTestLogger(logs2)})
+		Deps{Network: n2, SelfAddrs: testenv.SelfAddrs, SelfAddrsFresh: testenv.SelfAddrsFresh, Listeners: []net.Listener{idleListener{}}, Logger: newTestLogger(logs2)})
 	if err != nil {
 		t.Fatal(err)
 	}

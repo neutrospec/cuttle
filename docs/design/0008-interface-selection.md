@@ -386,8 +386,10 @@ Changes from M1.4 when a list is in force, both deliberate:
   not for the 300 ms stagger.
 
 Remote clients with `proxy.remote.allow_direct` reach only `public`
-addresses ([0003 D10][d3-10]). Their plans therefore never have group 0,
-and every connection they get through a list is bound.
+addresses ([0003 D10][d3-10]), unless a rule with `allow_remote_private`
+decided the request ([0010 D7][d10-7]). Their plans therefore have group
+0 only through such a rule, whose private addresses are dialed unbound
+there; every other connection they get through a list is bound.
 
 **VPN routes.** A bound socket uses only routes through its interface
 ([research 0003 §7][r3-vpn]). With `proxy.interfaces` or a rule list in
@@ -1246,6 +1248,7 @@ in group 0); D15 (tried interfaces in `skipped` wherever they come, and
   DNS, and has an open question on dialogs; deferred (D13).
 
 [d10-5]: 0010-resolved-address-rules-and-remote-private-reach.md#d5-one-lookup-per-request-across-routes-and-hops
+[d10-7]: 0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private
 [d10-10]: 0010-resolved-address-rules-and-remote-private-reach.md#d10-decision-log-counters-and-statistics
 [d2-1]: 0002-proxy-core-and-routing.md#d1-toolchain-dependencies-and-layout
 [d2-4]: 0002-proxy-core-and-routing.md#d4-rules-and-evaluation-order

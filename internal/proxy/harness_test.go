@@ -72,6 +72,10 @@ type envOptions struct {
 	stats *stats.Recorder
 	// live, when set, is the instance's live counter set.
 	live *stats.Live
+	// selfAddrs and selfFresh, when set, replace this host's cached and
+	// fresh own addresses (design 0010 D7); nil uses testenv.SelfAddrs.
+	selfAddrs func() []netip.Addr
+	selfFresh func() ([]netip.Addr, error)
 }
 
 // env is one in-process cuttle instance with mock origins behind the test
@@ -184,17 +188,24 @@ func (e *env) start(cfgText string, opt envOptions) {
 		w = io.MultiWriter(e.logs, opt.logWriter)
 	}
 	deps := Deps{
-		Network:     n,
-		SelfAddrs:   testenv.SelfAddrs,
-		Listeners:   listeners,
-		Logger:      logx.NewLogger(w, slog.LevelDebug),
-		Clock:       opt.clock,
-		SelfChanged: opt.selfChanged,
-		Stats:       opt.stats,
-		Live:        opt.live,
+		Network:        n,
+		SelfAddrs:      testenv.SelfAddrs,
+		SelfAddrsFresh: testenv.SelfAddrsFresh,
+		Listeners:      listeners,
+		Logger:         logx.NewLogger(w, slog.LevelDebug),
+		Clock:          opt.clock,
+		SelfChanged:    opt.selfChanged,
+		Stats:          opt.stats,
+		Live:           opt.live,
 	}
 	if opt.interfaces != nil {
 		deps.Interfaces = opt.interfaces
+	}
+	if opt.selfAddrs != nil {
+		deps.SelfAddrs = opt.selfAddrs
+	}
+	if opt.selfFresh != nil {
+		deps.SelfAddrsFresh = opt.selfFresh
 	}
 	if opt.timers != nil {
 		deps.Timers = opt.timers

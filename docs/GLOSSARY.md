@@ -69,6 +69,11 @@ commits and the research notes use older wording; the
   `proxy.remote.sources`, such as an edge instance reaching a gateway
   instance. Remote clients have their own default, ports, and limits
   ([0003 D10][d3-10]).
+- **Remote private reach.** A remote client's reach to `private`
+  addresses through a `direct` rule that sets `allow_remote_private`,
+  which also needs `allow_private` and named destinations; `loopback`,
+  `self`, `unusable`, and the private addresses of `proxy.remote.sources`
+  stay refused ([0010 D7][d10-7]).
 - **Original client address.** The address of the client that sent the
   request to the edge instance.
 - **Rule.** A `[[rule]]` entry that matches destinations by host name,
@@ -194,6 +199,7 @@ notes, which keep their original wording.
 [d10-2]: design/0010-resolved-address-rules-and-remote-private-reach.md#d2-address-conditions-resolved_cidrs
 [d10-3]: design/0010-resolved-address-rules-and-remote-private-reach.md#d3-the-decision-lookup
 [d10-4]: design/0010-resolved-address-rules-and-remote-private-reach.md#d4-matching-addresses-and-the-dial-set
+[d10-7]: design/0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private
 [d2-4]: design/0002-proxy-core-and-routing.md#d4-rules-and-evaluation-order
 [d2-8]: design/0002-proxy-core-and-routing.md#d8-decision-log
 [d3-1]: design/0003-upstream-chaining-and-exposure.md#d1-upstreams-and-disclosure-modes

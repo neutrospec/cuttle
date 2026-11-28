@@ -15,8 +15,23 @@ var warnHeader = regexp.MustCompile(`^# warn: (\d+) (\S*): (.+)$`)
 // passes cuttle check with exit status 0 and prints each warning it
 // documents, with its line and key path.
 func TestCheckResolvedWarnings(t *testing.T) {
-	samples, _ := filepath.Glob("../../internal/config/testdata/resolved/warn/*.toml")
-	if len(samples) < 8 {
+	checkWarnSamples(t, "../../internal/config/testdata/resolved/warn/*.toml", 8)
+}
+
+// TestCheckRemotePrivateWarnings checks the cuttle check part of G1 of
+// design 0010: every warning sample of allow_remote_private passes cuttle
+// check with exit status 0 and prints each warning it documents, the
+// text "no effect while proxy.remote.allow_direct is false" included.
+func TestCheckRemotePrivateWarnings(t *testing.T) {
+	checkWarnSamples(t, "../../internal/config/testdata/remote/warn/*.toml", 3)
+}
+
+// checkWarnSamples runs cuttle check on each sample that glob matches, at
+// least min of them, and checks exit status 0 and each documented warning.
+func checkWarnSamples(t *testing.T, glob string, min int) {
+	t.Helper()
+	samples, _ := filepath.Glob(glob)
+	if len(samples) < min {
 		t.Fatalf("only %d samples", len(samples))
 	}
 	dir := t.TempDir()

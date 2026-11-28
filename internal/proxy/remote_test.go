@@ -143,10 +143,11 @@ func TestRemoteSourceRejected(t *testing.T) {
 			in.addr[peer], in.counters[peer] = ln.Addr().String(), cl
 		}
 		p, err := New(mustParse(t, cfg), Deps{
-			Network:   in.net,
-			SelfAddrs: testenv.SelfAddrs,
-			Listeners: listeners,
-			Logger:    newTestLogger(in.logs),
+			Network:        in.net,
+			SelfAddrs:      testenv.SelfAddrs,
+			SelfAddrsFresh: testenv.SelfAddrsFresh,
+			Listeners:      listeners,
+			Logger:         newTestLogger(in.logs),
 		})
 		if err != nil {
 			t.Fatal(err)

@@ -1,0 +1,30 @@
+# warn: 14 rule[1].cidrs[1]: "10.8.0.0/29" contains this instance's listener 10.8.0.6, which usually means that it covers the private link; remote clients reach the other hosts there
+# warn: 21 rule[2].resolved_cidrs[1]: "64:ff9b::a08:0/125" contains this instance's listener 10.8.0.6
+name = "cuttle-test"
+[proxy]
+listen = ["127.0.0.1:3128", "10.8.0.6:3128"]
+default = "direct"
+
+[proxy.remote]
+sources = ["192.168.1.20/32"]
+allow_direct = true
+
+[[rule]]
+name = "link"
+cidrs = ["10.8.0.0/29", "10.20.0.0/16"]
+action = "direct"
+allow_private = true
+allow_remote_private = true
+
+[[rule]]
+name = "link-nat64"
+resolved_cidrs = ["64:ff9b::a08:0/125"]
+action = "direct"
+allow_private = true
+allow_remote_private = true
+
+[[rule]]
+name = "unflagged"
+cidrs = ["10.8.0.0/24"]
+action = "direct"
+allow_private = true

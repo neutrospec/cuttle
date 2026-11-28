@@ -1,0 +1,22 @@
+# The widest prefixes that allow_remote_private allows (design 0010 D7).
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[proxy.remote]
+allow_direct = true
+
+[[rule]]
+name = "office-literals"
+cidrs = ["10.0.0.0/8", "fc00::/7", "64:ff9b::a00:0/104"]
+action = "direct"
+allow_private = true
+allow_remote_private = true
+
+[[rule]]
+name = "office"
+domains = ["internal.example"]
+resolved_cidrs = ["10.0.0.0/8", "fc00::/7", "64:ff9b::a00:0/104"]
+action = "direct"
+allow_private = true
+allow_remote_private = true

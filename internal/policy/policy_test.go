@@ -150,3 +150,46 @@ func TestParseRoute(t *testing.T) {
 		}
 	}
 }
+
+// TestDecideRemotePrivate checks the decision part of design 0010 D7: a
+// remote client's direct route through a rule with allow_remote_private
+// carries the flag, by name and as a literal, and without the local
+// flags; a local client's never does; a rule without it, the remote
+// default, and a remote direct route without allow_direct carry none.
+func TestDecideRemotePrivate(t *testing.T) {
+	settings := Settings{
+		Rules: []Rule{
+			{Name: "office", Domains: []string{"internal.example"}, CIDRs: []netip.Prefix{netip.MustParsePrefix("10.20.0.0/16")},
+				Route: Route{Action: ActionDirect}, AllowPrivate: true, AllowRemotePrivate: true},
+			{Name: "lan", Domains: []string{"lan"}, Route: Route{Action: ActionDirect}, AllowPrivate: true},
+		},
+		Default: Route{Action: ActionDirect}, RemoteDefault: Route{Action: ActionDirect},
+		RemotePorts: []uint16{443}, RemoteAllowDirect: true,
+	}
+	p := New(settings)
+	for _, c := range []struct {
+		target string
+		src    SourceClass
+		rule   string
+		flag   bool
+	}{
+		{"app.internal.example:443", SourceRemote, "office", true},
+		{"10.20.0.5:443", SourceRemote, "office", true},
+		{"app.internal.example:443", SourceLocal, "office", false},
+		{"nas.lan:443", SourceRemote, "lan", false},
+		{"other.example:443", SourceRemote, RuleRemoteDefault, false},
+	} {
+		d := p.Decide(mustConnect(t, c.target), KindConnect, c.src, nil)
+		if d.Rule != c.rule || d.AllowRemotePrivate != c.flag {
+			t.Errorf("%s (%s): rule %s, allow_remote_private %v; want %s, %v", c.target, c.src, d.Rule, d.AllowRemotePrivate, c.rule, c.flag)
+		}
+		if c.src == SourceRemote && (d.AllowPrivate || d.AllowLoopback) {
+			t.Errorf("%s: a remote decision carries a local flag: %+v", c.target, d)
+		}
+	}
+	settings.RemoteAllowDirect, settings.RemoteDefault = false, Route{Action: ActionBlock}
+	if d := New(settings).Decide(mustConnect(t, "app.internal.example:443"), KindConnect, SourceRemote, nil); d.Rule != RuleRemoteDirect ||
+		d.AllowRemotePrivate {
+		t.Errorf("without allow_direct: %+v", d)
+	}
+}
