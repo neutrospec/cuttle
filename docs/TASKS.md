@@ -41,29 +41,14 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0030 — Generalize the 0010 deployment description and rebuild unpushed history
-
-- Milestone: none
-- Status: review
-- Iteration: 2/3
-- Workers: designer, isolated worktree branch; fresh reviewer for the
-  re-check
-- Base: `3b1980f`
-- Candidate: the designer's branch, with the F4 and F5 text fixes on top
-  of the approved text; the fixed rebuild script
-- Evidence: the designer's dry run on the current `main` passes, with
-  positive controls for the F1 and F2 checks
-- Findings: F1, F2, F4–F6 fixed by the designer, under re-check; F3 for
-  the orchestrator's closing commit
-- Next action: reviewer — re-check the fixes
-
 ### TASK-0031 — 0010 stage C: `allow_remote_private`
 
 - Milestone: none
 - Status: implement
 - Iteration: 1/3
 - Workers: implementer, isolated worktree branch
-- Base: the commit that opens this entry
+- Base: `e903126`; the worktree holds its pre-rebuild twin, so the
+  candidate lands by squash
 - Candidate: none
 - Evidence: none
 - Findings: none; AF-R4, AH-R1, and AH-R2 apply to this stage
@@ -76,7 +61,8 @@ A closed task becomes one line under Closed:
 - Status: implement
 - Iteration: 1/3
 - Workers: implementer, isolated worktree branch
-- Base: the commit that opens this entry
+- Base: `e903126`; the worktree holds its pre-rebuild twin, so the
+  candidate lands by squash
 - Candidate: none
 - Evidence: none
 - Findings: none; AG-R1, AG-R2, and AG-R4 apply to this stage
@@ -91,20 +77,35 @@ landing merge `7e791a4`, all except the TASK-0002 branch commits `918cdfd`,
 `ca4d3a4`, and `a493a4a`, name pre-rewrite trees. The tree IDs below are the
 rewritten ones.
 
+The unpushed history after `a5cee7c` was rebuilt on 2026-11-28
+(TASK-0030) so that design 0010 carries only its generalized deployment
+description; the TASK-0027 merge became the single commit `2bb768d`, and
+the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
+(TASK-0027), `cfa1a32` (TASK-0028), and `ff55892` (TASK-0029) predate the
+rebuild, so each landed tree also differs from its reviewed tree in that
+description; no gate reads design records.
+
+- TASK-0030 — Generalize the 0010 deployment description and rebuild
+  unpushed history — landed: `main` rebuilt from `a5cee7c` to `a0b188a`,
+  24 commits, with the design branch commits no longer reachable; gates:
+  T0 on the rebuilt TASK-0029 tree `1fc2505`, otherwise none; iteration 2
+  of 3; the scan of the rebuilt `main` with the tags shows only the two
+  matches OI-0004 accepts
+
 - TASK-0029 — 0010 stage A: `resolved_cidrs` — landed `1224f6c`
   (squashed), gates: T0 T1 T2 @ `ff55892`, T0 on the landed tree
-  `1fc2505`, which differs only in documentation landed meanwhile and in
-  tracking records; iteration 1 of 3; follow-ups AH-R1–AH-R3 in OI-0006
+  `1fc2505`, which differs only in documentation landed meanwhile, in
+  tracking records, and in the 0010 description; iteration 1 of 3; follow-ups AH-R1–AH-R3 in OI-0006
 - TASK-0028 — Windows support: research 0004 and design 0011 — landed
-  `1e6a8b7` (squashed), gates: none @ `cfa1a32` (landed tree differs only
-  in tracking records); iteration 3 of 3; the user decided GitHub release
+  `1e6a8b7` (squashed), gates: none @ `cfa1a32` (landed tree differs in
+  tracking records and the 0010 description); iteration 3 of 3; the user decided GitHub release
   assets, no signing, and an outside Windows tester; on 2026-11-28 the
   user answered 0011 Q1–Q4: test the draft's zips, build the Windows CI
   job, attach no macOS binaries, enable immutable releases; follow-ups
   AG-R1–AG-R4 in OI-0006; M5.1 starts after TASK-0029
 - TASK-0027 — PAC-equivalent gateway routing: design 0010 — landed
-  `2bb768d`, gates: none @ `d25e6fd` (landed tree differs only in
-  tracking records); iteration 3 of 3; the user answered Q1 (build
+  `2bb768d`, gates: none @ `d25e6fd` (landed tree differs in tracking
+  records and the 0010 description); iteration 3 of 3; the user answered Q1 (build
   stage D) and Q2 (accept, with the D13 split and `ports = [443]`);
   follow-ups AF-R1–AF-R8 in OI-0006
 - TASK-0026 — Prebuilt bottles from the tap's CI — landed `25532f7`,

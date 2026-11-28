@@ -812,7 +812,10 @@ Move resolved items to Closed with their resolving commit or evidence.
      files.
   4. The reflogs, `.git/filter-repo/`, the backup bundle, and the commit
      map hold pre-rewrite history. Never copy or share the working folder
-     or the bundle.
+     or the bundle. The TASK-0030 rebuild of 2026-11-28 left pre-rebuild
+     commits in the reflogs and in the local branches and worktrees that
+     started before it; they stay local, and work from those branches
+     lands on `main` only by squash.
   5. Before and after each push, run `scripts/publish-scan <remote-url>`
      from the main checkout's root. It checks that the remote serves only
      `HEAD`, `refs/heads/main`, and tags, makes a fresh mirror clone in a
