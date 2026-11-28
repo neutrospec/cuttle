@@ -44,17 +44,17 @@ A closed task becomes one line under Closed:
 ### TASK-0041 — Refuse an unusable `XDG_RUNTIME_DIR` in the client commands
 
 - Milestone: M5 (before the release)
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: implementer, isolated worktree branch
-- Base: the commit that opens this entry
-- Candidate: none
-- Evidence: none
-- Findings: from TASK-0040: a set but unusable `XDG_RUNTIME_DIR` makes
-  `cuttle stop`, `status`, and `reload` fall back to the default control
-  socket, which can belong to another instance
-- Next action: implementer — make the client commands refuse, and serve
-  run without the socket, when the variable is set but unusable
+- Workers: implementer, isolated worktree branch; fresh reviewer
+- Base: `3f31b15`
+- Candidate: `3d8a061` (tree `7d12b12`) on the implementer's branch
+- Evidence: T0 and T1 pass @ `7d12b12`; 204 unchanged-case outputs
+  byte-identical to the base on macOS; 15 mutation proofs caught; the
+  base binary stopped a sandbox instance through the fallback, the
+  candidate refused
+- Findings: none yet
+- Next action: reviewer — review `3d8a061`
 
 ## Closed
 
