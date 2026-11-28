@@ -134,8 +134,12 @@ func (s *Sandbox) Env() []string {
 }
 
 // overridable are the variables RunEnv may change; each must still name a
-// directory inside the sandbox.
-var overridable = []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"}
+// directory inside the sandbox. TMPDIR and XDG_RUNTIME_DIR may also name an
+// absolute path inside RuntimeDir, the short private directory under /tmp,
+// so that a test can put the default control socket there and give cuttle
+// a runtime directory that is too long, missing, or not private; any
+// control socket then still lies inside RuntimeDir.
+var overridable = []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "TMPDIR", "XDG_RUNTIME_DIR"}
 
 func (s *Sandbox) envWith(over map[string]string) []string {
 	dirs := s.dirs(over)
@@ -145,16 +149,21 @@ func (s *Sandbox) envWith(over map[string]string) []string {
 		"XDG_CONFIG_HOME=" + dirs["XDG_CONFIG_HOME"],
 		"XDG_DATA_HOME=" + dirs["XDG_DATA_HOME"],
 		"XDG_STATE_HOME=" + dirs["XDG_STATE_HOME"],
-		"XDG_RUNTIME_DIR=" + s.RuntimeDir,
+		"XDG_RUNTIME_DIR=" + dirs["XDG_RUNTIME_DIR"],
 		"TMPDIR=" + dirs["TMPDIR"],
 	}
+}
+
+// inRuntimeDir reports whether path is an absolute path inside RuntimeDir.
+func (s *Sandbox) inRuntimeDir(path string) bool {
+	return filepath.IsAbs(path) && (within(s.RuntimeDir, filepath.Clean(path)) || within(realPath(s.RuntimeDir), realPath(path)))
 }
 
 // dirs returns the sandbox directories by variable, with overrides applied.
 func (s *Sandbox) dirs(over map[string]string) map[string]string {
 	d := map[string]string{
 		"HOME": s.Home, "XDG_CONFIG_HOME": s.ConfigHome, "XDG_DATA_HOME": s.DataHome,
-		"XDG_STATE_HOME": s.StateHome, "TMPDIR": s.TmpDir,
+		"XDG_STATE_HOME": s.StateHome, "TMPDIR": s.TmpDir, "XDG_RUNTIME_DIR": s.RuntimeDir,
 	}
 	for k, v := range over {
 		d[k] = v
@@ -202,11 +211,12 @@ func realPath(p string) string {
 // Check refuses to start cuttle unless the sandbox is isolated (E6): HOME,
 // every XDG directory, and TMPDIR are inside the test's temporary root,
 // which is inside the system temporary directory; XDG_RUNTIME_DIR is a
-// cuttle-* directory under /tmp with mode 0700 owned by the user; and, for
-// serve, which binds, the configuration exists, proxy.listen avoids 3128
-// and 3129, and admin.listen is "" or a port the test chose. Commands that
-// bind nothing (init, check, explain, paths, version) may read any
-// configuration in the sandbox.
+// cuttle-* directory under /tmp with mode 0700 owned by the user, and an
+// override of it or of TMPDIR lies inside that directory (overridable);
+// and, for serve, which binds, the configuration exists, proxy.listen
+// avoids 3128 and 3129, and admin.listen is "" or a port the test chose.
+// Commands that bind nothing (init, check, explain, paths, version) may
+// read any configuration in the sandbox.
 func (s *Sandbox) Check(args []string) error {
 	return s.check(args, nil)
 }
@@ -227,6 +237,15 @@ func (s *Sandbox) check(args []string, over map[string]string) error {
 	}
 	realHome := os.Getenv("HOME")
 	for name, dir := range s.dirs(over) {
+		if _, ok := over[name]; ok && (name == "TMPDIR" || name == "XDG_RUNTIME_DIR") && s.inRuntimeDir(dir) {
+			continue
+		}
+		if name == "XDG_RUNTIME_DIR" {
+			if _, ok := over[name]; ok {
+				return fmt.Errorf("XDG_RUNTIME_DIR=%s is not inside %s", dir, s.RuntimeDir)
+			}
+			continue // checked below
+		}
 		if !filepath.IsAbs(dir) || !within(root, realPath(dir)) && !within(s.Root, dir) {
 			return fmt.Errorf("%s=%s is not inside the sandbox %s", name, dir, s.Root)
 		}

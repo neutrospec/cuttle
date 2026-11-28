@@ -86,11 +86,29 @@ func TestBinaryHelperIsolation(t *testing.T) {
 		if err := s.check([]string{"status"}, map[string]string{"XDG_STATE_HOME": inside}); err != nil {
 			t.Errorf("override inside the sandbox refused: %v", err)
 		}
+		// TMPDIR and XDG_RUNTIME_DIR may name absolute paths inside the
+		// runtime directory, even unusable ones, so that every control
+		// socket stays inside it.
+		inRuntime := map[string]string{
+			"TMPDIR":          filepath.Join(s.RuntimeDir, "t"),
+			"XDG_RUNTIME_DIR": filepath.Join(s.RuntimeDir, strings.Repeat("r", 100)),
+		}
+		if err := s.check([]string{"stop"}, inRuntime); err != nil {
+			t.Errorf("overrides inside the runtime directory refused: %v", err)
+		}
 		for name, over := range map[string]map[string]string{
-			"state outside":       {"XDG_STATE_HOME": filepath.Join(os.Getenv("HOME"), ".local", "state")},
-			"config outside":      {"XDG_CONFIG_HOME": "/usr/local/etc"},
-			"HOME not allowed":    {"HOME": inside},
-			"runtime not allowed": {"XDG_RUNTIME_DIR": inside},
+			"state outside":                   {"XDG_STATE_HOME": filepath.Join(os.Getenv("HOME"), ".local", "state")},
+			"config outside":                  {"XDG_CONFIG_HOME": "/usr/local/etc"},
+			"HOME not allowed":                {"HOME": inside},
+			"runtime outside the runtime dir": {"XDG_RUNTIME_DIR": inside},
+			"runtime is the system temp dir":  {"XDG_RUNTIME_DIR": os.TempDir()},
+			"runtime next to the runtime dir": {"XDG_RUNTIME_DIR": s.RuntimeDir + "-other"},
+			"runtime empty":                   {"XDG_RUNTIME_DIR": ""},
+			"runtime relative":                {"XDG_RUNTIME_DIR": "run"},
+			"TMPDIR is the system temp dir":   {"TMPDIR": os.TempDir()},
+			"TMPDIR relative":                 {"TMPDIR": "tmp"},
+			"TMPDIR outside with runtime ok":  {"TMPDIR": "/tmp", "XDG_RUNTIME_DIR": inRuntime["XDG_RUNTIME_DIR"]},
+			"runtime outside with TMPDIR ok":  {"TMPDIR": inRuntime["TMPDIR"], "XDG_RUNTIME_DIR": "/tmp"},
 		} {
 			if err := s.check([]string{"status"}, over); err == nil {
 				t.Errorf("%s: accepted %v", name, over)

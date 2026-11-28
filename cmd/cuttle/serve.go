@@ -229,10 +229,16 @@ func (s *serveState) run(stderr io.Writer, listen func(network, address string) 
 
 	// D5 step 6: the control socket. Another running instance stops
 	// startup; any other failure leaves cuttle running without the socket.
-	// A socket path over the Unix limit is a configuration error of the
-	// environment, logged once as an error (design 0006 D1).
+	// An XDG_RUNTIME_DIR that is set but cannot hold the socket is logged
+	// once as a warning, like a socket directory that Listen refuses, and
+	// the default socket is never taken instead. A fallback socket path
+	// over the Unix limit is a configuration error of the environment,
+	// logged once as an error (design 0006 D1).
 	var ctl net.Listener
-	if err := s.paths.ControlError(); err != nil {
+	var runtimeErr *paths.RuntimeDirError
+	if err := s.paths.ControlError(); errors.As(err, &runtimeErr) {
+		s.log.Warn("control socket unavailable; running without it", "path", s.paths.Control.Path, "error", err.Error())
+	} else if err != nil {
 		s.log.Error("control socket unavailable; running without it", "error", err.Error())
 	} else {
 		ctl, err = control.Listen(s.paths.Control.Path, s.log)

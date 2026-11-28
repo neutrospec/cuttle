@@ -46,7 +46,7 @@ calls `os.UserConfigDir` or `os.UserCacheDir`.
 | Admin password hash | `$XDG_DATA_HOME/cuttle/admin-password` | 0600 |
 | Statistics | `$XDG_STATE_HOME/cuttle/stats.db`, plus `-wal` and `-shm` | 0600 |
 | Log | `$XDG_STATE_HOME/cuttle/cuttle.log`, plus `.1` to `.5` | 0600 |
-| Control socket | `$XDG_RUNTIME_DIR/cuttle/control.sock`, else `$TMPDIR/cuttle/control.sock` | directory 0700 |
+| Control socket | `$XDG_RUNTIME_DIR/cuttle/control.sock`, or `$TMPDIR/cuttle/control.sock` when `XDG_RUNTIME_DIR` is unset, empty, or relative | directory 0700 |
 | launchd stdout and stderr | `$(brew --prefix)/var/log/cuttle.log` | set by launchd |
 
 - `XDG_RUNTIME_DIR` is used only when it is absolute, owned by the user,
@@ -54,13 +54,25 @@ calls `os.UserConfigDir` or `os.UserCacheDir`.
   path limit: 103 bytes, because the 104-byte `sun_path` of a darwin
   `sockaddr_un` ends with a NUL. macOS does not set it; `$TMPDIR` is the
   per-user 0700 directory that the shell and the LaunchAgent share
-  ([research 0001 §2][r1-2]). When the fallback is taken, the source
-  names the reason, such as
-  `TMPDIR; XDG_RUNTIME_DIR path too long (120 bytes, limit 103)`.
-- When the `$TMPDIR` socket path is too long as well, the source adds
+  ([research 0001 §2][r1-2]). Only an unset, empty, or relative value
+  falls back to `$TMPDIR`, as the specification says; the source names a
+  relative one, as in `TMPDIR; XDG_RUNTIME_DIR not absolute`.
+- A set, absolute `XDG_RUNTIME_DIR` that is missing, not a directory, not
+  owned by the user, not 0700, or too long leaves cuttle without a control
+  socket. cuttle never falls back to `$TMPDIR` then: the default socket can
+  belong to another instance, such as the installed service, which a
+  `cuttle stop` meant for a sandbox would otherwise stop. The control line
+  shows the path under `XDG_RUNTIME_DIR` with the reason, such as
+  `XDG_RUNTIME_DIR path too long (120 bytes, limit 103); no control socket`.
+  `cuttle serve` logs one warning, `control socket unavailable; running
+  without it`, with the path and the reason, and runs without the socket;
+  `cuttle status`, `reload`, and `stop` exit 1 before they dial, naming the
+  variable, its value, and the reason (D3).
+- When the `$TMPDIR` socket path is too long, the source adds
   `too long (N bytes, limit 103): no control socket`. `cuttle serve` then
-  logs one error and runs without the socket, and `cuttle status` and
-  `cuttle reload` exit 1 with the same cause before they dial.
+  logs one error and runs without the socket, and `cuttle status`,
+  `cuttle reload`, and `cuttle stop` exit 1 with the same cause before
+  they dial.
 - Missing directories are created with mode 0700. Existing directories keep
   their modes, as the specification requires.
 - On Windows ([0011 D4](0011-windows-platform.md#d4-paths)) the same four
@@ -72,7 +84,9 @@ calls `os.UserConfigDir` or `os.UserCacheDir`.
   variable, such as `LOCALAPPDATA; XDG_CONFIG_HOME unset`. The control
   socket is `%XDG_RUNTIME_DIR%\cuttle\control.sock` when that directory
   passes the private-directory check and the path fits 107 bytes, and
-  otherwise `%LOCALAPPDATA%\cuttle\control.sock`, never under `%TEMP%`.
+  `%LOCALAPPDATA%\cuttle\control.sock`, never under `%TEMP%`, when the
+  variable is unset, empty, or relative; a set one that fails either test
+  leaves cuttle without a control socket, as on macOS.
   The private-directory check is the `PrivateDir` rule of
   [0011 D5](0011-windows-platform.md#d5-private-files-and-directories), which refuses a symbolic
   link or junction.
@@ -140,6 +154,16 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
   from `cuttle check` leave the status at 0. `cuttle check` reports a file
   that `cuttle serve` would refuse under D2, writable by group or others or
   owned by another user, as an error.
+- `cuttle status`, `reload`, and `stop`, the commands that dial the
+  control socket, resolve it as D1 does and exit 1 before they dial when
+  there is none: a `$TMPDIR` path over the limit, or a set
+  `XDG_RUNTIME_DIR` that cannot hold the socket. They never try another
+  socket:
+
+  ```text
+  $ XDG_RUNTIME_DIR=/tmp/absent cuttle stop
+  cuttle: XDG_RUNTIME_DIR=/tmp/absent cannot hold the control socket: missing; while XDG_RUNTIME_DIR is set, cuttle uses no other socket, so point it at a short private directory or unset it
+  ```
 - `cuttle stop` checks the socket directory as `cuttle status` does,
   reads the service's PID from its status, opens a watch on that process
   (a kqueue `NOTE_EXIT` event on macOS), sends `POST /v1/stop` (D4),
@@ -898,7 +922,7 @@ outside the workflow.
 
 | ID | Criterion | Check |
 | --- | --- | --- |
-| P1 | For each XDG variable unset, empty, relative, and absolute, the resolved paths match D1; the runtime directory falls back to `$TMPDIR` when `XDG_RUNTIME_DIR` is unset or not 0700. | T0 `TestPaths` |
+| P1 | For each XDG variable unset, empty, relative, and absolute, the resolved paths match D1; the runtime directory falls back to `$TMPDIR` when `XDG_RUNTIME_DIR` is unset, empty, or relative, and when it is set but missing, not a directory, not 0700, or too long there is no control socket: `cuttle serve` logs one warning and creates no socket, and `cuttle status`, `reload`, and `stop` exit 1 with the reason and connect to no instance, the built `cuttle stop` included while another instance listens on the `$TMPDIR` socket. | T0 `TestPaths`; T1 `TestUnusableRuntimeDir`, `TestServeUnusableRuntimeDir`, `TestStopUnusableRuntimeDir` |
 | P2 | `cuttle paths --json` equals the `paths` of `/v1/status` for the same environment; with a different `XDG_STATE_HOME` the CLI prints the mismatch warning. | T1 `TestPathsMatchService` |
 | P3 | After first run, every created directory is 0700 and every file 0600. A group-writable configuration stops `cuttle serve` with an error. | T1 `TestPermissions` |
 | P4 | `cuttle status` and `cuttle reload` work over the socket; a second `cuttle serve` exits with status 1; a stale socket is replaced; a 0755 socket directory leaves the service running without a control socket and logs a warning. | T1 `TestControlSocket` |

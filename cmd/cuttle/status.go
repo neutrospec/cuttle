@@ -47,7 +47,9 @@ func cmdStatus(args []string, lookup env, stdout, stderr io.Writer) int {
 }
 
 // controlPaths resolves the paths and refuses a control socket path that no
-// Unix socket can use (design 0006 D1).
+// Unix socket can use, and an XDG_RUNTIME_DIR that is set but cannot hold
+// the socket, for which there is no fallback (design 0006 D1). Every
+// command that dials the control socket calls it first.
 func controlPaths(lookup env) (paths.Paths, error) {
 	p, err := paths.Resolve(lookup)
 	if err != nil {

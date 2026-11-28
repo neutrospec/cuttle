@@ -1,6 +1,7 @@
 package paths
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,8 +19,10 @@ func envMap(m map[string]string) func(string) (string, bool) {
 }
 
 // TestPaths checks each XDG variable unset, empty, relative, and absolute
-// against design 0006 D1, and the runtime directory fallback to $TMPDIR
-// (P1). It uses only temporary directories and never the real home.
+// against design 0006 D1, and the runtime directory: an unset, empty, or
+// relative XDG_RUNTIME_DIR falls back to $TMPDIR, and a set one that cannot
+// hold the socket gives no control socket (P1). It uses only temporary
+// directories and never the real home.
 func TestPaths(t *testing.T) {
 	if sysx.Host() == sysx.Windows {
 		t.Skip("not on Windows: the darwin rules on real directories need HOME, /tmp, and mode bits; TestPathsWindows covers the Windows rules")
@@ -88,8 +91,10 @@ func TestPaths(t *testing.T) {
 	}
 
 	// The runtime directory: used only when absolute, owned, and 0700, and
-	// when the socket path fits MaxSocketPath. The directories live under a
-	// short /tmp root, so only the long ones exceed the limit.
+	// when the socket path fits MaxSocketPath. Unset, empty, or relative, it
+	// falls back to $TMPDIR; set and absolute but unusable, there is no
+	// control socket and no fallback. The directories live under a short
+	// /tmp root, so only the long ones exceed the limit.
 	short, err := os.MkdirTemp("/tmp", "cuttle-")
 	if err != nil {
 		t.Fatal(err)
@@ -97,6 +102,7 @@ func TestPaths(t *testing.T) {
 	t.Cleanup(func() { os.RemoveAll(short) })
 	good := filepath.Join(short, "run-good")
 	loose := filepath.Join(short, "run-loose")
+	file := filepath.Join(short, "run-file")
 	// long is 0700 and owned, but its socket path is 104 bytes, one too many.
 	long := filepath.Join(short, strings.Repeat("r", MaxSocketPath+1-len(short)-len("/cuttle/control.sock")-1))
 	for _, d := range []string{good, loose, long} {
@@ -107,6 +113,9 @@ func TestPaths(t *testing.T) {
 	if err := os.Chmod(loose, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if n := len(filepath.Join(long, "cuttle", "control.sock")); n != MaxSocketPath+1 {
 		t.Fatalf("long socket path has %d bytes", n)
 	}
@@ -115,22 +124,26 @@ func TestPaths(t *testing.T) {
 	if err := os.Mkdir(atLimit, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	fallback := filepath.Join(tmpdir, "cuttle", "control.sock")
+	absent := filepath.Join(root, "absent")
+	sock := func(dir string) string { return filepath.Join(dir, "cuttle", "control.sock") }
+	fallback := sock(tmpdir)
 	for _, c := range []struct {
 		name   string
 		set    bool
 		value  string
 		want   string
 		source string
+		reason string // the RuntimeDirError's reason, or "" for no error
 	}{
-		{"unset", false, "", fallback, "TMPDIR"},
-		{"empty", true, "", fallback, "TMPDIR"},
-		{"relative", true, "run", fallback, "TMPDIR; XDG_RUNTIME_DIR not absolute"},
-		{"missing", true, filepath.Join(root, "absent"), fallback, "TMPDIR; XDG_RUNTIME_DIR missing"},
-		{"not 0700", true, loose, fallback, "TMPDIR; XDG_RUNTIME_DIR not 0700"},
-		{"good", true, good, filepath.Join(good, "cuttle", "control.sock"), "XDG_RUNTIME_DIR"},
-		{"at the limit", true, atLimit, filepath.Join(atLimit, "cuttle", "control.sock"), "XDG_RUNTIME_DIR"},
-		{"too long", true, long, fallback, "TMPDIR; XDG_RUNTIME_DIR path too long (104 bytes, limit 103)"},
+		{"unset", false, "", fallback, "TMPDIR", ""},
+		{"empty", true, "", fallback, "TMPDIR", ""},
+		{"relative", true, "run", fallback, "TMPDIR; XDG_RUNTIME_DIR not absolute", ""},
+		{"good", true, good, sock(good), "XDG_RUNTIME_DIR", ""},
+		{"at the limit", true, atLimit, sock(atLimit), "XDG_RUNTIME_DIR", ""},
+		{"missing", true, absent, sock(absent), "XDG_RUNTIME_DIR missing; no control socket", "missing"},
+		{"not a directory", true, file, sock(file), "XDG_RUNTIME_DIR not a directory; no control socket", "not a directory"},
+		{"not 0700", true, loose, sock(loose), "XDG_RUNTIME_DIR not 0700; no control socket", "not 0700"},
+		{"too long", true, long, sock(long), "XDG_RUNTIME_DIR path too long (104 bytes, limit 103); no control socket", "path too long (104 bytes, limit 103)"},
 	} {
 		env := map[string]string{"HOME": home, "TMPDIR": tmpdir}
 		if c.set {
@@ -143,25 +156,56 @@ func TestPaths(t *testing.T) {
 		if p.Control.Path != c.want || p.Control.Source != c.source {
 			t.Errorf("runtime %s: %+v, want %q from %q", c.name, p.Control, c.want, c.source)
 		}
-		if err := p.ControlError(); err != nil {
-			t.Errorf("runtime %s: %v", c.name, err)
-		}
+		checkRuntimeDirError(t, "runtime "+c.name, p, c.value, c.reason)
 	}
 
-	// Both locations too long: the source and ControlError name the cause.
-	longTmp := filepath.Join(root, strings.Repeat("t", 100))
-	p, err := Resolve(envMap(map[string]string{"HOME": home, "TMPDIR": longTmp, "XDG_RUNTIME_DIR": long}))
+	// The exact refusal: it names the variable, its value, and the reason.
+	p, err := Resolve(envMap(map[string]string{"HOME": home, "TMPDIR": tmpdir, "XDG_RUNTIME_DIR": loose}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantPath := filepath.Join(longTmp, "cuttle", "control.sock")
-	wantSource := fmt.Sprintf("TMPDIR; XDG_RUNTIME_DIR path too long (104 bytes, limit 103); too long (%d bytes, limit 103): no control socket", len(wantPath))
-	if p.Control.Path != wantPath || p.Control.Source != wantSource {
-		t.Errorf("both too long: %+v, want %q from %q", p.Control, wantPath, wantSource)
+	if want := "XDG_RUNTIME_DIR=" + loose + " cannot hold the control socket: not 0700; " +
+		"while XDG_RUNTIME_DIR is set, cuttle uses no other socket, so point it at a short private directory or unset it"; p.ControlError() == nil ||
+		p.ControlError().Error() != want {
+		t.Errorf("ControlError: %v\nwant %s", p.ControlError(), want)
 	}
-	if err := p.ControlError(); err == nil || !strings.Contains(err.Error(), "longer than the 103-byte limit") {
-		t.Errorf("ControlError: %v", err)
+
+	// A fallback socket path that is too long: the source and ControlError
+	// name the cause, and the error is not a RuntimeDirError. With
+	// XDG_RUNTIME_DIR too long as well, its refusal comes first and TMPDIR
+	// is not used.
+	longTmp := filepath.Join(root, strings.Repeat("t", 100))
+	wantPath := sock(longTmp)
+	for _, c := range []struct {
+		name, runtime, source string
+	}{
+		{"unset", "", fmt.Sprintf("TMPDIR; too long (%d bytes, limit 103): no control socket", len(wantPath))},
+		{"relative", "run", fmt.Sprintf("TMPDIR; XDG_RUNTIME_DIR not absolute; too long (%d bytes, limit 103): no control socket", len(wantPath))},
+	} {
+		env := map[string]string{"HOME": home, "TMPDIR": longTmp}
+		if c.runtime != "" {
+			env["XDG_RUNTIME_DIR"] = c.runtime
+		}
+		p, err := Resolve(envMap(env))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Control.Path != wantPath || p.Control.Source != c.source {
+			t.Errorf("long TMPDIR, XDG_RUNTIME_DIR %s: %+v, want %q from %q", c.name, p.Control, wantPath, c.source)
+		}
+		var rd *RuntimeDirError
+		if err := p.ControlError(); err == nil || !strings.Contains(err.Error(), "longer than the 103-byte limit") || errors.As(err, &rd) {
+			t.Errorf("long TMPDIR, XDG_RUNTIME_DIR %s: ControlError %v", c.name, err)
+		}
 	}
+	p, err = Resolve(envMap(map[string]string{"HOME": home, "TMPDIR": longTmp, "XDG_RUNTIME_DIR": long}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Item{sock(long), "XDG_RUNTIME_DIR path too long (104 bytes, limit 103); no control socket"}); p.Control != want {
+		t.Errorf("both too long: %+v, want %+v", p.Control, want)
+	}
+	checkRuntimeDirError(t, "both too long", p, long, "path too long (104 bytes, limit 103)")
 
 	// HOME is required and absolute.
 	if _, err := Resolve(envMap(map[string]string{})); err == nil {
@@ -177,11 +221,34 @@ func TestPaths(t *testing.T) {
 	}
 }
 
+// checkRuntimeDirError checks p.ControlError: nil when reason is "", and
+// otherwise a *RuntimeDirError for dir with that reason.
+func checkRuntimeDirError(t *testing.T, name string, p Paths, dir, reason string) {
+	t.Helper()
+	err := p.ControlError()
+	if reason == "" {
+		if err != nil {
+			t.Errorf("%s: ControlError %v", name, err)
+		}
+		return
+	}
+	var rd *RuntimeDirError
+	if !errors.As(err, &rd) || *rd != (RuntimeDirError{Dir: dir, Reason: reason}) {
+		t.Errorf("%s: ControlError %#v, want a RuntimeDirError for %q with reason %q", name, err, dir, reason)
+		return
+	}
+	if msg := err.Error(); !strings.HasPrefix(msg, "XDG_RUNTIME_DIR="+dir+" cannot hold the control socket: "+reason+"; ") {
+		t.Errorf("%s: ControlError %q", name, msg)
+	}
+}
+
 // TestPathsWindows checks the Windows rules of design 0011 D4 (H3) with
 // Windows-style values on any platform: LOCALAPPDATA is the default of
 // every base, absolute XDG values win, HOME and TMPDIR are ignored, the
-// socket path limit is 107 bytes, and a runtime directory that fails the
-// PrivateDir check (injected) falls back.
+// socket path limit is 107 bytes, and an unset, empty, or relative
+// XDG_RUNTIME_DIR falls back to LOCALAPPDATA, while a set one that is too
+// long, missing, or fails the PrivateDir check (injected) gives no control
+// socket.
 func TestPathsWindows(t *testing.T) {
 	const local = `C:\Users\user\AppData\Local`
 	pass := func(string) string { return "" }
@@ -282,33 +349,43 @@ func TestPathsWindows(t *testing.T) {
 	refuse := func(string) string {
 		return "XDG_RUNTIME_DIR not private: a symbolic link or junction, not a directory"
 	}
+	missing := func(string) string { return "XDG_RUNTIME_DIR missing" }
 	fallback := local + suffix
 	for _, c := range []struct {
 		name, value string
+		set         bool
 		check       func(string) string
 		want        Item
+		reason      string // the RuntimeDirError's reason, or "" for no error
 	}{
-		{"empty", "", pass, Item{fallback, "LOCALAPPDATA; XDG_RUNTIME_DIR unset"}},
-		{"relative", `run`, pass, Item{fallback, "LOCALAPPDATA; XDG_RUNTIME_DIR not absolute"}},
-		{"good", `R:\run`, pass, Item{`R:\run` + suffix, "XDG_RUNTIME_DIR"}},
-		{"at the limit", atLimit, pass, Item{atLimit + suffix, "XDG_RUNTIME_DIR"}},
-		{"too long", long, pass, Item{fallback, "LOCALAPPDATA; XDG_RUNTIME_DIR path too long (108 bytes, limit 107)"}},
-		{"not private", `R:\run`, refuse, Item{fallback, "LOCALAPPDATA; XDG_RUNTIME_DIR not private: a symbolic link or junction, not a directory"}},
+		{"unset", "", false, pass, Item{fallback, "LOCALAPPDATA; XDG_RUNTIME_DIR unset"}, ""},
+		{"empty", "", true, pass, Item{fallback, "LOCALAPPDATA; XDG_RUNTIME_DIR unset"}, ""},
+		{"relative", `run`, true, pass, Item{fallback, "LOCALAPPDATA; XDG_RUNTIME_DIR not absolute"}, ""},
+		{"POSIX", "/run", true, pass, Item{fallback, "LOCALAPPDATA; XDG_RUNTIME_DIR not absolute"}, ""},
+		{"good", `R:\run`, true, pass, Item{`R:\run` + suffix, "XDG_RUNTIME_DIR"}, ""},
+		{"at the limit", atLimit, true, pass, Item{atLimit + suffix, "XDG_RUNTIME_DIR"}, ""},
+		{"too long", long, true, pass, Item{long + suffix, "XDG_RUNTIME_DIR path too long (108 bytes, limit 107); no control socket"}, "path too long (108 bytes, limit 107)"},
+		{"missing", `R:\run`, true, missing, Item{`R:\run` + suffix, "XDG_RUNTIME_DIR missing; no control socket"}, "missing"},
+		{"not private", `R:\run`, true, refuse, Item{`R:\run` + suffix, "XDG_RUNTIME_DIR not private: a symbolic link or junction, not a directory; no control socket"},
+			"not private: a symbolic link or junction, not a directory"},
 	} {
-		p := resolveWin(map[string]string{"LOCALAPPDATA": local, "XDG_RUNTIME_DIR": c.value}, c.check)
+		env := map[string]string{"LOCALAPPDATA": local}
+		if c.set {
+			env["XDG_RUNTIME_DIR"] = c.value
+		}
+		p := resolveWin(env, c.check)
 		if p.Control != c.want {
 			t.Errorf("runtime %s: %+v, want %+v", c.name, p.Control, c.want)
 		}
-		if err := p.ControlError(); err != nil {
-			t.Errorf("runtime %s: %v", c.name, err)
-		}
+		checkRuntimeDirError(t, "runtime "+c.name, p, c.value, c.reason)
 	}
 	// The real check runs on this system, where the Windows path is
-	// missing, so the socket falls back.
+	// missing, so there is no control socket.
 	p, err := ResolveFor(envMap(map[string]string{"LOCALAPPDATA": local, "XDG_RUNTIME_DIR": `R:\run`}), sysx.Windows)
-	if err != nil || p.Control != (Item{fallback, "LOCALAPPDATA; XDG_RUNTIME_DIR missing"}) {
+	if err != nil || p.Control != (Item{`R:\run` + suffix, "XDG_RUNTIME_DIR missing; no control socket"}) {
 		t.Errorf("ResolveFor with a missing runtime directory: %+v %v", p.Control, err)
 	}
+	checkRuntimeDirError(t, "ResolveFor with a missing runtime directory", p, `R:\run`, "missing")
 
 	// A LOCALAPPDATA whose own socket path is too long: no control socket,
 	// and ControlError names the 107-byte limit and XDG_RUNTIME_DIR alone.
@@ -323,6 +400,13 @@ func TestPathsWindows(t *testing.T) {
 		!strings.Contains(err.Error(), "set XDG_RUNTIME_DIR to a shorter directory") {
 		t.Errorf("ControlError: %v", err)
 	}
+	// With XDG_RUNTIME_DIR too long as well, its refusal comes first and
+	// LOCALAPPDATA is not used.
+	p = resolveWin(map[string]string{"LOCALAPPDATA": longLocal, "XDG_RUNTIME_DIR": long}, pass)
+	if want := (Item{long + suffix, "XDG_RUNTIME_DIR path too long (108 bytes, limit 107); no control socket"}); p.Control != want {
+		t.Errorf("long LOCALAPPDATA and XDG_RUNTIME_DIR: %+v, want %+v", p.Control, want)
+	}
+	checkRuntimeDirError(t, "long LOCALAPPDATA and XDG_RUNTIME_DIR", p, long, "path too long (108 bytes, limit 107)")
 }
 
 // TestPathsDarwinFlavor checks that the darwin rules are the ones Resolve

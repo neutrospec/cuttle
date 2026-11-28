@@ -259,7 +259,7 @@ defaults every base to `%LOCALAPPDATA%`:
 | Statistics | `%XDG_STATE_HOME%\cuttle\stats.db`, `-wal`, `-shm` | `%LOCALAPPDATA%\cuttle\stats.db` |
 | Log | `%XDG_STATE_HOME%\cuttle\cuttle.log`, `.1` to `.5` | `%LOCALAPPDATA%\cuttle\cuttle.log` |
 | Crash output (D6) | `%XDG_STATE_HOME%\cuttle\crash.log` | `%LOCALAPPDATA%\cuttle\crash.log` |
-| Control socket | `%XDG_RUNTIME_DIR%\cuttle\control.sock`, when that directory passes the private-directory rule of D5 and the path fits | `%LOCALAPPDATA%\cuttle\control.sock` |
+| Control socket | `%XDG_RUNTIME_DIR%\cuttle\control.sock`, when that directory passes the private-directory rule of D5 and the path fits; otherwise none | `%LOCALAPPDATA%\cuttle\control.sock` |
 
 - `LOCALAPPDATA` must be set and absolute, a drive letter with `\` or a
   UNC path; otherwise every command that resolves paths fails with
@@ -270,6 +270,17 @@ defaults every base to `%LOCALAPPDATA%`:
   are local data. Why one directory: one place to back up and to remove.
 - The control socket never falls back to `%TEMP%`, which Storage Sense
   may clean while cuttle runs.
+- Only an unset, empty, or relative `XDG_RUNTIME_DIR` falls back to
+  `%LOCALAPPDATA%\cuttle\control.sock`, with the source
+  `LOCALAPPDATA; XDG_RUNTIME_DIR unset` or
+  `LOCALAPPDATA; XDG_RUNTIME_DIR not absolute`. A set, absolute one that
+  is missing, fails the D5 rule, or gives a path over the limit leaves
+  cuttle without a control socket, because the `%LOCALAPPDATA%` socket
+  belongs to the logon task's instance: the control line shows
+  `%XDG_RUNTIME_DIR%\cuttle\control.sock` with the reason and
+  `; no control socket`, `cuttle serve` runs without the socket, and
+  `cuttle status`, `reload`, and `stop` exit 1 before they dial
+  ([0006 D1][d6-1]).
 - The socket path limit is 107 bytes of UTF-8 on Windows
   (`UNIX_PATH_MAX` 108 with the terminating NUL) and stays 103 on darwin.
   A longer default path makes `cuttle serve` run without the control
@@ -468,7 +479,10 @@ Go supports on Windows 10 1803 and later ([research 0004 §7][r4-7]).
   checked with `PrivateDir`, by the server before it listens and by
   `cuttle status`, `reload`, and `stop` before they dial. A failing
   directory leaves `cuttle serve` running without the control socket and
-  makes the commands exit 1, as on macOS.
+  makes the commands exit 1, as on macOS. A set `XDG_RUNTIME_DIR` that
+  fails `PrivateDir` when the paths are resolved has the same effect
+  (D4): neither the server nor the commands use the `%LOCALAPPDATA%`
+  socket in its place.
 - On Windows, cuttle does not `chmod` the socket after `bind`; the socket
   file takes its DACL from the directory's inheritable owner-only entries
   (assumption V3, check W8). "The connecting process should have write
@@ -1823,7 +1837,7 @@ mocks unless marked otherwise.
 | --- | --- | --- |
 | H1 | `GOOS=windows` builds and `go vet` pass for amd64 and arm64 with `CGO_ENABLED=0`; the Windows `cmd/cuttle` links neither `internal/testenv` nor any `golang.org/x/net/` package, and none of its packages has cgo files. | T0 gate (D14) |
 | H2 | For every darwin errno and every Winsock code of D3, wrapped as `*net.OpError` around `os.NewSyscallError("connectex", …)`, `errorClass` gives the D3 class with each table; `IsFailover`, `isStale`, `errReason`, the plan's `refused` result, the forwarding switch, and `isConnClosed` give, for each Winsock code, the answer they give today for its darwin errno; `10061` reads `connection refused` and does not fail over; `ERROR_NETNAME_DELETED` (64) is a reset; an unknown errno and an error without one are `other`. A darwin test checks the darwin literals against `syscall`. The existing failover and forwarding tests pass unchanged. | T0 `TestErrorClasses`, `TestErrnoTablesDarwin`; T1 existing suite |
-| H3 | With the Windows platform and Windows-style values: `LOCALAPPDATA` alone gives the five D4 paths and sources; each absolute `XDG_*` value is used; an empty or relative one falls back with its source; `HOME` is ignored; a missing or relative `LOCALAPPDATA` fails with its name; a 107-byte socket path is used and a 108-byte one is refused with the limit in the source; an `XDG_RUNTIME_DIR` that fails `PrivateDir` (injected) falls back. The darwin results of P1 are unchanged. | T0 `TestPathsWindows`, `TestPaths` |
+| H3 | With the Windows platform and Windows-style values: `LOCALAPPDATA` alone gives the five D4 paths and sources; each absolute `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, and `XDG_STATE_HOME` value is used, and an empty or relative one falls back with its source; `HOME` is ignored; a missing or relative `LOCALAPPDATA` fails with its name; an unset, empty, or relative `XDG_RUNTIME_DIR` falls back to `LOCALAPPDATA` with its source; a set one with a 107-byte socket path is used, and one with a 108-byte path, a missing one, or one that fails `PrivateDir` (injected) gives no control socket, with the reason in the source and an error naming `XDG_RUNTIME_DIR`, never the `LOCALAPPDATA` socket. The darwin results match P1. | T0 `TestPathsWindows`, `TestPaths` |
 | H4 | `checkSecurity` passes a protected DACL of the user, SYSTEM, and Administrators, an inherited DACL of the same principals, an empty DACL, an owner of Administrators or SYSTEM, a deny entry for Everyone, and read-attributes, read-control, and synchronize for Everyone under `OwnerOnly`; it refuses, naming the SID and an `icacls` fix, write for Everyone, modify for Authenticated Users, `GENERIC_ALL`, `GENERIC_WRITE`, `WRITE_DAC` alone, and `DELETE` alone under `NoForeignWrite`; read and execute for Users under `OwnerOnly` but not under `NoForeignWrite`; an inherit-only write entry for Everyone on a directory under `PrivateDir` but not on a file; a null DACL; another user as owner; an unknown entry type; and a reparse point under `PrivateDir`; under `TrustedOwner` it passes an owner in T and refuses another account's. `privateSDDL` gives the two D5 strings. | T0 `TestCheckSecurity`, `TestPrivateSDDL` |
 | H5 | On Windows, a file and a directory made by `OpenPrivate` and `MkdirAllPrivate` read back with the D5 DACLs and pass their rules, and a Winsock and errno literal test passes. | Windows CI (D14) `TestPrivateFilesWindows`, `TestErrnoTablesWindows`; otherwise the checklist's W7 |
 | H6 | `Replace` with an injected rename and clock retries errors 5 and 32 until success within 2 s, does not retry other errors, and returns the last error after 2 s; the darwin form calls `os.Rename` once. `SyncDir` on the Windows flavor returns nil. | T0 `TestReplaceRetry` |

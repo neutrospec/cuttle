@@ -687,28 +687,26 @@ func TestServeSIGTERM(t *testing.T) {
 	}
 }
 
-// TestControlSocketPathTooLong checks design 0006 D1 for socket paths over
-// the Unix limit: with XDG_RUNTIME_DIR and TMPDIR both too long, cuttle
-// paths names the cause, cuttle status and cuttle reload refuse with it
-// before dialing, and cuttle serve logs one error and serves without the
-// socket. It runs serve in-process on a loopback port the test chose.
+// TestControlSocketPathTooLong checks design 0006 D1 for a fallback socket
+// path over the Unix limit: with XDG_RUNTIME_DIR unset and TMPDIR too long,
+// cuttle paths names the cause, cuttle status and cuttle reload refuse with
+// it before dialing, and cuttle serve logs one error and serves without the
+// socket. A set XDG_RUNTIME_DIR that is too long never falls back
+// (TestServeUnusableRuntimeDir). It runs serve in-process on a loopback
+// port the test chose.
 func TestControlSocketPathTooLong(t *testing.T) {
 	if testing.Short() {
 		t.Skip("serves")
 	}
 	lookup, vars := tempEnv(t)
-	long := filepath.Join(t.TempDir(), strings.Repeat("r", 90))
-	if err := os.Mkdir(long, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	vars["XDG_RUNTIME_DIR"] = long
+	delete(vars, "XDG_RUNTIME_DIR")
 	vars["TMPDIR"] = filepath.Join(t.TempDir(), strings.Repeat("t", 90))
 
 	code, out, _ := runCLI(lookup, "paths")
-	if code != 0 || !strings.Contains(out, "XDG_RUNTIME_DIR path too long") || !strings.Contains(out, "no control socket") {
+	if code != 0 || !strings.Contains(out, " TMPDIR; too long (") || !strings.Contains(out, "no control socket") {
 		t.Errorf("paths: %d\n%s", code, out)
 	}
-	for _, cmd := range []string{"status", "reload"} {
+	for _, cmd := range []string{"status", "reload", "stop"} {
 		if code, _, errOut := runCLI(lookup, cmd); code != 1 || !strings.Contains(errOut, "longer than the 103-byte limit") {
 			t.Errorf("%s: %d %q", cmd, code, errOut)
 		}
@@ -717,11 +715,35 @@ func TestControlSocketPathTooLong(t *testing.T) {
 	dir := filepath.Join(vars["XDG_CONFIG_HOME"], "cuttle")
 	os.MkdirAll(dir, 0o700)
 	os.WriteFile(filepath.Join(dir, "config.toml"), []byte(serveConfig([]string{"127.0.0.1:18080"}, "")), 0o600)
+	s, addr, stop := serveInProcess(t, lookup)
+	if code := getStatus(t, proxyClient(t, addr), "http://blocked.cuttle.test/"); code != http.StatusForbidden {
+		t.Errorf("proxy without a control socket answered %d", code)
+	}
+	if code := stop(); code != exitOK {
+		t.Errorf("exit %d", code)
+	}
+	log, _ := os.ReadFile(s.paths.Log.Path)
+	if n := strings.Count(string(log), `level=ERROR msg="control socket unavailable; running without it"`); n != 1 ||
+		!strings.Contains(string(log), "longer than the 103-byte limit") {
+		t.Errorf("%d control socket errors:\n%s", n, log)
+	}
+	if _, err := os.Stat(vars["TMPDIR"]); err == nil {
+		t.Errorf("serve created %s", vars["TMPDIR"])
+	}
+}
+
+// serveInProcess runs cuttle serve in the test process with the
+// configuration in place, binding its one proxy listener on a loopback
+// port of the test's choice, and returns it with that address and a
+// function that sends SIGTERM and returns the exit status. A test that
+// ends without calling it stops serve at cleanup.
+func serveInProcess(t *testing.T, lookup env) (*serveState, string, func() int) {
+	t.Helper()
 	s, err := prepareServe(lookup, "", io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.close()
+	t.Cleanup(s.close)
 	bound := make(chan string, 1)
 	listen := func(network, _ string) (net.Listener, error) {
 		ln, err := net.Listen(network, "127.0.0.1:0")
@@ -733,27 +755,23 @@ func TestControlSocketPathTooLong(t *testing.T) {
 	signals := make(chan os.Signal, 1)
 	done := make(chan int, 1)
 	go func() { done <- s.run(io.Discard, listen, signals) }()
-	var addr string
+	var once sync.Once
+	code := -1
+	stop := func() int {
+		once.Do(func() {
+			signals <- syscall.SIGTERM
+			code = <-done
+		})
+		return code
+	}
 	select {
-	case addr = <-bound:
+	case addr := <-bound:
+		t.Cleanup(func() { stop() })
+		return s, addr, stop
 	case code := <-done:
 		t.Fatalf("serve exited with %d", code)
 	case <-time.After(10 * time.Second):
 		t.Fatal("listener not bound")
 	}
-	if code := getStatus(t, proxyClient(t, addr), "http://blocked.cuttle.test/"); code != http.StatusForbidden {
-		t.Errorf("proxy without a control socket answered %d", code)
-	}
-	signals <- syscall.SIGTERM
-	if code := <-done; code != exitOK {
-		t.Errorf("exit %d", code)
-	}
-	log, _ := os.ReadFile(s.paths.Log.Path)
-	if n := strings.Count(string(log), `level=ERROR msg="control socket unavailable; running without it"`); n != 1 ||
-		!strings.Contains(string(log), "longer than the 103-byte limit") {
-		t.Errorf("%d control socket errors:\n%s", n, log)
-	}
-	if _, err := os.Stat(vars["TMPDIR"]); err == nil {
-		t.Errorf("serve created %s", vars["TMPDIR"])
-	}
+	return nil, "", nil
 }

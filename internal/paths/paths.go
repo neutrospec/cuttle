@@ -42,6 +42,29 @@ type Paths struct {
 	// windows records the rules the paths were resolved with, for
 	// ControlError.
 	windows bool
+	// runtimeDir and runtimeWhy are XDG_RUNTIME_DIR and why it cannot hold
+	// the control socket, when it is set and absolute but unusable; the
+	// control socket is then unavailable, for ControlError.
+	runtimeDir, runtimeWhy string
+}
+
+// RuntimeDirError is the ControlError of an XDG_RUNTIME_DIR that is set and
+// absolute but cannot hold the control socket (design 0006 D1, 0011 D4).
+// cuttle then has no control socket: the default socket under $TMPDIR or
+// %LOCALAPPDATA% can belong to another instance, such as the installed
+// service, so no command falls back to it.
+type RuntimeDirError struct {
+	// Dir is the value of XDG_RUNTIME_DIR.
+	Dir string
+	// Reason is why it is unusable, such as "missing", "not 0700", or
+	// "path too long (120 bytes, limit 103)".
+	Reason string
+}
+
+func (e *RuntimeDirError) Error() string {
+	return fmt.Sprintf("XDG_RUNTIME_DIR=%s cannot hold the control socket: %s; "+
+		"while XDG_RUNTIME_DIR is set, cuttle uses no other socket, so point it at a short private directory or unset it",
+		e.Dir, e.Reason)
 }
 
 // Resolve computes the paths from the environment with the running
@@ -112,6 +135,10 @@ func resolve(lookupEnv func(string) (string, bool), f flavor, checkDir func(stri
 	p.Stats = Item{f.join(state, "cuttle", "stats.db"), stateSrc}
 	p.Log = Item{f.join(state, "cuttle", "cuttle.log"), stateSrc}
 
+	// Only an unset, empty, or relative XDG_RUNTIME_DIR falls back, as the
+	// XDG specification says. A set, absolute one that cannot hold the
+	// socket leaves cuttle without one: the default socket can belong to
+	// another instance (design 0006 D1, 0011 D4).
 	runtime, why := getenv("XDG_RUNTIME_DIR"), ""
 	switch {
 	case runtime == "":
@@ -119,14 +146,16 @@ func resolve(lookupEnv func(string) (string, bool), f flavor, checkDir func(stri
 	case !f.isAbs(runtime):
 		why = "XDG_RUNTIME_DIR not absolute"
 	default:
-		why = checkDir(runtime)
-	}
-	if why == "" {
 		sock := f.join(runtime, "cuttle", "control.sock")
-		if n := len(sock); n > f.maxSocket {
-			why = fmt.Sprintf("XDG_RUNTIME_DIR path too long (%d bytes, limit %d)", n, f.maxSocket)
-		} else {
+		unusable := checkDir(runtime)
+		if n := len(sock); unusable == "" && n > f.maxSocket {
+			unusable = fmt.Sprintf("XDG_RUNTIME_DIR path too long (%d bytes, limit %d)", n, f.maxSocket)
+		}
+		if unusable == "" {
 			p.Control = Item{sock, "XDG_RUNTIME_DIR"}
+		} else {
+			p.Control = Item{sock, unusable + "; no control socket"}
+			p.runtimeDir, p.runtimeWhy = runtime, strings.TrimPrefix(unusable, "XDG_RUNTIME_DIR ")
 		}
 	}
 	if why != "" {
@@ -151,9 +180,16 @@ func resolve(lookupEnv func(string) (string, bool), f flavor, checkDir func(stri
 	return p, nil
 }
 
-// ControlError reports why the control socket path cannot be used, or nil.
-// A path longer than the platform's limit can be neither bound nor dialed.
+// ControlError reports why the control socket path cannot be used, or nil:
+// a *RuntimeDirError when XDG_RUNTIME_DIR is set but unusable, and
+// otherwise an error when the fallback path is longer than the platform's
+// limit, since such a path can be neither bound nor dialed. cuttle serve
+// then runs without the socket, and the commands that dial it refuse
+// (design 0006 D1).
 func (p Paths) ControlError() error {
+	if p.runtimeWhy != "" {
+		return &RuntimeDirError{Dir: p.runtimeDir, Reason: p.runtimeWhy}
+	}
 	limit, dirs := MaxSocketPath, "XDG_RUNTIME_DIR or TMPDIR"
 	if p.windows {
 		limit, dirs = MaxSocketPathWindows, "XDG_RUNTIME_DIR"

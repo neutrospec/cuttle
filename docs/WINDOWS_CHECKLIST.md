@@ -146,8 +146,11 @@ Expected: `cuttle X.Y.Z (go1.27.4)`. Five paths under
 `data\cuttle\admin-password`, `state\cuttle\stats.db`,
 `state\cuttle\cuttle.log`, and `run\cuttle\control.sock`, with the
 sources `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, and
-`XDG_RUNTIME_DIR`. If the control line shows `LOCALAPPDATA` instead,
-record its source text, which says why, and continue. Checks: H3, V1.
+`XDG_RUNTIME_DIR`. The control line's source must be exactly
+`XDG_RUNTIME_DIR`. If it ends in `; no control socket`, record the
+source text, which says why, and fix the folder as the guide's
+[Files](WINDOWS.md#files-and-privacy) section describes before A9, which
+needs the socket. Checks: H3, V1.
 
 ### A5 — The configuration file and its permissions (required)
 

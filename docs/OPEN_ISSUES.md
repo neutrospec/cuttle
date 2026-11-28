@@ -1039,10 +1039,27 @@ Move resolved items to Closed with their resolving commit or evidence.
     and never checks the validate step's `env:` mapping in
     `windows-release.yml`; a drift there would go unseen, though most
     plausible drifts fail every run closed.
+  - AT-R1 (from the TASK-0041 review, minor, safety of the test helper):
+    `testenv` `inRuntimeDir` accepts, by its lexical branch, a `TMPDIR` or
+    `XDG_RUNTIME_DIR` override that leads outside the sandbox's run
+    directory through a symlink inside it; such a link to the real
+    `$TMPDIR` would let a test dial the installed service's socket. No
+    test makes one. Require the real path of the longest existing
+    ancestor to lie inside `realPath(RuntimeDir)`.
+  - AT-R2 (nit): the guide's Troubleshooting entry for `control socket
+    unavailable` does not list a missing `XDG_RUNTIME_DIR` folder.
+  - AT-R3 (nit): the 0011 Failure behavior row on a too-long socket path
+    does not cover a set but unusable `XDG_RUNTIME_DIR`.
+  - AT-R4 (nit): `checkRuntimeDirFor` reports every `os.Stat` error as
+    "missing" (ENOTDIR included), and the label now reaches the commands'
+    messages.
+  - AT-R5 (nit): serve logs WARN for an unusable `XDG_RUNTIME_DIR` but
+    ERROR, without `path`, for a too-long fallback path, and its `started`
+    line shows `control=<path>` when there is no socket.
 - Next action: orchestrator — include the open items (V5, V8, V11, V12, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R4–AJ-R6, AK-R3,
-  AK-R5, AL-R1–AL-R3, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, and AS-R1) in the
+  AK-R5, AL-R1–AL-R3, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, and AT-R1–AT-R5) in the
   briefs of the stages they affect; the producer closes each item with
   the commit that settles it. TASK-0040 settled AG-R3, AI-R1–AI-R3, and
   AQ-R1–AQ-R3; TASK-0039 settled AK-R2 (the `makePrivate`

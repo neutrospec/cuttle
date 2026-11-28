@@ -557,8 +557,15 @@ differently from the command, for example when one of them saw a variable
 that the other did not.
 
 `XDG_RUNTIME_DIR` is used only when it names a private folder, and the
-control socket path must fit in 107 bytes. When the default path is
-longer, `cuttle paths` ends the control line with
+control socket path must fit in 107 bytes. When it is set but its folder
+is missing or not private, or the path is longer, there is no control
+socket: `cuttle paths` shows the path under `XDG_RUNTIME_DIR` with the
+reason, such as `XDG_RUNTIME_DIR missing; no control socket`, cuttle runs
+without the socket, and `cuttle status`, `reload`, and `stop` fail with
+that reason. They never use the default socket in
+`%LOCALAPPDATA%\cuttle` instead, because that one belongs to the cuttle
+of the logon task. When `XDG_RUNTIME_DIR` is not set and the default
+path is longer than 107 bytes, `cuttle paths` ends the control line with
 `too long (N bytes, limit 107): no control socket`, and cuttle runs
 without the socket. The fix is a short private folder:
 
@@ -570,9 +577,13 @@ icacls C:\cuttle-run /inheritance:r /grant:r "${me}:(OI)(CI)F"
 ```
 
 Then sign out and in again, so that every window and the logon task see
-it, and check the control line of `cuttle paths`. The same fix applies
-if the socket does not work under a user folder whose name has
-characters outside A–Z, a–z, and 0–9.
+it, and check that the control line of `cuttle paths` shows
+`C:\cuttle-run\cuttle\control.sock` with the source `XDG_RUNTIME_DIR`;
+otherwise it names what to fix. The same fix applies if the socket does
+not work under a user folder whose name has characters outside A–Z,
+a–z, and 0–9. To use the default socket again, remove the variable with
+`[Environment]::SetEnvironmentVariable("XDG_RUNTIME_DIR", $null, "User")`
+and sign out and in again.
 
 > **Unverified.** The access lists that new files get, the owner of
 > files from an elevated window, a socket under a non-ASCII user folder,

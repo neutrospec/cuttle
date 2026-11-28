@@ -100,6 +100,14 @@ follow [Semantic Versioning](https://semver.org/).
   warning is logged at most once a minute.
 - The starter configuration that `cuttle init` and the first `cuttle
   serve` write marks its interface comments as macOS only.
+- An `XDG_RUNTIME_DIR` that is set to an absolute path but is missing,
+  not a private directory, or too long for the control socket no longer
+  falls back to the default socket in `$TMPDIR` (on Windows,
+  `%LOCALAPPDATA%`), which can belong to another cuttle, such as the
+  installed service. `cuttle status`, `reload`, and `stop` now exit 1
+  with the reason, `cuttle serve` runs without a control socket and logs
+  a warning, and `cuttle paths` shows the socket as unavailable. An
+  unset, empty, or relative `XDG_RUNTIME_DIR` falls back as before.
 
 ### Upgrading
 
