@@ -41,19 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0033 — M5.2 file security and the control socket
-
-- Milestone: M5.2
-- Status: review
-- Iteration: 1/3
-- Workers: implementer, isolated worktree branch; fresh reviewer
-- Base: `d52ae3d`
-- Candidate: `4139417` (tree `97e0b5f`) on the implementer's branch
-- Evidence: T0 with the Windows builds and vet, and T1, pass @ `97e0b5f`;
-  16 mutation proofs caught; H5 tests wait for M5.7's Windows CI
-- Findings: none yet; AI-R4 and Q-R1 settled by the candidate
-- Next action: reviewer — review `4139417` against design 0011 M5.2
-
 ### TASK-0034 — 0010 stage D: `bind_private`
 
 - Milestone: none
@@ -83,6 +70,11 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0033 — M5.2 file security and the control socket — landed
+  `9a26012` (one commit onto `main` after TASK-0031), gates: T0 T1 T2 @
+  `b4c5f54`, run on the landed tree; the reviewed tree `97e0b5f` passed
+  T0 and T1; iteration 1 of 3; the Windows-only H5 tests run with M5.7's
+  CI; follow-ups AK-R1–AK-R5 in OI-0006
 - TASK-0031 — 0010 stage C: `allow_remote_private` — landed `d51ccd1`
   (one commit onto `main` after TASK-0032), gates: T0 T1 T2 @ `cb6d7d5`,
   run on the landed tree; the reviewed tree `7234303` passed the same
