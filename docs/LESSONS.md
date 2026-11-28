@@ -621,3 +621,26 @@ removes entries. Append new entries at the end, oldest first.
   commit only with `GOPROXY=off` (`cmd/go/internal/modfetch/cache.go:480`,
   `readDiskStatByHash`). Check `GOPROXY` first; a fresh `GOMODCACHE`, or
   any proxy other than `off`, avoids it.
+
+### 2026-11-28 — implementer — a sandbox runtime directory that is too long
+
+- Task: TASK-0040, rehearsing the release smoke job's `cuttle serve`,
+  `cuttle status --json`, and `cuttle stop` on macOS in a sandbox with
+  `HOME` and every `XDG_*` variable set.
+- Attempts: 1, recorded because the 2026-11-25 reviewer entry on probing
+  `cuttle serve` by hand covers it and it still reached the installed
+  service.
+- What failed: `XDG_RUNTIME_DIR` was a 0700 directory in the session's
+  scratch directory, whose socket path exceeds the macOS limit of 104
+  bytes, so cuttle fell back to `$TMPDIR/cuttle/control.sock`, the
+  installed service's socket. `cuttle status --json` read the installed
+  service, `cuttle stop` sent it `POST /v1/stop` (its 0.2.0 build answered
+  `404`, so it kept running), and the sandbox `cuttle serve` exited with
+  `another cuttle instance is running`.
+- What to do instead: make the runtime directory with
+  `mktemp -d /tmp/cs.XXXXXX`, short and 0700, and before any command that
+  uses the control socket, stop unless `cuttle paths` names a control path
+  inside it: `ctl=$(cuttle paths | awk '$1 == "control" { print $2 }')`,
+  then `case $ctl in "$R"/*) ;; *) exit 1 ;; esac`. Afterwards check with
+  `launchctl print gui/$(id -u)/sh.brew.cuttle` that the service's PID and
+  run count are unchanged.

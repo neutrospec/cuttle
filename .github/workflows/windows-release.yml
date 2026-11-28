@@ -1,0 +1,451 @@
+# The Windows release assets of design 0011 D13: build the two zips and
+# SHA256SUMS with tools/release, smoke-test them on Windows x64 and Arm64,
+# attest the zips, and create a draft release. The workflow never
+# publishes a release and never changes or deletes an existing one;
+# publishing is the user's step after scripts/release-asset-check passes.
+#
+# Triggers: the push of a tag vX.Y.Z, and a dispatch with ref, a tag
+# vX.Y.Z or main, and dry_run (default true; false needs a tag). A dry run
+# builds and smoke-tests only. A dispatch runs this file from main against
+# ref, and the build uses that ref's tools/release.
+name: windows-release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "A tag vX.Y.Z, or main"
+        required: true
+        type: string
+      dry_run:
+        description: "Build and smoke-test only (false needs a tag)"
+        required: false
+        type: boolean
+        default: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+# One run per ref at a time, so that two runs for a tag cannot both find
+# no release and create one each.
+concurrency:
+  group: windows-release-${{ github.event_name == 'push' && github.ref_name || inputs.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'neutrospec/cuttle'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      ref: ${{ steps.inputs.outputs.ref }}
+      release: ${{ steps.inputs.outputs.release }}
+      version: ${{ steps.check.outputs.version }}
+      go: ${{ steps.go.outputs.version }}
+      sums_sha256: ${{ steps.digests.outputs.sums_sha256 }}
+      notes_sha256: ${{ steps.digests.outputs.notes_sha256 }}
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      # The inputs reach scripts only through environment variables and
+      # are validated before any use. A dispatch must run this file from
+      # main, whatever ref it builds: gh workflow run windows-release.yml
+      # --repo neutrospec/cuttle --ref main -f ref=<tag|main> -f dry_run=<bool>
+      # (scripts/workflow_test.go runs this step).
+      - name: Validate the inputs
+        id: inputs
+        env:
+          EVENT: ${{ github.event_name }}
+          RUN_REF: ${{ github.ref }}
+          INPUT_REF: ${{ inputs.ref }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$EVENT" = push ]; then
+            ref=${RUN_REF#refs/tags/} dry_run=false
+            if [ "$ref" = "$RUN_REF" ]; then
+              echo "::error::not a tag push"
+              exit 1
+            fi
+          elif [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$RUN_REF" != refs/heads/main ]; then
+              echo "::error::a dispatch must run the workflow of main (--ref main)"
+              exit 1
+            fi
+            ref=$INPUT_REF dry_run=$INPUT_DRY_RUN
+          else
+            echo "::error::not a tag push or a dispatch"
+            exit 1
+          fi
+          if [[ $ref =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            checkout=refs/tags/$ref
+          elif [ "$ref" = main ]; then
+            checkout=refs/heads/main
+          else
+            echo "::error::ref must be a tag vX.Y.Z or main"
+            exit 1
+          fi
+          case $dry_run in
+          true) release=false ;;
+          false) release=true ;;
+          *)
+            echo "::error::dry_run must be true or false"
+            exit 1
+            ;;
+          esac
+          if [ "$release" = true ] && [ "$ref" = main ]; then
+            echo "::error::dry_run=false needs a tag"
+            exit 1
+          fi
+          {
+            echo "ref=$ref"
+            echo "checkout=$checkout"
+            echo "release=$release"
+          } >>"$GITHUB_OUTPUT"
+          echo "ref $ref, release $release"
+
+      - name: Check out the ref
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.inputs.outputs.checkout }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # For a tag: no published release yet (drafts are checked by the
+      # release job, whose token can see them), the tag's commit on main,
+      # and its changelog section.
+      - name: Check the commit, the changelog, and published releases
+        id: check
+        env:
+          REF: ${{ steps.inputs.outputs.ref }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: neutrospec/cuttle
+        run: |
+          commit=$(git rev-parse --verify 'HEAD^{commit}')
+          main=$(git rev-parse --verify 'refs/remotes/origin/main^{commit}')
+          if [ "$REF" = main ]; then
+            if [ "$commit" != "$main" ]; then
+              echo "::error::HEAD is not origin/main"
+              exit 1
+            fi
+            version=snapshot-${commit:0:12}
+          else
+            tagged=$(git rev-parse --verify "refs/tags/$REF^{commit}")
+            if [ "$tagged" != "$commit" ]; then
+              echo "::error::HEAD is not $REF"
+              exit 1
+            fi
+            if id=$(gh api "repos/$REPO/releases/tags/$REF" --jq .id 2>"$RUNNER_TEMP/gh.err"); then
+              echo "::error::$REF already has the published release $id"
+              exit 1
+            fi
+            if ! grep -q 'HTTP 404' "$RUNNER_TEMP/gh.err"; then
+              cat "$RUNNER_TEMP/gh.err"
+              echo "::error::cannot read the release for $REF"
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "$commit" "$main"; then
+              echo "::error::$REF is not an ancestor of main"
+              exit 1
+            fi
+            version=${REF#v}
+            if ! awk -v h="## [$version]" 'index($0, h) == 1 && (length($0) == length(h) || substr($0, length(h) + 1, 1) == " ") { f = 1 } END { exit !f }' CHANGELOG.md; then
+              echo "::error::CHANGELOG.md has no section ## [$version]"
+              exit 1
+            fi
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "commit $commit, version $version"
+
+      # tools/release holds the only pin of the toolchain.
+      - name: Read the pinned Go version
+        id: go
+        run: |
+          v=$(sed -n 's/^[[:space:]]*pinnedGo[[:space:]]*=[[:space:]]*"go\([0-9.]*\)"$/\1/p' tools/release/main.go)
+          if ! [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::no pinned Go version in tools/release/main.go"
+            exit 1
+          fi
+          echo "version=$v" >>"$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+          check-latest: false
+          cache: false
+
+      - name: Vet for Windows
+        run: |
+          go version
+          GOOS=windows GOARCH=amd64 go vet ./...
+          GOOS=windows GOARCH=arm64 go vet ./...
+
+      # Builds outside the checkout, zips, writes SHA256SUMS and for a tag
+      # notes.md, and checks its own output.
+      - name: Build the assets
+        env:
+          REF: ${{ steps.inputs.outputs.ref }}
+        run: go run ./tools/release build -ref "$REF" -out "$RUNNER_TEMP/dist"
+
+      # The later jobs check these digests, so that each works on the bytes
+      # that this job built.
+      - name: Record the digests
+        id: digests
+        working-directory: ${{ runner.temp }}/dist
+        run: |
+          sums=$(sha256sum SHA256SUMS | cut -d ' ' -f 1)
+          notes=
+          if [ -f notes.md ]; then
+            notes=$(sha256sum notes.md | cut -d ' ' -f 1)
+          fi
+          {
+            echo "sums_sha256=$sums"
+            echo "notes_sha256=$notes"
+          } >>"$GITHUB_OUTPUT"
+          echo "SHA256SUMS $sums, notes.md ${notes:-none}"
+
+      # Anyone signed in can download a public repository's artifacts, so
+      # the artifact is kept for one day only.
+      - name: Upload the assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-release
+          path: ${{ runner.temp }}/dist
+          retention-days: 1
+          if-no-files-found: error
+
+  smoke:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            arch: amd64
+          - runner: windows-11-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Download the assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-release
+          path: ${{ runner.temp }}/dist
+
+      # The XDG directories are under %TEMP% on C:, because the images' D:
+      # drive, which holds RUNNER_TEMP, moves to ReFS, where AF_UNIX is
+      # unverified.
+      - name: Smoke-test cuttle
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          GO_VERSION: ${{ needs.build.outputs.go }}
+          ARCH: ${{ matrix.arch }}
+          DIST: ${{ runner.temp }}/dist
+          SUMS_SHA256: ${{ needs.build.outputs.sums_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          function Fail([string]$m) { Write-Output "::error::$m"; exit 1 }
+
+          # The operating system's architecture: PROCESSOR_ARCHITECTURE is
+          # the process's, which emulation can change.
+          $want = @{ amd64 = 'X64'; arm64 = 'Arm64' }[$env:ARCH]
+          $os = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+          if ($os -ne $want) { Fail "the runner's OS architecture is $os, not $want" }
+
+          $sums = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $env:DIST 'SHA256SUMS')).Hash.ToLower()
+          if ($sums -ne $env:SUMS_SHA256) { Fail "SHA256SUMS has SHA-256 $sums, but the build job wrote $env:SUMS_SHA256" }
+
+          $names = @("cuttle-$env:VERSION-windows-amd64.zip", "cuttle-$env:VERSION-windows-arm64.zip")
+          $lines = @([IO.File]::ReadAllText((Join-Path $env:DIST 'SHA256SUMS')) -split "`n" | Where-Object { $_ -ne '' })
+          if ($lines.Count -ne 2) { Fail "SHA256SUMS has $($lines.Count) lines, not 2" }
+          for ($i = 0; $i -lt 2; $i++) {
+            $hash, $name = $lines[$i] -split '  ', 2
+            if ($name -ne $names[$i]) { Fail "SHA256SUMS line $($i + 1) names $name, not $($names[$i])" }
+            $got = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $env:DIST $name)).Hash.ToLower()
+            if ($got -ne $hash) { Fail "$name has SHA-256 $got, but SHA256SUMS lists $hash" }
+          }
+          'SHA256SUMS: both zips match'
+
+          $base = Join-Path $env:TEMP 'cuttle-smoke'
+          $bin = Join-Path $base 'bin'
+          New-Item -ItemType Directory -Force $bin | Out-Null
+          Expand-Archive -LiteralPath (Join-Path $env:DIST "cuttle-$env:VERSION-windows-$env:ARCH.zip") -DestinationPath $bin
+          $entries = (Get-ChildItem -LiteralPath $bin | Sort-Object Name | ForEach-Object Name) -join ', '
+          if ($entries -ne 'cuttle.exe, LICENSE, README.txt') { Fail "the zip holds $entries" }
+          $cuttle = Join-Path $bin 'cuttle.exe'
+
+          $env:XDG_CONFIG_HOME = Join-Path $base 'config'
+          $env:XDG_DATA_HOME = Join-Path $base 'data'
+          $env:XDG_STATE_HOME = Join-Path $base 'state'
+          $env:XDG_RUNTIME_DIR = Join-Path $base 'run'
+          New-Item -ItemType Directory -Force $env:XDG_RUNTIME_DIR | Out-Null
+          $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+          icacls $env:XDG_RUNTIME_DIR /inheritance:r /grant:r "${me}:(OI)(CI)F" | Out-Null
+          if ($LASTEXITCODE -ne 0) { Fail "icacls on the runtime directory exited $LASTEXITCODE" }
+
+          $v = (& $cuttle version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $v -ne "cuttle $env:VERSION (go$env:GO_VERSION)") { Fail "cuttle version printed '$v' (exit $LASTEXITCODE)" }
+          $v
+
+          & $cuttle init
+          if ($LASTEXITCODE -ne 0) { Fail "cuttle init exited $LASTEXITCODE" }
+          & $cuttle check
+          if ($LASTEXITCODE -ne 0) { Fail "cuttle check exited $LASTEXITCODE after cuttle init" }
+
+          # Authenticated Users (S-1-5-11) with modify access is refused.
+          $cfg = Join-Path $env:XDG_CONFIG_HOME 'cuttle\config.toml'
+          icacls $cfg /grant '*S-1-5-11:(M)' | Out-Null
+          if ($LASTEXITCODE -ne 0) { Fail "icacls /grant exited $LASTEXITCODE" }
+          & $cuttle check
+          if ($LASTEXITCODE -ne 1) { Fail "cuttle check exited $LASTEXITCODE with the S-1-5-11 grant, not 1" }
+          icacls $cfg /remove:g '*S-1-5-11' | Out-Null
+          if ($LASTEXITCODE -ne 0) { Fail "icacls /remove:g exited $LASTEXITCODE" }
+          & $cuttle check
+          if ($LASTEXITCODE -ne 0) { Fail "cuttle check exited $LASTEXITCODE after the grant was removed" }
+
+          [IO.File]::WriteAllText($cfg, "name = `"cuttle-smoke`"`n`n[proxy]`nlisten = [`"127.0.0.1:18128`"]`ndefault = `"block`"`n`n[admin]`nlisten = `"`"`n")
+          & $cuttle check
+          if ($LASTEXITCODE -ne 0) { Fail "cuttle check exited $LASTEXITCODE for the block configuration" }
+
+          $p = Start-Process -FilePath $cuttle -ArgumentList 'serve' -PassThru -NoNewWindow `
+            -RedirectStandardOutput (Join-Path $base 'serve.out') -RedirectStandardError (Join-Path $base 'serve.err')
+          $null = $p.Handle
+          $bound = $false
+          for ($i = 0; $i -lt 100 -and -not $bound; $i++) {
+            if ($p.HasExited) { Fail "cuttle serve exited with $($p.ExitCode)" }
+            $out = & $cuttle status --json 2>$null | Out-String
+            if ($LASTEXITCODE -eq 0) {
+              $bound = @((ConvertFrom-Json $out).listeners | Where-Object { $_.address -eq '127.0.0.1:18128' -and $_.state -eq 'bound' }).Count -eq 1
+            }
+            if (-not $bound) { Start-Sleep -Milliseconds 200 }
+          }
+          if (-not $bound) { Fail "the listener 127.0.0.1:18128 was not bound within 20 s" }
+
+          $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+          $code = (& $curl -s -o NUL -w '%{http_connect}' -x http://127.0.0.1:18128 https://blocked.example/ | Out-String).Trim()
+          if ($code -ne '403') { Fail "a CONNECT through cuttle got '$code', not 403" }
+          'CONNECT: 403'
+
+          $out = & $cuttle status --json | Out-String
+          if ($LASTEXITCODE -ne 0) { Fail "cuttle status --json exited $LASTEXITCODE" }
+          $st = ConvertFrom-Json $out
+          if ($st.stats -ne 'enabled') { Fail "stats is '$($st.stats)': $($st.stats_error)" }
+          'stats: enabled'
+
+          & $cuttle stop
+          if ($LASTEXITCODE -ne 0) { Fail "cuttle stop exited $LASTEXITCODE" }
+          if (-not $p.WaitForExit(10000)) { Fail "cuttle serve still runs 10 s after cuttle stop" }
+          if ($p.ExitCode -ne 0) { Fail "cuttle serve exited with $($p.ExitCode)" }
+          $log = Join-Path $env:XDG_STATE_HOME 'cuttle\cuttle.log'
+          $last = Get-Content -LiteralPath $log | Where-Object { $_.Trim() -ne '' } | Select-Object -Last 1
+          if ($last -notmatch '(^| )msg=stopped( |$)') { Fail "the log does not end with msg=stopped" }
+          'stop: exit 0, the log ends with msg=stopped'
+          'smoke: pass'
+          exit 0
+
+      - name: Show the log after a failure
+        if: failure()
+        shell: pwsh
+        run: |
+          $base = Join-Path $env:TEMP 'cuttle-smoke'
+          foreach ($f in 'state\cuttle\cuttle.log', 'serve.out', 'serve.err') {
+            $p = Join-Path $base $f
+            if (Test-Path -LiteralPath $p) { "== $f"; Get-Content -LiteralPath $p -Tail 40 }
+          }
+
+  attest:
+    needs: [build, smoke]
+    if: needs.build.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-release
+          path: dist
+
+      - name: Check the build job's digests
+        working-directory: dist
+        env:
+          SUMS_SHA256: ${{ needs.build.outputs.sums_sha256 }}
+        run: |
+          echo "$SUMS_SHA256  SHA256SUMS" | sha256sum --strict --check
+          sha256sum --strict --check SHA256SUMS
+
+      - name: Attest the zips
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/cuttle-${{ needs.build.outputs.version }}-windows-amd64.zip
+            dist/cuttle-${{ needs.build.outputs.version }}-windows-arm64.zip
+
+  release:
+    needs: [build, attest]
+    if: needs.build.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      REPO: neutrospec/cuttle
+      TAG: ${{ needs.build.outputs.ref }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - name: Download the assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-release
+          path: dist
+
+      - name: Check the build job's digests
+        working-directory: dist
+        env:
+          SUMS_SHA256: ${{ needs.build.outputs.sums_sha256 }}
+          NOTES_SHA256: ${{ needs.build.outputs.notes_sha256 }}
+        run: |
+          printf '%s  SHA256SUMS\n%s  notes.md\n' "$SUMS_SHA256" "$NOTES_SHA256" | sha256sum --strict --check
+          sha256sum --strict --check SHA256SUMS
+
+      # Every release, drafts included, which only a token with write
+      # access lists. Any release for the tag stops the job unchanged.
+      - name: Refuse a tag that has a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::not a release tag"
+            exit 1
+          fi
+          # shellcheck disable=SC2016 # $ENV.TAG is jq, which reads TAG from the environment
+          found=$(gh api --paginate "repos/$REPO/releases" --jq '.[] | select(.tag_name == $ENV.TAG) | .id')
+          if [ -n "$found" ]; then
+            echo "::error::$TAG already has the release(s) ${found//$'\n'/ }; nothing was changed"
+            exit 1
+          fi
+
+      # --verify-tag fails instead of creating a missing tag.
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" --repo "$REPO" --draft --verify-tag --title "cuttle $VERSION" \
+            --notes-file dist/notes.md \
+            "dist/cuttle-$VERSION-windows-amd64.zip" "dist/cuttle-$VERSION-windows-arm64.zip" dist/SHA256SUMS

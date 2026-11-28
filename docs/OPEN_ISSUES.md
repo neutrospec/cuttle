@@ -876,6 +876,26 @@ Move resolved items to Closed with their resolving commit or evidence.
     decision is tested with an injected user ID (`sysx.TestCheckMode`),
     and its wording through the hook (`TestPasswordFileProblems`). P-R7:
     0002 D1 lists `golang.org/x/sys`, a direct requirement since M5.1.
+  - TASK-0040 (design 0011 M5.6) settled AG-R3, AI-R1–AI-R3, and
+    AQ-R1–AQ-R3. AG-R3: the release procedure (0011 D13 and 0006 D8)
+    requires the hash that the tester reports from A3 to equal that zip's
+    line of the kept `SHA256SUMS`. AI-R1: 0007 D7 and the AGENTS.md tier
+    table run T1 for every change under `scripts/` or `tools/release`.
+    AI-R2: `TestBinaryScan` has a binary of another toolchain, made by
+    changing the Go version in a copy. AI-R3: `scripts/binary-scan` sets
+    `GOWORK=off` and runs `git status --porcelain --untracked-files=normal`,
+    with a tree under a `go.work` and a hidden untracked file in
+    `TestBinaryScan`. AQ-R1: 0011 D11's Remove section describes the
+    guide's block for `XDG_*` variables. AQ-R2: A24's pre-check lists
+    `XDG_*` variables and skips A24 and A22 when it finds one. AQ-R3: the
+    guide's variable Remove block uses `-LiteralPath` and skips a value
+    that is not an absolute path; A22 step 4 quotes
+    `rule[1].check_invalid: unknown key`; A9's QuickEdit part and the
+    guide's note use `http://127.0.0.1:9/`, which cuttle refuses itself
+    with `502` after the decision line; A24 part 2 says where to
+    continue; the checklist's Conventions note, the "line 75 note" the
+    finding names, covers A24; and the release procedure and D15 send the
+    guide's link at the tag.
   - TASK-0034 (design 0010 stage D) settled AF-R1 and AF-R5–AF-R8.
     AF-R1: every gateway reply other than the default route, a clone or
     a specific route, is compared by next hop with the unscoped default
@@ -1014,13 +1034,18 @@ Move resolved items to Closed with their resolving commit or evidence.
     run; optionally exit 1 on one.
   - AR-R5 (nit): `cmd/cuttle/notsynced_test.go` repeats the
     `testenv.NoDirSyncFailure` text as a literal.
+  - AS-R1 (from the TASK-0040 re-check, nit): `TestReleaseWorkflowInputs`
+    supplies `EVENT`, `RUN_REF`, `INPUT_REF`, and `INPUT_DRY_RUN` itself
+    and never checks the validate step's `env:` mapping in
+    `windows-release.yml`; a drift there would go unseen, though most
+    plausible drifts fail every run closed.
 - Next action: orchestrator — include the open items (V5, V8, V11, V12, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
-  X-R1–X-R5, Z-R7, AE-R1, AG-R3, AI-R1–AI-R3, AJ-R2, AJ-R4–AJ-R6, AK-R3,
-  AK-R5, AL-R1–AL-R3, AM-R2, AP-R1–AP-R2, AQ-R1–AQ-R3, and
-  AR-R1–AR-R5) in the
+  X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R4–AJ-R6, AK-R3,
+  AK-R5, AL-R1–AL-R3, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, and AS-R1) in the
   briefs of the stages they affect; the producer closes each item with
-  the commit that settles it. TASK-0039 settled AK-R2 (the `makePrivate`
+  the commit that settles it. TASK-0040 settled AG-R3, AI-R1–AI-R3, and
+  AQ-R1–AQ-R3; TASK-0039 settled AK-R2 (the `makePrivate`
   half), AK-R4, AN-R4, AO-R1, and AO-R2; TASK-0038 settled AN-R1–AN-R3;
   TASK-0036 settled AJ-R3 and AM-R1;
   TASK-0035 settled AJ-R1, AK-R1, Q-R8, and

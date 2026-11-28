@@ -1,0 +1,364 @@
+#!/bin/sh
+# The release asset check of design 0011 D13: checks the Windows assets of
+# a GitHub release of neutrospec/cuttle before and after publication, which
+# scripts/publish-scan does not see.
+#
+#   sh scripts/release-asset-check [--show] [--dispatched] vX.Y.Z                           the draft
+#   sh scripts/release-asset-check [--show] [--dispatched] --published vX.Y.Z <SHA256SUMS> after publication
+#   sh scripts/release-asset-check [--show] --dir <directory> vX.Y.Z <tree>                 offline, for tests
+#
+# Run it with sh from the main checkout's root, which holds .env and is
+# the repository whose tag, origin, and LICENSE it reads; with --dir,
+# <tree> is that repository, and <directory> holds what tools/release
+# build wrote: the two zips, SHA256SUMS, and notes.md, the release body.
+# --published also requires the release's SHA256SUMS to equal the given
+# file: the one that the draft check kept and the tester's hashes matched,
+# and the release to be immutable (design 0011 Q4). --dispatched is for a
+# draft that a dispatch of the workflow on main made, after a workflow
+# defect, rather than the tag's push; its attestations name main.
+#
+# Precondition: the tag's push has had its post-push scripts/publish-scan
+# of origin, which covers cuttle's own strings (AGENTS.md). Then:
+#
+#   1. the tag on origin is the tag here, and its commit is an ancestor of
+#      origin's main; exactly one release has the tag, a draft (or with
+#      --published a published, immutable release) titled "cuttle X.Y.Z"
+#      with exactly the two zips and SHA256SUMS, which are downloaded
+#   2. SHA256SUMS lists the zips, and each zip holds exactly cuttle.exe,
+#      LICENSE, and README.txt, which are extracted
+#   3. tools/release verify passes for each cuttle.exe, and each LICENSE
+#      is the tag's
+#   4. a detached temporary worktree at the tag, removed on exit
+#   5. the text scan: no pattern match in README.txt, LICENSE, SHA256SUMS,
+#      the release title and body, the asset names, or go version -m
+#   6. scripts/binary-scan of each cuttle.exe with the worktree as its
+#      tree exits 0
+#   7. as an observation only (V13): tools/release build in the worktree
+#      with the local toolchain, and whether each cuttle.exe and zip is
+#      byte-identical to the release's
+#   8. gh attestation verify for each zip, signed by windows-release.yml
+#      on a GitHub-hosted runner, for the source refs/tags/vX.Y.Z at the
+#      tag's commit, or with --dispatched for refs/heads/main (not with
+#      --dir)
+#
+# Inputs, read from the environment or else from the single variable of
+# that name in ./.env, as scripts/binary-scan reads its own:
+#
+#   CUTTLE_PUBLISH_SCAN_PATTERNS   one extended regular expression, matched
+#                                  case-insensitively; must not be empty
+#   CUTTLE_RELEASE_ACCEPTED_TEXTS  texts the binary scan's triage accepted,
+#                                  separated by ";" or newlines; may be
+#                                  empty
+#
+# CUTTLE_GH names the gh binary (default gh), for tests. Every match uses
+# /usr/bin/grep -a -i -E in the C locale. The output holds counts only;
+# --show prints the matching lines and texts behind a finding to stderr,
+# for the operator's terminal. Never record a matched text or the pattern:
+# tracked records name a generic description and a count (design 0011
+# D13, triage).
+#
+# Exit status: 0 with "release asset check: pass" when steps 1-6 and 8
+# pass; 1 for a finding; 2 for a usage or setup error, such as a missing,
+# unreadable, or empty input, an empty or invalid pattern, or a failing
+# command. The EXIT trap turns every status but a deliberate finding into
+# 2, so no error passes.
+set -eu
+
+# Variables that point git at another repository would make the checks
+# read something else (OI-0004 K-review F2).
+unset GIT_DIR GIT_WORK_TREE GIT_IMPLICIT_WORK_TREE GIT_COMMON_DIR \
+	GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
+	GIT_GRAFT_FILE GIT_REPLACE_REF_BASE GIT_NO_REPLACE_OBJECTS \
+	GIT_SHALLOW_FILE GIT_NAMESPACE GIT_PREFIX GIT_CONFIG \
+	GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_CEILING_DIRECTORIES \
+	GIT_DISCOVERY_ACROSS_FILESYSTEM
+
+export LC_ALL=C GOTOOLCHAIN=local GOWORK=off GIT_TERMINAL_PROMPT=0
+grep=/usr/bin/grep
+slug=neutrospec/cuttle
+workflow=$slug/.github/workflows/windows-release.yml
+finding=0 d='' wt='' repo=''
+cleanup() {
+	if [ -n "$wt" ]; then
+		git -C "$repo" worktree remove --force "$wt" >/dev/null 2>&1 || true
+	fi
+	if [ -n "$d" ]; then
+		# The rebuild's module cache is read-only.
+		chmod -R u+w "$d" 2>/dev/null || true
+		rm -rf "$d"
+		[ -z "$wt" ] || git -C "$repo" worktree prune >/dev/null 2>&1 || true
+	fi
+}
+trap 'rc=$?; cleanup; [ "$rc" -eq 0 ] || [ "$finding" -eq 1 ] || rc=2; exit "$rc"' EXIT
+trap 'exit 2' HUP INT TERM
+die() {
+	echo "release-asset-check: $*" >&2
+	exit 2
+}
+fail() {
+	echo "release-asset-check: FAIL: $*" >&2
+	finding=1
+	exit 1
+}
+usage() {
+	die "usage: sh scripts/release-asset-check [--show] [--dispatched] vX.Y.Z | [--show] [--dispatched] --published vX.Y.Z <SHA256SUMS> | [--show] --dir <directory> vX.Y.Z <tree>"
+}
+
+show='' dispatched=0
+while :; do
+	case ${1-} in
+	--show) show=--show ;;
+	--dispatched) dispatched=1 ;;
+	*) break ;;
+	esac
+	shift
+done
+mode=draft kept='' src='' tree=''
+case ${1-} in
+--published)
+	[ "$#" -eq 3 ] || usage
+	mode=published tag=$2 kept=$3
+	;;
+--dir)
+	[ "$#" -eq 4 ] || usage
+	[ "$dispatched" -eq 0 ] || usage
+	mode=dir src=$2 tag=$3 tree=$4
+	;;
+-*) usage ;;
+*)
+	[ "$#" -eq 1 ] || usage
+	tag=$1
+	;;
+esac
+expr "x$tag" : 'xv[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$' >/dev/null || die "not a release tag vX.Y.Z: $tag"
+version=${tag#v}
+
+[ -x "$grep" ] || die "$grep is missing"
+command -v go >/dev/null || die "no go on PATH"
+command -v git >/dev/null || die "no git on PATH"
+gh=${CUTTLE_GH:-gh}
+if [ "$mode" != dir ]; then
+	command -v "$gh" >/dev/null || die "no $gh on PATH"
+	repo=.
+else
+	[ -d "$src" ] || die "$src is not a directory"
+	repo=$tree
+fi
+if [ "$mode" = published ]; then
+	[ -f "$kept" ] && [ -r "$kept" ] && [ -s "$kept" ] || die "$kept is not a readable, non-empty file"
+fi
+top=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null) || die "$repo is not a git checkout"
+root=$(cd "$(dirname "$0")/.." && pwd) || die "cannot find the script's checkout"
+[ -f "$root/tools/release/main.go" ] || die "$root has no tools/release"
+
+# setting NAME: the environment's value, else the one in ./.env, read in a
+# subshell, as scripts/binary-scan reads its inputs.
+setting() {
+	eval "v=\${$1-}"
+	if [ -z "$v" ] && [ -f .env ]; then
+		v=$(
+			. ./.env >/dev/null 2>&1 || exit 2
+			eval "printf '%s' \"\${$1-}\""
+		) || die "cannot read $1 from ./.env"
+	fi
+	printf '%s' "$v"
+}
+p=$(setting CUTTLE_PUBLISH_SCAN_PATTERNS)
+[ -n "$p" ] || die "CUTTLE_PUBLISH_SCAN_PATTERNS is empty or unset"
+rc=0
+printf '' | "$grep" -a -i -E -e "$p" >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 1 ] || die "CUTTLE_PUBLISH_SCAN_PATTERNS does not compile"
+accepted=$(setting CUTTLE_RELEASE_ACCEPTED_TEXTS)
+# The binary scan gets the same inputs.
+CUTTLE_PUBLISH_SCAN_PATTERNS=$p CUTTLE_RELEASE_ACCEPTED_TEXTS=$accepted
+export CUTTLE_PUBLISH_SCAN_PATTERNS CUTTLE_RELEASE_ACCEPTED_TEXTS
+
+d=$(mktemp -d) || die "mktemp failed"
+(cd "$root" && go build -o "$d/release" ./tools/release) || die "cannot build tools/release"
+
+# tool STEP ARGS...: runs tools/release; its 1 is a finding of STEP.
+tool() {
+	step=$1
+	shift
+	rc=0
+	"$d/release" "$@" || rc=$?
+	case $rc in
+	0) ;;
+	1) fail "$step" ;;
+	*) die "tools/release $1 failed in $step" ;;
+	esac
+}
+
+# 1. The tag, origin, and the release.
+commit=$(git -C "$repo" rev-parse --verify --quiet "refs/tags/$tag^{commit}") || die "no tag $tag in $top"
+git -C "$repo" ls-remote origin >"$d/remote" || die "git ls-remote origin failed"
+awk -v t="refs/tags/$tag" '$2 == t || $2 == t "^{}" { r = $1 } END { print r }' "$d/remote" >"$d/rtag" || die "awk failed"
+awk '$2 == "refs/heads/main" { print $1 }' "$d/remote" >"$d/rmain" || die "awk failed"
+rtag=$(cat "$d/rtag") rmain=$(cat "$d/rmain")
+[ -n "$rmain" ] || die "origin has no main"
+[ -n "$rtag" ] || fail "origin has no tag $tag"
+# A peeled annotated tag comes after the tag object, so rtag is a commit.
+[ "$rtag" = "$commit" ] || fail "origin's $tag is $rtag, not $commit as here"
+git -C "$repo" cat-file -e "$rmain^{commit}" 2>/dev/null || die "origin's main $rmain is not here; fetch origin first"
+rc=0
+git -C "$repo" merge-base --is-ancestor "$commit" "$rmain" || rc=$?
+case $rc in
+0) ;;
+1) fail "$tag ($commit) is not an ancestor of origin's main ($rmain)" ;;
+*) die "git merge-base failed" ;;
+esac
+echo "tag: $tag is $commit, on origin and an ancestor of origin's main"
+
+mkdir "$d/rel" "$d/x" || die "mkdir failed"
+if [ "$mode" = dir ]; then
+	assets=$src
+	printf 'cuttle %s\n' "$version" >"$d/rel/title" || die "cannot write the title"
+else
+	"$gh" api --paginate "repos/$slug/releases" >"$d/releases.json" || die "gh api failed for the releases"
+	rm -r "$d/rel"
+	tool "step 1, the release" release -tag "$tag" -state "$mode" -dir "$d/rel" "$d/releases.json"
+	assets=$d/assets
+	mkdir "$assets" || die "mkdir failed"
+	while read -r id name _; do
+		"$gh" api -H 'Accept: application/octet-stream' "repos/$slug/releases/assets/$id" >"$assets/$name" ||
+			die "gh api failed to download $name"
+	done <"$d/rel/assets"
+fi
+
+# 2. Checksums and contents.
+if [ "$mode" = dir ]; then
+	tool "step 2, checksums and contents" check-assets -version "$version" -notes -dir "$assets" -out "$d/x"
+	cp "$src/notes.md" "$d/rel/body" || die "cannot copy notes.md"
+else
+	tool "step 2, checksums and contents" check-assets -version "$version" -digests "$d/rel/assets" \
+		-dir "$assets" -out "$d/x"
+fi
+if [ "$mode" = published ]; then
+	rc=0
+	cmp -s "$kept" "$assets/SHA256SUMS" || rc=$?
+	case $rc in
+	0) echo "SHA256SUMS: equal to $kept" ;;
+	1) fail "the published SHA256SUMS differs from $kept" ;;
+	*) die "cmp failed" ;;
+	esac
+fi
+
+# 3. Build info and LICENSE.
+git -C "$repo" show "$commit:LICENSE" >"$d/LICENSE" || die "cannot read LICENSE at $tag"
+for arch in amd64 arm64; do
+	tool "step 3, build info" verify -ref "$tag" -commit "$commit" -arch "$arch" "$d/x/$arch/cuttle.exe"
+	rc=0
+	cmp -s "$d/LICENSE" "$d/x/$arch/LICENSE" || rc=$?
+	case $rc in
+	0) ;;
+	1) fail "LICENSE in the $arch zip is not the one at $tag" ;;
+	*) die "cmp failed" ;;
+	esac
+done
+
+# 4. The worktree.
+git -C "$repo" worktree add --quiet --detach "$d/wt" "$commit" || die "git worktree add failed"
+wt=$d/wt
+
+# 5. The text scan.
+{
+	printf '%s\n' "cuttle-$version-windows-amd64.zip" "cuttle-$version-windows-arm64.zip" SHA256SUMS
+} >"$d/names" || die "cannot write the asset names"
+for arch in amd64 arm64; do
+	go version -m "$d/x/$arch/cuttle.exe" >"$d/goversion-$arch" || die "go version -m failed for $arch"
+done
+total=0 inputs=0
+# scan LABEL FILE: counts the lines of FILE that match.
+scan() {
+	rc=0
+	"$grep" -a -i -E -e "$p" "$2" >"$d/hits" || rc=$?
+	[ "$rc" -le 1 ] || die "grep failed on $1"
+	n=$(wc -l <"$d/hits" | tr -d ' ') || die "wc failed"
+	total=$((total + n)) inputs=$((inputs + 1))
+	if [ "$n" -ne 0 ]; then
+		echo "text scan: $1: $n"
+		[ -z "$show" ] || sed "s|^|$1: |" "$d/hits" >&2
+	fi
+}
+for arch in amd64 arm64; do
+	scan "README.txt ($arch)" "$d/x/$arch/README.txt"
+	scan "LICENSE ($arch)" "$d/x/$arch/LICENSE"
+	scan "go version -m ($arch)" "$d/goversion-$arch"
+done
+scan SHA256SUMS "$assets/SHA256SUMS"
+scan title "$d/rel/title"
+scan body "$d/rel/body"
+scan "asset names" "$d/names"
+echo "text scan: $total matching lines in $inputs inputs"
+[ "$total" -eq 0 ] || fail "step 5, the text scan found $total matching lines"
+
+# 6. The binary scan.
+for arch in amd64 arm64; do
+	rc=0
+	# shellcheck disable=SC2086 # $show is --show or empty
+	sh "$root/scripts/binary-scan" $show "$d/x/$arch/cuttle.exe" "$arch" "$wt" >"$d/scan" || rc=$?
+	sed "s/^/binary scan ($arch): /" "$d/scan" || die "sed failed"
+	case $rc in
+	0) ;;
+	1) fail "step 6, the binary scan of the $arch binary has a finding" ;;
+	*) die "the binary scan of the $arch binary failed" ;;
+	esac
+done
+
+# 7. Reproduce, as an observation (V13). With GOPROXY=off, go repeats the
+# pseudo-version that a build before the tag left in GOMODCACHE (design
+# 0011 D13, Build flags). The rebuild therefore gets an empty module
+# cache, filled from the existing one as a file proxy ahead of the
+# configured proxy, so GOPROXY is never off alone.
+modcache=$(go env GOMODCACHE) || die "go env failed"
+goproxy=$(go env GOPROXY) || die "go env failed"
+rc=0
+(cd "$wt" && GOMODCACHE="$d/modcache" GOPROXY="file://$modcache/cache/download,$goproxy" \
+	go run ./tools/release build -ref "$tag" -out "$d/rebuild") >"$d/rebuild.log" 2>&1 || rc=$?
+if [ "$rc" -ne 0 ]; then
+	echo "reproduce: the local build failed (exit $rc); not reproduced:"
+	tail -n 5 "$d/rebuild.log" >&2 || true
+else
+	rc=0
+	"$d/release" check-assets -version "$version" -notes -dir "$d/rebuild" -out "$d/rx" >/dev/null || rc=$?
+	if [ "$rc" -ne 0 ]; then
+		echo "reproduce: the local build's assets fail their check; not reproduced"
+	else
+		for arch in amd64 arm64; do
+			z=cuttle-$version-windows-$arch.zip
+			b=differs zz=differs
+			if cmp -s "$d/x/$arch/cuttle.exe" "$d/rx/$arch/cuttle.exe"; then b=identical; fi
+			if cmp -s "$assets/$z" "$d/rebuild/$z"; then zz=identical; fi
+			echo "reproduce ($arch): cuttle.exe $b, zip $zz"
+		done
+	fi
+fi
+
+# 8. Attestations. A tag's push signs for the tag and its commit; a
+# dispatch on main signs for main, whatever ref it built (design 0011 D13).
+if [ "$mode" != dir ]; then
+	if [ "$dispatched" -eq 1 ]; then
+		set -- --source-ref refs/heads/main
+		source="a dispatch on main"
+	else
+		set -- --source-ref "refs/tags/$tag" --source-digest "$commit"
+		source="refs/tags/$tag at $commit"
+	fi
+	for arch in amd64 arm64; do
+		z=cuttle-$version-windows-$arch.zip
+		rc=0
+		"$gh" attestation verify "$assets/$z" --repo "$slug" --signer-workflow "$workflow" \
+			--deny-self-hosted-runners "$@" >"$d/attestation" 2>&1 || rc=$?
+		if [ "$rc" -ne 0 ]; then
+			tail -n 5 "$d/attestation" >&2 || true
+			fail "step 8, the attestation of $z does not verify for $source"
+		fi
+		echo "attestation: $z verified, built from $source"
+	done
+fi
+
+if [ "$mode" = draft ]; then
+	echo "SHA256SUMS of the draft, to keep:"
+	cat "$assets/SHA256SUMS"
+fi
+echo "release asset check: pass"

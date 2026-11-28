@@ -18,7 +18,8 @@ control socket rules of D4, and M5.3 (TASK-0035) `cuttle stop` and
 `POST /v1/stop` (D3, D4), the crash file and the stop request's drain
 (D5, D6), and rotation that closes first (D7), on both platforms where
 they apply, and M5.4 (TASK-0036) the refusal of `cuttle interfaces` on
-Windows (D3) and `open files  n/a` (D4).
+Windows (D3) and `open files  n/a` (D4). M5.6 (TASK-0040) added the
+Windows release assets to the release procedure (D8).
 
 ## Context
 
@@ -829,6 +830,70 @@ for `neutrospec/cuttle` in AGENTS.md:
 
 The tap never receives `vX.Y.Z` tags; they belong to `neutrospec/cuttle`.
 
+#### Windows release assets
+
+Every tag `vX.Y.Z` also gets a GitHub release of `neutrospec/cuttle` with
+the Windows zips and `SHA256SUMS`
+([0011 D13](0011-windows-platform.md#d13-release-assets)). The tap's steps
+above do not change and may run alongside these. Each push, workflow
+dispatch, publication, and draft deletion needs the user's approval at the
+time. Every dispatch of the workflow runs its file from `main`, which
+the workflow enforces:
+
+```sh
+gh workflow run windows-release.yml --repo neutrospec/cuttle --ref main -f ref=<tag|main> -f dry_run=<bool>
+```
+
+A dry run (`-f ref=main -f dry_run=true`, or a tag with `dry_run=true`)
+builds and smoke-tests only.
+
+1. Before the tag: `CHANGELOG.md` has the version's section, and the
+   commit to tag is on `main` and has passed T0 including the Windows
+   cross-checks. Before the first Windows release, the user sets the
+   repository's default workflow permission to read and enables
+   immutable releases.
+2. The approved push of `vX.Y.Z`, followed by its post-push
+   `scripts/publish-scan` of `origin`, starts `windows-release.yml`, which
+   builds, smoke-tests on `windows-2025` and `windows-11-arm`, attests,
+   and creates a draft. It never publishes and never changes an existing
+   release.
+3. From the main checkout's root, run
+   `sh scripts/release-asset-check vX.Y.Z`; it must pass. Download the
+   draft's assets into the orchestrator's scratch directory with
+   `gh release download vX.Y.Z --repo neutrospec/cuttle --dir <scratch>/vX.Y.Z`;
+   their `SHA256SUMS` must equal the one that the check printed, and is
+   the kept `SHA256SUMS`. The orchestrator records its two lines in the
+   task entry; hashes are not private.
+4. When [0011 D15](0011-windows-platform.md#d15-outside-tester-and-milestone-close)
+   asks for it, as for the first Windows release: the user sends the zip
+   for the tester's machine, the kept `SHA256SUMS`, and the link of the
+   guide at the tag,
+   `https://github.com/neutrospec/cuttle/blob/vX.Y.Z/docs/WINDOWS.md`, to
+   the outside tester. The hash that the tester reports from checklist
+   step A3 must equal that zip's line of the kept `SHA256SUMS`, and Part A
+   must pass.
+5. With the user's approval, publish the draft with
+   `gh release edit vX.Y.Z --repo neutrospec/cuttle --draft=false`.
+6. Run
+   `sh scripts/release-asset-check --published vX.Y.Z <scratch>/vX.Y.Z/SHA256SUMS`;
+   it must pass, which requires the published release to be immutable.
+
+A failed workflow run leaves no release or only a draft. A defect in the
+workflow is fixed on `main`, any draft that the failed run left is
+deleted, and the tag is dispatched again with `-f ref=vX.Y.Z
+-f dry_run=false`. That run's attestations name `main` and main's commit
+rather than the tag's, so steps 3 and 6 for its draft add `--dispatched`
+to the asset check. A defect in the tagged tree ships as the next patch
+version, and the tag stays. A
+draft is deleted only by the user on the release page, or by the
+orchestrator with the user's approval, for the release ID that the
+releases listing gives for the tag, which the asset check also prints:
+`gh api repos/neutrospec/cuttle/releases/<id> --jq .draft` must
+print `true`, then `gh api -X DELETE repos/neutrospec/cuttle/releases/<id>`.
+Never by tag name, never with the tag, and never for a published release.
+Agents never upload or replace release assets and never create a release
+outside the workflow.
+
 ## Acceptance criteria
 
 | ID | Criterion | Check |
@@ -846,6 +911,7 @@ The tap never receives `vX.Y.Z` tags; they belong to `neutrospec/cuttle`.
 | P11 | With `XDG_STATE_HOME` in `cuttle.env`, the service uses that state directory after `brew services restart`. | T2 at M3 |
 | P12 | Under the service, the application log rotates and `var/log/cuttle.log` holds only start-up output. | T2 at M3 |
 | P13 | After `publish.yml`, `brew install neutrospec/tap/cuttle` on a clean runner pours `arm64_sequoia` on `macos-15` and `arm64_tahoe` on `macos-26` and `xcode-27`, installs no `go` and no formula besides cuttle, prints the release version, passes `brew test`, and verifies the attestation. | T2 at each release: the tap's `install-check.yml` (D8, release procedure, step 5) |
+| P14 | Each tag's Windows release assets: [0011 H17][d11-ac]. | Post-landing and at each release (D8, Windows release assets) |
 
 ## Assumptions
 

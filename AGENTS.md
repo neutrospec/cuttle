@@ -237,6 +237,18 @@ truth. On resume, reconcile the board with them before acting.
   to a scratch bare repository and run `scripts/publish-scan` on it with
   the untracked `.env`, then run it on the remote after the push. Only the
   matches that [OI-0004](docs/OPEN_ISSUES.md) accepts may remain.
+- GitHub releases of `neutrospec/cuttle` are drafts that only
+  `windows-release.yml` creates, from a pushed tag or an approved
+  dispatch. A draft is tested by the outside tester when
+  [design 0011 D15](docs/design/0011-windows-platform.md#d15-outside-tester-and-milestone-close)
+  asks for it, and published with the user's approval after
+  `scripts/release-asset-check` passes on it; the check runs again after
+  publication with the kept `SHA256SUMS`. The steps are in the
+  [Windows release assets](docs/design/0006-packaging-paths-and-lifecycle.md#windows-release-assets)
+  procedure. Agents never upload or replace release assets, never create
+  a release outside the workflow, never delete a published release, and
+  delete a draft only by the approved step of
+  [design 0011 D13](docs/design/0011-windows-platform.md#d13-release-assets).
 - The tap `neutrospec/homebrew-tap` receives from agents only commits to
   `main` and one pull request branch `bump-cuttle-X.Y.Z` per release. Its
   `publish.yml` creates the `cuttle-X.Y.Z` release and tag and deletes
@@ -265,7 +277,7 @@ for the affected tiers. Report failed, skipped, and unrun checks explicitly.
 | Tier | Trigger | Evidence |
 | --- | --- | --- |
 | T0 | Source, dependency, toolchain, or build changes | Formatting, lint, build, and unit tests as applicable to the selected stack. |
-| T1 | Proxy protocol, routing, config, upstream, or metrics behavior changes | Deterministic integration tests with controlled endpoints and observable outcomes. |
+| T1 | Proxy protocol, routing, config, upstream, or metrics behavior changes, and changes to `scripts/` or `tools/release` | Deterministic integration tests with controlled endpoints and observable outcomes. |
 | T2 | Client compatibility changes or milestone acceptance | End-to-end checks with the affected clients. Run the full milestone matrix at milestone close. |
 | T3 | Throughput, latency, or resource-use claims | Repeatable measurements with the workload, environment, inputs, and raw results. |
 

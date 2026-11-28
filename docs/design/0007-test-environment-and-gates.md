@@ -270,7 +270,13 @@ CUTTLE_REQUIRE_CURL=1 go test -race -count=1 -timeout 10m ./...
   `/usr/bin/curl --version`.
 - T0 applies to source, dependency, toolchain, and build changes. T1
   applies to proxy, routing, configuration, upstream, statistics, admin,
-  and CLI behavior. Docs-only changes record `gates: none`.
+  and CLI behavior, and to every change under `scripts/` or
+  `tools/release`: their tests, `TestBinaryScan`, `TestReleaseAssetCheck`,
+  and `TestReleaseVerify`, skip under `-short` and run only in T1
+  (OI-0006 AI-R1). A change under `.github/workflows/` also records
+  `actionlint` on the changed files and that every `uses:` names a full
+  commit SHA; the workflows themselves run only after an approved push.
+  Docs-only changes record `gates: none`.
 - T2 at M1 close: the D8 M1 client check with headless Chrome and curl,
   run with `go run ./tools/mockenv m1-check` and ending with
   `go run ./tools/mockenv check-disclosure -dir <session directory>` for

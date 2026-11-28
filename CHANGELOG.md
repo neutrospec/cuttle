@@ -25,6 +25,14 @@ follow [Semantic Versioning](https://semver.org/).
   console or at logon with a per-user scheduled task, clients, upgrade,
   removal, a gateway instance's firewall rule, name resolution, and the
   limits.
+- Windows release zips: each release attaches
+  `cuttle-X.Y.Z-windows-amd64.zip`, `cuttle-X.Y.Z-windows-arm64.zip`, and
+  `SHA256SUMS`. A release workflow builds them reproducibly with the
+  pinned Go, smoke-tests them on Windows x64 and Arm64, and attests them:
+  `gh attestation verify <zip> --repo neutrospec/cuttle --signer-workflow
+  neutrospec/cuttle/.github/workflows/windows-release.yml
+  --deny-self-hosted-runners` shows that the workflow built a zip on
+  GitHub's runners.
 - Address conditions: a rule's `resolved_cidrs` matches names whose
   looked-up addresses fall inside its prefixes, and IP literals inside
   them, so a proxy auto-config file's `dnsResolve` conditions can be

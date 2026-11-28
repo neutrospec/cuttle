@@ -75,6 +75,7 @@ Any other dependency needs a design change.
 | `internal/testenv` | Mocks for tests; never imported by `cmd/cuttle` |
 | `tools/mockenv` | Development command that runs the mocks for client checks; darwin only |
 | `tools/testsummary` | Development command that runs `go test -json` and prints the failures and the skipped tests with their reasons, for the Windows CI job ([0011 D14](0011-windows-platform.md#d14-gates)) |
+| `tools/release` | Builds and checks the Windows release assets: the zips, `SHA256SUMS`, the release notes, and the build information of each binary ([0011 D13](0011-windows-platform.md#d13-release-assets)); standard library only |
 
 ### D2. Front end on `net/http.Server`
 

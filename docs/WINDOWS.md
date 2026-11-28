@@ -68,10 +68,15 @@ Windows; in Windows PowerShell 5.1, plain `curl` is a different command.
 You can also download both files from the release page with a browser
 into Downloads and run the block without its two `curl.exe` lines.
 
-With the [GitHub CLI](https://cli.github.com/),
-`gh attestation verify $zip --repo neutrospec/cuttle` also checks that
-the zip was built by the project's release workflow from the tagged
-commit.
+With the [GitHub CLI](https://cli.github.com/), this also checks that
+the zip was built by the project's release workflow,
+`windows-release.yml`, on GitHub's own runners:
+
+```powershell
+gh attestation verify $zip --repo neutrospec/cuttle `
+    --signer-workflow neutrospec/cuttle/.github/workflows/windows-release.yml `
+    --deny-self-hosted-runners
+```
 
 ### Unpack and add to the PATH
 
@@ -390,17 +395,18 @@ If you set `XDG_*` user variables for cuttle
 ([Files and privacy](#files-and-privacy)), the next block deletes their
 `cuttle` folders, the variables, and `C:\cuttle-run`. It deletes every
 one of the four variables that is set for your account, so run it only
-if you set them for cuttle alone:
+if you set them for cuttle alone. A value that is not an absolute path,
+which cuttle ignores, loses its variable but no folder:
 
 ```powershell
 foreach ($n in "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR") {
     $d = [Environment]::GetEnvironmentVariable($n, "User")
-    if ($d) {
-        Remove-Item -Recurse -Force "$d\cuttle" -ErrorAction SilentlyContinue
-        [Environment]::SetEnvironmentVariable($n, $null, "User")
+    if ($d -match '^([A-Za-z]:\\|\\\\)') {
+        Remove-Item -LiteralPath (Join-Path $d "cuttle") -Recurse -Force -ErrorAction SilentlyContinue
     }
+    if ($d) { [Environment]::SetEnvironmentVariable($n, $null, "User") }
 }
-Remove-Item -Recurse -Force C:\cuttle-run -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath C:\cuttle-run -Recurse -Force -ErrorAction SilentlyContinue
 ```
 
 Also:
@@ -704,8 +710,9 @@ Get-ScheduledTaskInfo -TaskName cuttle   # when the logon task last ran, and its
   highlighted selection.** In the classic console window, a selection,
   made by a click when QuickEdit is on, pauses every program that writes
   to the window until Esc or Enter ends it. cuttle writes its log there,
-  so a request waits for its decision line; plain-HTTP requests most
-  likely show it first. Press Esc, and avoid clicking in the window.
+  so a request waits for its decision line; a short answer that cuttle
+  makes itself, such as its `502` for `http://127.0.0.1:9/`, shows it
+  first. Press Esc, and avoid clicking in the window.
 - **An admin UI save fails after about 2 s with a sharing violation.**
   Another program holds `config.toml` open without letting it be
   replaced. Close that program and save again; Notepad does not hold the

@@ -20,7 +20,13 @@ landed interfaces. M5.5 (TASK-0037) wrote the
 Windows CI job and the link of the Windows test binaries in T0, stated
 how the job prints its skip list and keeps its temporary files private
 on C: (D14), made the zero Platform the host's in every function that
-takes one, and named its landed interfaces.
+takes one, and named its landed interfaces. M5.6 (TASK-0040) landed
+`tools/release`, `windows-release.yml`, and
+`scripts/release-asset-check` (D13), settled how the workflow attests,
+pins Go, binds its jobs to the build's bytes, and checks existing
+releases and dispatches, how the asset check reads the release, its
+provenance, and its immutability and rebuilds, and the module-cache trap
+under `GOPROXY=off`, and named the landed interfaces.
 
 ## Context
 
@@ -688,8 +694,10 @@ $key.Close()
 $env:Path += ";$dir"   # this window; others after the next sign-in
 ```
 
-`gh attestation verify $zip --repo neutrospec/cuttle` checks the build
-provenance for users with the GitHub CLI (D13). The user `Path` is
+`gh attestation verify $zip --repo neutrospec/cuttle --signer-workflow
+neutrospec/cuttle/.github/workflows/windows-release.yml
+--deny-self-hosted-runners` checks the build provenance for users with
+the GitHub CLI (D13). The user `Path` is
 edited through the registry, reading it unexpanded and writing it back as
 `REG_EXPAND_SZ`, because `[Environment]::SetEnvironmentVariable` would
 rewrite it as `REG_SZ` and freeze every `%VARIABLE%` entry in it. The
@@ -768,8 +776,10 @@ $key.SetValue("Path", (@(@($p -split ";") | Where-Object { $_ -and $_ -ne $dir }
 $key.Close()
 ```
 
-With non-default `XDG_*` values, their `cuttle` directories remain; an
-administrator removes the firewall rule of a gateway.
+With `XDG_*` user variables set for cuttle, the guide's second Remove
+block deletes their `cuttle` directories, skipping a value that is not an
+absolute path, the variables, and `C:\cuttle-run`; an administrator
+removes the firewall rule of a gateway.
 
 **Logs.** `%LOCALAPPDATA%\cuttle\cuttle.log`, with the decision log, and
 `crash.log` after a crash (D6). There is no launchd file.
@@ -855,7 +865,7 @@ The guide's section on running an unsigned binary, and the release notes
 
 | | A: workflow in `neutrospec/cuttle` on the tag | B: the orchestrator builds locally and uploads with `gh release` |
 | --- | --- | --- |
-| Provenance | `actions/attest-build-provenance`, the build-provenance form of the `actions/attest` that the bottles use ([0006 D8][d6-8]), signs each zip's digest for the workflow, commit, and tag through Sigstore; users run `gh attestation verify` | None that a user can verify, unless the user signs with a credential of their own |
+| Provenance | `actions/attest`, the action that the bottles use ([0006 D8][d6-8]), in its default build-provenance mode (`actions/attest-build-provenance` is a wrapper of it since v4), signs each zip's digest through Sigstore for the workflow and for the ref and commit that started the run: the tag and its commit for the tag's push; `main` and main's commit, not the tag's, for a dispatch that builds the tag again after a workflow fix. Users run `gh attestation verify` with `--signer-workflow` | None that a user can verify, unless the user signs with a credential of their own |
 | Reproducibility | Pinned Go on a clean runner and a deterministic zip tool; the asset check rebuilds locally and records whether the binaries match (V13), as an observation | Depends on the local toolchain and checkout; the tool refuses a dirty tree, but nothing records the environment |
 | Credentials | On GitHub, only the workflow's `GITHUB_TOKEN`, limited to this repository and declared per job. Locally, the user's `gh` token, which the asset check uses to read the draft and the publish step to publish it | The user's `gh` token for reading, uploading, and publishing at every release |
 | Push rule | One push of the workflow to `main` (approved); the tag push that each release already makes starts it; it creates no ref. Publishing the draft is one new approved step | A new kind of outward action, uploading assets with the user's credentials, at every release |
@@ -877,15 +887,30 @@ Sigstore's public log when the workflow runs.
 - **Triggers.** `push` of a tag matching `v*`, and `workflow_dispatch`
   with two inputs: `ref` (required), a tag `vX.Y.Z` or `main`, and
   `dry_run` (boolean, default `true`). `dry_run=false` requires `ref` to
-  be a tag. A dispatch runs the workflow file of `main` against `ref`.
+  be a tag. A dispatch runs the workflow file of `main` against `ref`,
+  always as
+  `gh workflow run windows-release.yml --repo neutrospec/cuttle --ref main -f ref=<tag|main> -f dry_run=<bool>`:
+  the validate step fails a dispatch whose `github.ref` is not
+  `refs/heads/main`, and every event other than a tag push or a dispatch.
+  `TestReleaseWorkflowInputs` runs that step with bash.
 - **Permissions.** `permissions: {}` at the workflow level, and each job
   declares its own. Before the first release, the user sets the
   repository's default workflow permission to read.
 - **Hygiene.** Every third-party action is pinned to a full commit SHA
   with its version in a comment, `actions/setup-go` runs with
-  `cache: false`, and checkouts use `persist-credentials: false`. `ref` is
+  `cache: false`, and checkouts use `persist-credentials: false`. The
+  actions that this workflow shares with `windows-test.yml` (D14), such
+  as `actions/checkout` v7.0.1 and `actions/setup-go` v7.0.0, carry the
+  same pins, and both workflows are bumped together, to a version
+  released at least 14 days before. `GH_TOKEN` is set only on the steps
+  that call `gh`. `ref` is
   validated against `^v[0-9]+\.[0-9]+\.[0-9]+$` or `main` before any use
   and reaches scripts only through environment variables.
+- **Concurrency and scope.** One run per ref at a time
+  (`concurrency: windows-release-<ref>`, never cancelled), so two runs for
+  a tag cannot both find no release; every job has a timeout; and the
+  build job, which every other job needs, runs only in
+  `neutrospec/cuttle`.
 
 Jobs:
 
@@ -896,19 +921,30 @@ Jobs:
    release, which this job's read token can see; require the tag's commit
    to be an ancestor of `origin/main`, so that no tag on an unreviewed
    branch is built for release; and require a `## [X.Y.Z]` section in
-   `CHANGELOG.md`. Set up Go 1.27.4 with `GOTOOLCHAIN=local`; run
+   `CHANGELOG.md`. Set up Go 1.27.4 with `GOTOOLCHAIN=local`: the version
+   comes from `pinnedGo` in `tools/release/main.go` of the checked-out
+   ref, the only pin, which `tools/release` also requires of `go`; run
    `GOOS=windows go vet ./...` for both architectures; run
    `go run ./tools/release build -ref "$REF" -out "$RUNNER_TEMP/dist"`,
    which builds outside the checkout, zips, writes `SHA256SUMS` and the
-   notes, and verifies its own output; upload `$RUNNER_TEMP/dist` as an
-   artifact with `retention-days: 1`.
+   notes, and verifies its own output; record the SHA-256 of
+   `SHA256SUMS` and of `notes.md` as job outputs; upload
+   `$RUNNER_TEMP/dist` as an artifact with `retention-days: 1`. Every
+   later job first checks the artifact's `SHA256SUMS` (and the release job
+   `notes.md`) against those outputs and the zips against `SHA256SUMS`,
+   so each works on the bytes that the build job made.
 2. **smoke** (matrix `windows-2025` and `windows-11-arm`,
    `contents: read`): download the artifact, check `SHA256SUMS` with
    `Get-FileHash`, and extract the zip of the runner's architecture. Set
    every `XDG_*` variable to a directory under `%TEMP%`, which is on `C:`:
    the images' `D:` drive, which holds `RUNNER_TEMP`, moves to ReFS on
-   2026-11-30, and AF_UNIX there is unverified. Make the runtime
-   directory private with `icacls`, then require:
+   2026-11-30, and AF_UNIX there is unverified. Require the runner's
+   operating-system architecture,
+   `[System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture`,
+   to be the matrix architecture (`PROCESSOR_ARCHITECTURE` is the
+   process's, which emulation changes) and the zip to hold exactly its
+   three files. Make the runtime directory private with
+   the guide's `icacls` command, then require:
    - `cuttle version` prints `cuttle X.Y.Z`, or the snapshot version of a
      dry run on `main`;
    - `cuttle init` and `cuttle check` exit 0;
@@ -922,10 +958,13 @@ Jobs:
    - `cuttle stop` exits 0, the process is gone, and the log ends with
      `msg=stopped`.
 3. **attest** (`ubuntu-24.04`; needs smoke; skipped for a dry run;
-   `contents: read`, `id-token: write`, `attestations: write`): attest
-   both zips.
+   `contents: read`, `id-token: write`, `attestations: write`): check
+   `SHA256SUMS` with `sha256sum --strict --check` and attest both zips
+   with `actions/attest`, the same pinned action as the tap's
+   `publish.yml`.
 4. **release** (`ubuntu-24.04`; needs attest; skipped for a dry run;
-   `contents: write`): list every release with `gh api --paginate`,
+   `contents: write`): check `SHA256SUMS` again, list every release with
+   `gh api --paginate`,
    drafts included, which only a token with write access sees, and fail
    if one has the tag; otherwise run
    `gh release create "$TAG" --draft --verify-tag --title "cuttle X.Y.Z" --notes-file notes.md`
@@ -935,7 +974,8 @@ Jobs:
 
 A dry run on `main` stamps `snapshot-<12 hex digits of the commit>` as
 the version and runs build and smoke only. M5.6 dispatches one after it
-lands.
+lands, with the user's approval:
+`gh workflow run windows-release.yml --repo neutrospec/cuttle --ref main -f ref=main -f dry_run=true`.
 
 **Failures and fixes.**
 
@@ -943,8 +983,11 @@ lands.
 - A defect in the workflow or its infrastructure, such as a runner outage
   or an error in the workflow file, is fixed on `main`. Any draft that the
   failed run left is deleted first by the approved step below, and then
-  the tag is dispatched again with `dry_run=false`, with the user's
-  approval. The new run rebuilds from the unchanged tagged tree, but
+  the tag is dispatched again with the user's approval:
+  `gh workflow run windows-release.yml --repo neutrospec/cuttle --ref main -f ref=vX.Y.Z -f dry_run=false`.
+  Its attestations name `main` and main's commit, so both asset checks
+  of that draft run with `--dispatched`. The new run rebuilds from the
+  unchanged tagged tree, but
   nothing assumes that its binaries equal the earlier ones: the new
   draft goes through the whole asset check again, and an earlier Part A
   result carries over only when the new `SHA256SUMS` equals the tested
@@ -974,6 +1017,11 @@ lands.
 - Every zip entry carries the tagged commit's time in UTC, is deflated,
   and has no extra field besides Go's extended timestamp, so
   `tools/release` writes identical bytes for identical inputs.
+- For a tag, `build` also writes `notes.md`, the release body, beside the
+  assets; the release job passes it to `gh release create`, and it is not
+  an asset. A snapshot's names and `README.txt` carry
+  `snapshot-<12 hex digits>`, its `README.txt` links the guide at the
+  commit, and it has no `notes.md`.
 - `README.txt`:
 
   ```text
@@ -1015,18 +1063,50 @@ go build -trimpath -buildvcs=true -ldflags="-s -w -X main.version=X.Y.Z" \
   release (D15).
 - `-out` must lie outside the checkout, because an untracked `dist/`
   inside it would set `vcs.modified=true`. `tools/release` refuses an
-  output directory inside the repository and checks that
-  `git status --porcelain` is empty before and after the build.
+  output directory inside the repository, resolved through symbolic
+  links, and one that is not empty, and checks that
+  `git status --porcelain --untracked-files=normal` is empty before and
+  after the build. That form counts untracked files whatever
+  `status.showUntrackedFiles` says; go's own `vcs.modified` follows the
+  setting (OI-0006 AI-R3).
+- `tools/release` passes go none of the caller's `CGO_ENABLED`, `GOOS`,
+  `GOARCH`, `GOAMD64`, `GOARM64`, `GOFLAGS`, `GOTOOLCHAIN`, `GOWORK`,
+  `GOEXPERIMENT`, or `GOFIPS140`, nor the variables that point git at
+  another repository; it sets `GOTOOLCHAIN=local` and `GOWORK=off` and
+  requires `go env GOVERSION` to be `pinnedGo`.
 - `tools/release verify` reads each binary with `debug/buildinfo` and
-  requires `Main.Version` to be `vX.Y.Z` for a release, or a
-  pseudo-version of `HEAD` for a dry run; `vcs.revision` equal to the
-  commit; `vcs.modified=false`; `-trimpath=true`; `CGO_ENABLED=0`;
-  `GOOS=windows`; the zip's `GOARCH`; and the pinned Go version. Build
+  requires `Main.Version` to be `vX.Y.Z` for a release, or for a dry run
+  a pseudo-version of `HEAD` whose time is `vcs.time`, or the release
+  version of a tag at `HEAD`; `vcs.revision` equal to the commit;
+  `vcs.modified=false`; `-trimpath=true`; `CGO_ENABLED=0`;
+  `GOOS=windows`; the zip's `GOARCH` with `GOAMD64=v1` or `GOARM64=v8.0`;
+  `-buildmode=exe` and `-compiler=gc`; the main package
+  `github.com/neutrospec/cuttle/cmd/cuttle`; no `-race`, `-tags`,
+  `-gcflags`, `-ldflags`, `GOEXPERIMENT`, `GOFIPS140`, or similar
+  setting; and the pinned Go version. Build
   info omits `-ldflags` under `-trimpath` (go.dev/issue/52372), so
   `verify` does not read the `-X` value; `Main.Version` at a clean tagged
   `HEAD` proves the tag instead. `verify` also fails when the binary
   contains, as text, the build's working directory, `HOME`, `GOROOT`,
-  `GOPATH`, or `GOMODCACHE`.
+  `GOPATH`, or `GOMODCACHE`; `build` adds `GOCACHE`, the checkout, and
+  its output and build directories.
+- **A cached pseudo-version under `GOPROXY=off`** (Go 1.27.4,
+  `cmd/go/internal/modfetch/cache.go:480`, `readDiskStatByHash`). go
+  records the version that it stamps for a commit in
+  `$GOMODCACHE/cache/download/github.com/neutrospec/cuttle/@v/<version>.info`.
+  Only when `GOPROXY` is `off` does a later build of the same commit find
+  that file by the commit hash instead of reading the tags, so a build
+  made before the tag makes every later build at the tag with the same
+  module cache and `GOPROXY=off` carry the pseudo-version, which `verify`
+  refuses; `build` then names the cause. With any other `GOPROXY`, a
+  build at the tag stamps the tag. The tests run with `GOPROXY=off` and
+  fixed commit hashes, which is why each fixture has its own module
+  cache. The safeguards stay: the workflow's runner starts with an empty
+  cache and the default proxy, and the asset check's rebuild (step 7)
+  uses an empty module cache, filled from the existing one as a file
+  proxy ahead of the configured `GOPROXY`, so it never runs with `off`
+  alone. A commit that carries two release tags stamps the higher one,
+  so only that one can be released.
 
 #### Release notes
 
@@ -1048,7 +1128,10 @@ The builds are not code-signed. SmartScreen may warn when a downloaded
 file is opened from Explorer, and Windows blocks cuttle where Smart App
 Control is on. Check a download with `Get-FileHash -Algorithm SHA256`
 against `SHA256SUMS`, or with
-`gh attestation verify <zip> --repo neutrospec/cuttle`.
+`gh attestation verify <zip> --repo neutrospec/cuttle
+--signer-workflow neutrospec/cuttle/.github/workflows/windows-release.yml
+--deny-self-hosted-runners`, which also checks that the release workflow
+built it on GitHub's runners.
 
 On macOS, `brew upgrade cuttle` installs this version once the tap has
 published its bottles.
@@ -1062,27 +1145,43 @@ does not see: it scans refs and blobs, and it does not decode zip files.
 orchestrator runs it from the main checkout's root, which holds `.env`:
 
 ```text
-sh scripts/release-asset-check [--show] vX.Y.Z                               draft
-sh scripts/release-asset-check [--show] --published vX.Y.Z <SHA256SUMS>     after publication
-sh scripts/release-asset-check --dir <directory> vX.Y.Z <tree>              offline, for tests
+sh scripts/release-asset-check [--show] [--dispatched] vX.Y.Z                               draft
+sh scripts/release-asset-check [--show] [--dispatched] --published vX.Y.Z <SHA256SUMS>     after publication
+sh scripts/release-asset-check [--show] --dir <directory> vX.Y.Z <tree>                     offline, for tests
 ```
 
-Its inputs come from the environment, or else from the main checkout's
-`.env`, as `scripts/publish-scan` reads its own:
+`--dispatched` is for a draft that a dispatch on `main` made after a
+workflow fix (Failures and fixes), whose attestations name `main`.
+
+Its inputs come from the environment, or else from `./.env`, as
+`scripts/binary-scan` reads its own:
 `CUTTLE_PUBLISH_SCAN_PATTERNS`, which must not be empty, and
 `CUTTLE_RELEASE_ACCEPTED_TEXTS`, the texts accepted by the triage below,
 separated by `;` or newlines, which may be empty. M5.1 adds the second
-variable to `.env.example` with a placeholder.
+variable to `.env.example` with a placeholder. `CUTTLE_GH` names the `gh`
+binary, for tests. The draft and published forms read the repository in
+the current directory, its tag, `origin`, and `LICENSE`; with `--dir`,
+`<tree>` is that repository and `<directory>` holds what
+`tools/release build` wrote, whose `notes.md` stands for the release
+body, with the title `cuttle X.Y.Z`. The script finds `tools/release` and
+`scripts/binary-scan` beside itself, and `tools/release` reads the zips
+and the releases listing (`check-assets`, `release`).
 
 1. **Precondition and the release.** The tag's push has had its
    post-push `scripts/publish-scan` of `origin`, which showed no match
    beyond those OI-0004 accepts (AGENTS.md); the binary scan in step 6
    relies on it for cuttle's own strings. Check that the pattern
-   compiles. Resolve the tag's commit and require it to be an ancestor of
-   `origin/main`. With `gh api --paginate`, drafts included, require
+   compiles. Resolve the tag's commit here, require `origin`'s tag
+   (`git ls-remote origin`, peeled) to name the same commit, and require
+   the commit to be an ancestor of `origin`'s `main`, which must be
+   present here. With `gh api --paginate`, drafts included, require
    exactly one release for the tag, a draft (or, with `--published`, a
-   published release), with exactly the two zips and `SHA256SUMS`, and
-   download them into a new temporary directory.
+   published release), not a prerelease, titled `cuttle X.Y.Z`, with
+   exactly the two zips and `SHA256SUMS`, each uploaded, and download them
+   by asset ID into a new temporary directory; a `digest` that the
+   release lists must be the file's. With `--published`, the release's
+   `immutable` must be `true` (Q4): `false` is a finding, and a listing
+   without the field exits 2. For the draft it is only printed.
 2. **Checksums and contents.** Check `SHA256SUMS` against the files.
    With `--published`, also require it to equal the `SHA256SUMS` file
    given, the one that the draft check kept and the tester's hashes
@@ -1100,18 +1199,27 @@ variable to `.env.example` with a placeholder.
 6. **Binary scan** of each `cuttle.exe` with the worktree as its tree,
    below. It must exit 0.
 7. **Reproduce, as an observation.** In the worktree, run
-   `tools/release build` with Go 1.27.4 and print, per architecture,
-   whether `cuttle.exe` has the downloaded binary's SHA-256 (V13). A
+   `tools/release build` with Go 1.27.4 and an empty module cache (Build
+   flags) and print, per architecture, whether `cuttle.exe` and the zip
+   are byte-identical to the downloaded ones (V13). A rebuild that fails
+   is printed as not reproduced. A
    mismatch is recorded in the task report and in
    [OPEN_ISSUES.md](../OPEN_ISSUES.md) and does not fail the check: the
    tested binary is the published one by identity (D15), and the
    attestation shows where it was built.
-8. **Attestations.** With `--published`, run `gh attestation verify` for
-   each zip against `neutrospec/cuttle`.
+8. **Attestations.** For the draft, so that H17's attestations are
+   checked before publication, and with `--published`, run
+   `gh attestation verify` for each zip against `neutrospec/cuttle`, with
+   `--signer-workflow neutrospec/cuttle/.github/workflows/windows-release.yml`,
+   `--deny-self-hosted-runners`, and the run's source:
+   `--source-ref refs/tags/vX.Y.Z --source-digest <the tag's commit>` for
+   the tag's push, or `--source-ref refs/heads/main` with `--dispatched`;
+   not with `--dir`.
 9. Print `release asset check: pass` and exit 0 only when steps 1–6 and
    8 passed; exit 1 for a finding and 2 for a usage or setup error,
    including an input that is missing, unreadable, or empty, and any
-   command that fails.
+   command that fails. For the draft, the output ends with its
+   `SHA256SUMS`.
 
 **Binary scan.** The patterns also match the Go runtime, the standard
 library, and the dependencies, not only cuttle's own data: a Windows
@@ -1195,7 +1303,14 @@ prints the texts behind a 1 to stderr.
   script with fixture patterns, a fixture tree, and fixture binaries in
   its temporary directory, never `.env`, and covers each exit status
   above, including scratch copies whose `grep` passes, normalization
-  stages, `go list`, baseline build, or `git cat-file` fail.
+  stages, `go list`, baseline build, or `git cat-file` fail, and since
+  TASK-0040 a binary of another toolchain (OI-0006 AI-R2), a tree under a
+  `go.work`, and untracked files hidden by `status.showUntrackedFiles`
+  (AI-R3), which the script handles with `GOWORK=off` and
+  `--untracked-files=normal`. `TestReleaseAssetCheck`
+  (`scripts/releaseassetcheck_test.go`, T1) runs the asset check the same
+  way on a fixture repository with an origin, assets that
+  `tools/release` built, and a fake `gh`.
 
 **Triage** of each new text, which the scan prints to the operator's
 terminal only with `--show`, in this order:
@@ -1237,17 +1352,26 @@ The tap's steps do not change and may run alongside them.
 2. The approved push of `vX.Y.Z`, followed by its post-push
    `scripts/publish-scan` of `origin`, starts `windows-release.yml`. When
    it succeeds, a draft release exists.
-3. Run `sh scripts/release-asset-check vX.Y.Z`; it must pass. Keep the
-   draft's `SHA256SUMS`.
-4. When D15 asks for it, as for the first Windows release: download the
-   draft's zips and `SHA256SUMS` with `gh release download vX.Y.Z`; the
-   user sends them to the outside tester; the hashes that the tester
-   reports from checklist step A3 must equal the kept `SHA256SUMS`, and
-   Part A must pass.
+3. Run `sh scripts/release-asset-check vX.Y.Z`; it must pass. Download
+   the draft's assets into the orchestrator's scratch directory with
+   `gh release download vX.Y.Z --repo neutrospec/cuttle --dir <scratch>/vX.Y.Z`;
+   their `SHA256SUMS` must equal the one that the check printed, and is
+   the kept `SHA256SUMS`. The orchestrator records its two lines in the
+   task entry; hashes are not private.
+4. When D15 asks for it, as for the first Windows release: the user sends
+   the zip for the tester's machine, the kept `SHA256SUMS`, and the link
+   of the guide at the tag,
+   `https://github.com/neutrospec/cuttle/blob/vX.Y.Z/docs/WINDOWS.md`, to
+   the outside tester. The hash that the tester reports from checklist
+   step A3 must equal that zip's line of the kept `SHA256SUMS` (OI-0006
+   AG-R3), and Part A must pass.
 5. With the user's approval, publish the draft with
-   `gh release edit vX.Y.Z --draft=false`.
+   `gh release edit vX.Y.Z --repo neutrospec/cuttle --draft=false`.
 6. Run `sh scripts/release-asset-check --published vX.Y.Z <kept SHA256SUMS>`;
-   it must pass.
+   it must pass, which requires the published release to be immutable.
+
+A draft that a dispatch made after a workflow fix goes through steps 3
+and 6 with `--dispatched`.
 
 Agents never upload or replace release assets, never create a release
 outside the workflow, never delete a published release, and delete a
@@ -1384,8 +1508,9 @@ As built in M5.7 (TASK-0039):
   that owns the code.
 - **The tester tests the draft's own zips** (option (b) of Q1, which
   the user chose). The tag is pushed, the workflow builds the draft, the
-  asset check passes, and the user sends the draft's zips and
-  `SHA256SUMS` to the tester; the draft is published only after Part A
+  asset check passes, and the user sends the draft's zips, its
+  `SHA256SUMS`, and the link of the guide at the tag to the tester; the
+  draft is published only after Part A
   passes (D13, release procedure steps 3–6). Publishing a draft does not
   change its assets, and the published check requires their SHA-256 to be
   the tested ones, so the published binary is the tested one by identity.
@@ -1650,6 +1775,18 @@ func CheckPrivateDir(t testing.TB, dir string) bool
 
 // tools/testsummary: runs go test -json and prints the failures, the
 // totals, and the skip list with reasons (D14).
+
+// tools/release, M5.6 (TASK-0040): package main, standard library only,
+// with the subcommands build, verify, notes, check-assets, and release.
+const pinnedGo = "go1.27.4" // the only pin of the toolchain; the workflow reads it
+func build(o buildOpts) error // the assets of a clean HEAD at the tag, or a snapshot
+func verifyBinary(path string, e expect) error
+func checkInfo(bi *debug.BuildInfo, e expect) []string
+func writeZip(w io.Writer, entries []entry, mtime time.Time) error
+func sums(digests map[string]string) []byte // SHA256SUMS
+func releaseNotes(changelog []byte, version string) ([]byte, error)
+func checkAssets(dir, version string, notes bool, digests map[string]string, out string) error
+func selectRelease(all []ghRelease, tag string, draft bool) (ghRelease, error)
 ```
 
 The names are a guide for the implementer; the behavior is what the
@@ -1755,6 +1892,7 @@ at the first release.
 | V13 | A `cuttle.exe` built locally with Homebrew's Go 1.27.4 at the tag is byte-identical to the workflow's build with the official Go 1.27.4. An observation only: it gates nothing, because the tested binary is the published one by identity (D15). | Every release, asset check step 7, recorded |
 | V14 | After a console window closes, the 4 s drain finishes and `msg=stopped` is logged before Windows ends the process. | Checklist A16 |
 | V15 | A name without address records fails with `WSANO_DATA`, so it is a lookup error rather than "not found" (inference from the Go source). | W15 notes, optional |
+| V16 | For a tag's push, the attestation's source ref is `refs/tags/vX.Y.Z` and its source digest the tagged commit, also for an annotated tag, as the asset check's step 8 requires; a dispatch on `main` names `refs/heads/main`. | The asset check of the first release's draft (H17) |
 
 ## Changes to other records
 

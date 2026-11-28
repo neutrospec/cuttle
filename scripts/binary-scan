@@ -55,8 +55,10 @@ unset GIT_DIR GIT_WORK_TREE GIT_IMPLICIT_WORK_TREE GIT_COMMON_DIR \
 
 export LC_ALL=C
 # The binary, the baseline, and the version check use the go on PATH and
-# no other toolchain that a go.mod could select.
-export GOTOOLCHAIN=local
+# no other toolchain that a go.mod could select, and no go.work above the
+# tree changes the module that go list and the baseline read (OI-0006
+# AI-R3).
+export GOTOOLCHAIN=local GOWORK=off
 grep=/usr/bin/grep
 finding=0 d=
 trap 'rc=$?; [ -z "$d" ] || rm -rf "$d"; [ "$rc" -eq 0 ] || [ "$finding" -eq 1 ] || rc=2; exit "$rc"' EXIT
@@ -76,7 +78,8 @@ case $arch in amd64 | arm64) ;; *) die "unknown architecture: $arch" ;; esac
 [ -f "$exe" ] && [ -r "$exe" ] && [ -s "$exe" ] || die "$exe is not a readable, non-empty file"
 [ -x "$grep" ] || die "$grep is missing"
 [ -f "$tree/go.mod" ] && [ -f "$tree/go.sum" ] || die "$tree is not a cuttle checkout"
-st=$(git -C "$tree" status --porcelain) || die "git status failed in $tree"
+# Untracked files count whatever status.showUntrackedFiles says (AI-R3).
+st=$(git -C "$tree" status --porcelain --untracked-files=normal) || die "git status failed in $tree"
 [ -z "$st" ] || die "$tree is not clean"
 
 # setting NAME: the environment's value, else the one in ./.env, read in a

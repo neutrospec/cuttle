@@ -178,12 +178,45 @@ func (e *scanEnv) scratch(name, old, new string) string {
 	return p
 }
 
+// otherToolchain writes a copy of exe whose Go version, in its build
+// information and its runtime, is another of the same length, and
+// returns the copy and that version.
+func (e *scanEnv) otherToolchain(exe string) (string, string) {
+	e.t.Helper()
+	v := runtime.Version()
+	last := v[len(v)-1]
+	if last < '0' || last > '9' {
+		e.t.Skipf("the Go version %s does not end with a digit", v)
+	}
+	o := v[:len(v)-1] + "9"
+	if last == '9' {
+		o = v[:len(v)-1] + "8"
+	}
+	b, err := os.ReadFile(exe)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if !bytes.Contains(b, []byte(v)) {
+		e.t.Fatalf("%s does not contain %s", exe, v)
+	}
+	p := filepath.Join(e.root, "other-toolchain.exe")
+	if err := os.WriteFile(p, bytes.ReplaceAll(b, []byte(v), []byte(o)), 0o600); err != nil {
+		e.t.Fatal(err)
+	}
+	out := e.run(e.root, nil, e.goBin, "version", "-m", p)
+	if !strings.HasPrefix(out, p+": "+o+"\n") {
+		e.t.Fatalf("go version -m of the copy: %s", out)
+	}
+	return p, o
+}
+
 // TestBinaryScan checks scripts/binary-scan, the binary scan of design
 // 0011 D13 that M5.1 runs by hand (H20), with fixture patterns, a fixture
 // tree, and fixture binaries; it never reads .env. It covers the exit
 // statuses that H16 lists for the scan, the baseline, the accepted texts,
 // the in-tree check of a bounded pattern (OI-0006 AG-R1), the checked
-// normalization (AG-R2), and the binary's platform (AG-R4).
+// normalization (AG-R2), the binary's platform and toolchain (AG-R4,
+// AI-R2), and a go.work and a hidden untracked file (AI-R3).
 func TestBinaryScan(t *testing.T) {
 	e := newScanEnv(t)
 	tree := e.tree("tree", "A fixture. The word unfixturetokenized merely contains the token.\n")
@@ -235,6 +268,25 @@ func TestBinaryScan(t *testing.T) {
 		})
 	}
 
+	// OI-0006 AI-R3: a go.work above the tree does not change the module
+	// that go list and the baseline read.
+	t.Run("a tree under a go.work", func(t *testing.T) {
+		ws := filepath.Join(e.root, "ws")
+		for p, c := range map[string]string{"go.work": "go 1.26\n\nuse ./other\n", "other/go.mod": "module example.com/other\n\ngo 1.26\n"} {
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(ws, p)), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(ws, p), []byte(c), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		under := e.tree("ws/tree", "A fixture. The word unfixturetokenized merely contains the token.\n")
+		r := e.scan("", leaks, "", exe, "amd64", under)
+		if r.code != 1 || !strings.Contains(r.stdout, "new 2, accepted 0, unexplained 2, in the tree 1") {
+			t.Errorf("exit %d; stdout %q; stderr %q", r.code, r.stdout, r.stderr)
+		}
+	})
+
 	t.Run("a bounded text that the tree has", func(t *testing.T) {
 		other := e.tree("tree-bounded", "The token (fixturetoken) occurs here on its own.\n")
 		r := e.scan("", token, "fixturetoken", "--show", bounded, "amd64", other)
@@ -262,6 +314,16 @@ func TestBinaryScan(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(unclean, "untracked.txt"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// OI-0006 AI-R3: untracked files count whatever
+	// status.showUntrackedFiles says.
+	hidden := e.tree("tree-hidden", "A fixture.\n")
+	if err := os.WriteFile(filepath.Join(hidden, "untracked.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.run(hidden, nil, "git", "config", "status.showUntrackedFiles", "no")
+	// OI-0006 AI-R2: a binary of another toolchain, made by changing the
+	// Go version that its build information and runtime carry.
+	other, otherGo := e.otherToolchain(exe)
 	type failure struct {
 		name, script, pattern string
 		args                  []string
@@ -275,6 +337,8 @@ func TestBinaryScan(t *testing.T) {
 		{"not a Go binary", "", leaks, []string{text, "amd64", tree}, "go version cannot read"},
 		{"not a checkout", "", leaks, []string{exe, "amd64", notCheckout}, "is not a cuttle checkout"},
 		{"unclean tree", "", leaks, []string{exe, "amd64", unclean}, "is not clean"},
+		{"untracked files that git status hides", "", leaks, []string{exe, "amd64", hidden}, "is not clean"},
+		{"another toolchain", "", leaks, []string{other, "amd64", tree}, "was built with " + otherGo + ", but go is " + runtime.Version()},
 		{"empty pattern", "", "", []string{exe, "amd64", tree}, "CUTTLE_PUBLISH_SCAN_PATTERNS is empty or unset"},
 		{"invalid pattern", "", "(unclosed", []string{exe, "amd64", tree}, "does not compile"},
 		// AG-R4: the binary's platform must be the one given.

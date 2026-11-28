@@ -350,6 +350,22 @@ form or skips there with a reason that names the assumption, through
 Tests that expect interface selection pass `sysx.Darwin` rather than the
 zero Platform, which is the host's everywhere.
 
+The Windows release assets are built by
+[`windows-release.yml`](.github/workflows/windows-release.yml) at each
+tag, which creates a draft release, and checked with
+`scripts/release-asset-check` before the draft is published
+([design 0011 D13](docs/design/0011-windows-platform.md#d13-release-assets)).
+`tools/release` builds them the same way anywhere: from a clean checkout
+whose `HEAD` carries the tag, with the pinned Go and an output directory
+outside the checkout,
+
+```sh
+go run ./tools/release build -ref vX.Y.Z -out <directory>   # or -ref main for a snapshot
+go run ./tools/release notes X.Y.Z                           # the release body
+```
+
+and two builds of the same tag give byte-identical zips.
+
 Tests use only loopback, generated certificates in temporary directories,
 mock origins, and a test network instead of DNS
 ([design 0007](docs/design/0007-test-environment-and-gates.md)). They never

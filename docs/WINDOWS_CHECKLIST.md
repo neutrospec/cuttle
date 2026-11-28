@@ -42,8 +42,8 @@ touches another cuttle installation. Exceptions, each undone before you
 finish: A24 installs cuttle into `%LOCALAPPDATA%\Programs\cuttle` and adds
 that folder to your user `Path`, and A22 uses cuttle's default folder
 `%LOCALAPPDATA%\cuttle` and a scheduled task; both are skipped when cuttle
-is already installed for your account, and A24 part 2 removes all of it
-with the guide's commands. A20 changes the system proxy setting, A21
+is already installed for your account or an `XDG_*` variable is set for
+it, and A24 part 2 removes all of it with the guide's commands. A20 changes the system proxy setting, A21
 adds a firewall rule, and A23 creates `C:\cuttle-x`, which
 [Cleanup](#cleanup) undoes.
 
@@ -72,7 +72,8 @@ only the lines it names and replace names with `<user>` or `<pc>`.
   Set-Location $t
   ```
 
-  The block lasts only for that window. Step A22 uses a window without it.
+  The block lasts only for that window. Steps A22 and A24 use windows
+  without it.
 
 ## Part A — the Windows proxy core
 
@@ -282,16 +283,16 @@ skip this part.
 2. In Window 2:
 
    ```powershell
-   Measure-Command { curl.exe -s -o NUL -m 60 -w "%{http_code}`n" -x http://127.0.0.1:18128 http://example.com/ | Out-Host } | Select-Object TotalMilliseconds
+   Measure-Command { curl.exe -s -o NUL -m 60 -w "%{http_code}`n" -x http://127.0.0.1:18128 http://127.0.0.1:9/ | Out-Host } | Select-Object TotalMilliseconds
    ```
 
 3. If no status code has appeared after 10 seconds, click the title bar
    of Window 1 and press Esc.
 
-cuttle writes a request's decision line when the request ends, so the
-guide expects this plain-HTTP request to wait until Esc. Record whether
-the code appeared before Esc, whether it appeared after Esc, and the
-printed time. Press Esc in Window 1 if text is still highlighted.
+cuttle refuses this loopback target itself with `502` and writes the
+request's decision line before the answer leaves, so the guide expects
+the request to wait until Esc. Record whether `502` appeared before Esc,
+whether it appeared after Esc, and the printed time. Press Esc in Window 1 if text is still highlighted.
 Checks: the guide's troubleshooting note on the console selection.
 
 ### A10 — Traffic through cuttle (required)
@@ -544,10 +545,15 @@ with the block. Then open Window 5 **without** the block and run:
 Test-Path "$env:LOCALAPPDATA\cuttle"; Test-Path "$env:LOCALAPPDATA\Programs\cuttle"
 Get-ScheduledTask -TaskName cuttle -ErrorAction SilentlyContinue
 Get-Command cuttle -ErrorAction SilentlyContinue
+Get-ChildItem Env:XDG_* -ErrorAction SilentlyContinue | Select-Object Name
 ```
 
 If a line says `True` or names a task or a command, cuttle is already
 installed for your account: skip A24 and A22, and say so in the report.
+If the last command lists an `XDG_*` variable, which Window 5 got from
+your account's settings, A22 would edit a file that `cuttle serve` does
+not read and A24 part 2 would leave A22's files: skip A24 and A22 as
+well, and say which variable names it listed, never their values.
 
 **Part 1 — install.** In Window 5, keep the user `Path` as it is now. It
 stays on your screen and in the check folder, and is never reported:
@@ -615,6 +621,8 @@ entries from before part 1 again, without the cuttle folder. Record the
 two lines and whether the folders and the task are gone. Checks: the
 guide's Install and Remove sections, design 0011 D11.
 
+Continue with A23, or with [Cleanup](#cleanup) when you skip A23.
+
 ### A22 — Start at logon with a scheduled task (required if possible)
 
 This step uses the `cuttle.exe` that A24 part 1 installed, as the
@@ -668,8 +676,9 @@ block:
    Start-ScheduledTask -TaskName cuttle
    ```
 
-   Expected: `cuttle check` reports `check_invalid` as an unknown key and
-   prints `1`. Wait four minutes, then:
+   Expected: `cuttle check` prints a line ending with
+   `rule[1].check_invalid: unknown key`, because the line lands in the
+   starter file's one rule, and then `1`. Wait four minutes, then:
 
    ```powershell
    @(Select-String -Path "$env:LOCALAPPDATA\cuttle\cuttle.log" -Pattern "check_invalid").Count

@@ -167,6 +167,20 @@ commits and the research notes use older wording; the
 - **Trusted principals.** The accounts that the Windows file checks
   accept as owner or in a DACL: the user, SYSTEM, Administrators, CREATOR
   OWNER, and OWNER RIGHTS ([0011 D5][d11-5]).
+- **Logon task.** The per-user Task Scheduler task named `cuttle` that
+  starts `cuttle serve` at each sign-in, which the
+  [Windows guide](WINDOWS.md#start-at-logon) registers in place of a
+  service ([0011 D11][d11-11]).
+- **Release assets.** The files attached to a GitHub release of
+  `neutrospec/cuttle`: `cuttle-X.Y.Z-windows-amd64.zip`,
+  `cuttle-X.Y.Z-windows-arm64.zip`, and `SHA256SUMS`. Only
+  `windows-release.yml` makes them, as a draft, and
+  `scripts/release-asset-check` checks them before and after the user
+  publishes the draft ([0011 D13][d11-13]).
+- **Outside tester.** A person outside the project who runs the
+  [Windows checklist](WINDOWS_CHECKLIST.md) on a Windows machine, on the
+  draft's own zips, and reports pass, fail, or skip per step without
+  private values ([0011 D15][d11-15]).
 
 ## Testing
 
@@ -221,6 +235,9 @@ notes, which keep their original wording.
 [d10-7]: design/0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private
 [d11-5]: design/0011-windows-platform.md#d5-private-files-and-directories
 [d11-8]: design/0011-windows-platform.md#d8-stop-request-signals-and-shutdown
+[d11-11]: design/0011-windows-platform.md#d11-running-cuttle-on-windows
+[d11-13]: design/0011-windows-platform.md#d13-release-assets
+[d11-15]: design/0011-windows-platform.md#d15-outside-tester-and-milestone-close
 [d2-4]: design/0002-proxy-core-and-routing.md#d4-rules-and-evaluation-order
 [d2-8]: design/0002-proxy-core-and-routing.md#d8-decision-log
 [d3-1]: design/0003-upstream-chaining-and-exposure.md#d1-upstreams-and-disclosure-modes
