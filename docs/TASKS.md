@@ -55,6 +55,19 @@ A closed task becomes one line under Closed:
 - Next action: implementer — add `windows-test.yml` and make the tests
   portable or skip them with a reason; H18 is evidence after a push
 
+### TASK-0040 — M5.6 release tooling
+
+- Milestone: M5.6
+- Status: implement
+- Iteration: 1/3
+- Workers: implementer, isolated worktree branch
+- Base: the commit that opens this entry
+- Candidate: none
+- Evidence: none
+- Findings: none; AG-R3, AI-R1–AI-R3, and AQ-R1–AQ-R3 apply to this stage
+- Next action: implementer — build M5.6 of design 0011 with H15–H17; the
+  dry run waits for an approved push
+
 ## Closed
 
 The history was rewritten on 2026-11-25 (TASK-0003) to remove local
