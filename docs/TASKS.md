@@ -41,20 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0039 — M5.7 Windows CI
-
-- Milestone: M5.7
-- Status: review
-- Iteration: 1/3
-- Workers: implementer, isolated worktree branch; fresh reviewer
-- Base: `8d20f76`
-- Candidate: `e1e2d4a` (tree `9ec1bea`) on the implementer's branch
-- Evidence: T0 (now linking the Windows test binaries) and T1 pass @
-  `9ec1bea`; `actionlint` passes; H18 waits for an approved push
-- Findings: none yet; AN-R4, AO-R1, AO-R2, AK-R4, and the `makePrivate`
-  half of AK-R2 settled by the candidate
-- Next action: reviewer — review `e1e2d4a` against design 0011 D14
-
 ### TASK-0040 — M5.6 release tooling
 
 - Milestone: M5.6
@@ -84,6 +70,10 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0039 — M5.7 Windows CI — landed `717fb13`, gates: T0 T1 @ `9ec1bea`,
+  T0 on the landed tree, which differs only in documentation and tracking
+  records; iteration 1 of 3; H18 follows an approved push of `main`;
+  follow-ups AR-R1–AR-R5 in OI-0006
 - TASK-0037 — M5.5 Windows guide — landed `5c9de19`, gates: none @ the landed
   tree (docs only; T0 passes on it); iteration 2 of 3; follow-ups
   AP-R1–AP-R2 and AQ-R1–AQ-R3 in OI-0006, AQ before the first Windows
