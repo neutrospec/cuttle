@@ -66,7 +66,7 @@ func (s *Server) readFile() *fileState {
 		return f
 	}
 	f.Data, f.Digest = data, config.Digest(data)
-	f.Doc, f.Cfg, f.Report = config.DocOf(data, f.Path)
+	f.Doc, f.Cfg, f.Report = config.DocOfFor(data, f.Path, s.platform)
 	return f
 }
 
@@ -198,7 +198,7 @@ func (s *Server) postDraft(w http.ResponseWriter, r *http.Request, _ string, v s
 // runs, so a test can tell that a draft with a form error skipped it.
 func (s *Server) validate(d *draft) bool {
 	s.validations.Add(1)
-	d.candCfg, d.candRep = config.Parse(d.cand, d.file.Path)
+	d.candCfg, d.candRep = config.ParseFor(d.cand, d.file.Path, s.platform)
 	return len(d.candRep.Errors) == 0
 }
 
@@ -1019,8 +1019,8 @@ func (s *Server) postApply(w http.ResponseWriter, r *http.Request, _ string, v s
 	case opName == opRestore:
 		first = plain("Restored the previous version.")
 	default:
-		oldDoc, _, _ := config.DocOf(res.old, "")
-		newDoc, _, _ := config.DocOf(text, "")
+		oldDoc, _, _ := config.DocOfFor(res.old, "", s.platform)
+		newDoc, _, _ := config.DocOfFor(text, "", s.platform)
 		if oldDoc != nil && newDoc != nil {
 			var hint config.Hint
 			if op.Hint != nil {

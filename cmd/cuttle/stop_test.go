@@ -323,7 +323,8 @@ func TestStopCommandSteps(t *testing.T) {
 // Windows drain budgets (design 0011 D8): SIGTERM, which closing the
 // console window sends, ends a 4 s in-flight exchange with outcome
 // shutdown after 2.5 s, while a stop request over the control socket gets
-// the full budget and a 3 s exchange completes.
+// the full budget and a 3 s exchange completes; serve gives the handlers
+// 0.5 s and 1 s of those budgets (OI-0006 AM-R1).
 func TestShutdownBudgetWindows(t *testing.T) {
 	if testing.Short() {
 		t.Skip("serves")
@@ -333,6 +334,7 @@ func TestShutdownBudgetWindows(t *testing.T) {
 	dir := filepath.Join(vars["XDG_CONFIG_HOME"], "cuttle")
 	os.MkdirAll(dir, 0o700)
 	os.WriteFile(filepath.Join(dir, "config.toml"), []byte(serveConfig([]string{"127.0.0.1:18080"}, "")), 0o600)
+	handlers := make(chan time.Duration, 2)
 	start := func() (*serveState, string, chan<- os.Signal, <-chan int) {
 		t.Helper()
 		s, err := prepareServe(lookup, "", io.Discard)
@@ -341,6 +343,12 @@ func TestShutdownBudgetWindows(t *testing.T) {
 		}
 		t.Cleanup(s.close)
 		s.goos = sysx.Windows.GOOS
+		// The handler part of the budget that serve passes (OI-0006
+		// AM-R1).
+		s.shutdownWithin = func(p *proxy.Proxy, ctx context.Context, d time.Duration) error {
+			handlers <- d
+			return p.ShutdownWithin(ctx, d)
+		}
 		bound := make(chan string, 1)
 		listen := func(network, _ string) (net.Listener, error) {
 			ln, err := net.Listen(network, "127.0.0.1:0")
@@ -392,6 +400,9 @@ func TestShutdownBudgetWindows(t *testing.T) {
 	if code := <-done; code != exitOK {
 		t.Errorf("SIGTERM: exit %d", code)
 	}
+	if d := <-handlers; d != 500*time.Millisecond {
+		t.Errorf("SIGTERM on Windows: handlers get %v, want 500ms", d)
+	}
 	if el := time.Since(begin); el < 2400*time.Millisecond || el > 3600*time.Millisecond {
 		t.Errorf("SIGTERM on Windows stopped after %v, want about 2.5 s", el)
 	}
@@ -414,6 +425,9 @@ func TestShutdownBudgetWindows(t *testing.T) {
 	}
 	if code := <-done; code != exitOK {
 		t.Errorf("stop request: exit %d", code)
+	}
+	if d := <-handlers; d != time.Second {
+		t.Errorf("stop request on Windows: handlers get %v, want 1s", d)
 	}
 	if code := <-res; code != http.StatusOK {
 		t.Errorf("the 3 s exchange ended with %d under the full budget", code)

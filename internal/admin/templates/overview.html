@@ -48,14 +48,14 @@
 <section class="panel" aria-labelledby="ups-h"><div class="panel-head"><h2 id="ups-h">Upstreams</h2><a class="hint" href="/upstreams">Manage</a></div>
 <dl class="kv">{{range .UpRows}}<dt><a class="name-code" href="{{.Href}}">{{.Name}}</a></dt><dd><span class="state {{.State}}">{{.Text}}</span></dd>
 {{else}}<dt class="sr">Upstreams</dt><dd class="muted">None configured. <a href="/upstreams/new">Add an upstream</a></dd>{{end}}</dl></section>
-<section class="panel" aria-labelledby="ifstate-h"><div class="panel-head"><h2 id="ifstate-h">Interface states</h2><a class="hint" href="/interfaces">Manage</a></div>
+{{if interfaceSelection}}<section class="panel" aria-labelledby="ifstate-h"><div class="panel-head"><h2 id="ifstate-h">Interface states</h2><a class="hint" href="/interfaces">Manage</a></div>
 <dl class="kv">{{range .IfRows}}<dt><a class="name-code" href="{{.Href}}">{{.Name}}</a></dt><dd><span class="state {{.State}}">{{.Text}}</span></dd>
 {{else}}<dt class="sr">Interfaces</dt><dd class="muted">None defined; direct connections follow macOS routing.</dd>{{end}}</dl></section>
-<section class="panel" aria-labelledby="conf-h"><div class="panel-head"><h2 id="conf-h">Configuration</h2><a class="hint" href="/settings">Advanced</a></div>
+{{end}}<section class="panel" aria-labelledby="conf-h"><div class="panel-head"><h2 id="conf-h">Configuration</h2><a class="hint" href="/settings">Advanced</a></div>
 <dl class="kv"><dt>Rules</dt><dd><a class="num" href="/rules">{{.Conf.Rules}}</a></dd>
 <dt>Upstreams</dt><dd><a class="num" href="/upstreams">{{.Conf.Upstreams}}</a></dd>
-<dt>Interfaces</dt><dd><a class="num" href="/interfaces">{{.Conf.Interfaces}}</a></dd>
-{{with .Conf.Saved}}<dt>Saved</dt><dd>{{.}}</dd>
+{{if interfaceSelection}}<dt>Interfaces</dt><dd><a class="num" href="/interfaces">{{.Conf.Interfaces}}</a></dd>
+{{end}}{{with .Conf.Saved}}<dt>Saved</dt><dd>{{.}}</dd>
 {{end}}{{with .Conf.Restart}}<dt>Restart required</dt><dd>{{range $i, $k := .}}{{if $i}}, {{end}}<a href="{{$k.Href}}"><code>{{$k.Key}}</code></a>{{end}}</dd>
 {{end}}</dl></section>
 </div>

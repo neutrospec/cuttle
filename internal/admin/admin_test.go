@@ -15,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 const (
@@ -63,6 +65,13 @@ func newFixture(t *testing.T, withPassword bool) *fixture {
 // listen.
 func newFixtureAt(t *testing.T, withPassword bool, listen string) *fixture {
 	t.Helper()
+	return newFixtureOn(t, withPassword, listen, sysx.Platform{})
+}
+
+// newFixtureOn is newFixtureAt for a server with platform p's validation
+// and wording; the zero Platform is the host's (design 0011 D9).
+func newFixtureOn(t *testing.T, withPassword bool, listen string, p sysx.Platform) *fixture {
+	t.Helper()
 	f := &fixture{
 		t:      t,
 		clock:  &clock{t: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)},
@@ -73,7 +82,7 @@ func newFixtureAt(t *testing.T, withPassword bool, listen string) *fixture {
 		f.setPassword(testPassword)
 	}
 	f.s = New(Options{Listen: netip.MustParseAddrPort(listen), PasswordPath: f.pwPath, Backend: f.be,
-		Now: f.clock.Now, Location: time.UTC})
+		Now: f.clock.Now, Location: time.UTC, Platform: p})
 	return f
 }
 

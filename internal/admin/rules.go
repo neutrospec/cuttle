@@ -615,7 +615,8 @@ type ruleEditView struct {
 	From       string
 	Pos, Count int
 	Upstreams  []upOption
-	// Interfaces is the interface list editor with its choice.
+	// Interfaces is the interface list editor with its choice, nil
+	// without interface selection (design 0011 D9).
 	Interfaces     *ifListView
 	DefaultList    string
 	InterfacesHref string
@@ -666,10 +667,15 @@ func (s *Server) ruleEditView(ctx context.Context, d *config.Doc, f *form) *rule
 	if l := cur.Proxy.Interfaces.V; len(l) > 0 {
 		v.DefaultList = strings.Join(l, ", ")
 	}
-	v.Interfaces = s.ifListChoice(f, cur, "default", "Use the default list ("+v.DefaultList+")",
-		"Add at least one interface, or use the default list.")
-	bind := f.Field("bind_private")
-	v.Interfaces.Bind = &bind
+	// Without interface selection the form has no interface list and no
+	// bind_private checkbox; the page keeps the choice in a hidden input,
+	// so a save leaves both keys as the file has them (design 0011 D9).
+	if s.platform.InterfaceSelection {
+		v.Interfaces = s.ifListChoice(f, cur, "default", "Use the default list ("+v.DefaultList+")",
+			"Add at least one interface, or use the default list.")
+		bind := f.Field("bind_private")
+		v.Interfaces.Bind = &bind
+	}
 	if f.New {
 		chosen := f.Value("position")
 		v.Positions = append(v.Positions, option{Value: "first", Label: "First", Selected: chosen == "" || chosen == "first"})

@@ -6,7 +6,7 @@
 
 {{define "field-label"}}<label for="{{.ID}}">{{.Label}}{{if .Restart}} <span class="badge restart">Restart</span>{{end}}</label>{{end}}
 
-{{define "field-hint"}}{{if .Hint}}<div class="hint" id="{{.HintID}}">{{if .Restart}}Applies at the next start. {{end}}{{.Hint}}</div>
+{{define "field-hint"}}{{if .Hint}}<div class="hint" id="{{.HintID}}">{{if .Restart}}Applies at the next start. {{end}}{{host .Hint}}</div>
 {{end}}{{end}}
 
 {{define "field-msgs"}}{{if .HasMsgs}}<div class="msgs" id="{{.MsgID}}">{{range .Errors}}<p class="err">{{.}}</p>{{end}}{{range .Warnings}}<p class="wrn">{{.}}</p>{{end}}</div>
@@ -30,7 +30,7 @@
    and edits such a list as its text area. */}}
 {{define "list-count"}}{{with longList .}}<p class="hint list-count" data-list-count>{{.}}</p>{{end}}{{end}}
 
-{{define "check-field"}}<div class="field{{if .Invalid}} invalid{{end}}" id="field-{{.Name}}"><label class="check"><input type="checkbox" id="{{.ID}}" name="{{.Name}}" value="true"{{if .Checked}} checked{{end}}{{with .Described}} aria-describedby="{{.}}"{{end}}><span>{{.Label}}</span>{{if .Hint}}<span class="hint" id="{{.HintID}}">{{.Hint}}</span>{{end}}</label>
+{{define "check-field"}}<div class="field{{if .Invalid}} invalid{{end}}" id="field-{{.Name}}"><label class="check"><input type="checkbox" id="{{.ID}}" name="{{.Name}}" value="true"{{if .Checked}} checked{{end}}{{with .Described}} aria-describedby="{{.}}"{{end}}><span>{{.Label}}</span>{{if .Hint}}<span class="hint" id="{{.HintID}}">{{host .Hint}}</span>{{end}}</label>
 {{template "field-msgs" .}}</div>
 {{end}}
 

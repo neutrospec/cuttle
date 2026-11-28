@@ -42,7 +42,8 @@
 <p class="hint">Go durations such as <code>10s</code> or <code>1m30s</code>. An empty field uses the default.</p>
 </details>
 {{with .Interfaces}}{{if not .Defined}}<input type="hidden" name="ifaces" value="{{$f.Value "ifaces"}}">
-{{end}}{{template "iflist" .}}{{end}}{{template "fissues" ($f.Field "ifaces")}}{{template "fissues" ($f.Field "ifaces_list")}}
+{{end}}{{template "iflist" .}}{{else}}<input type="hidden" name="ifaces" value="{{$f.Value "ifaces"}}">
+{{end}}{{template "fissues" ($f.Field "ifaces")}}{{template "fissues" ($f.Field "ifaces_list")}}
 </fieldset>
 </div>
 <div class="dlg-foot">{{if not .ReadOnly}}<button class="btn primary" type="submit" name="intent" value="review" data-primary data-fragment="review" data-alt="form-issues">Review changes</button>

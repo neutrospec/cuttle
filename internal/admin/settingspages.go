@@ -244,7 +244,8 @@ type settingsView struct {
 	Upstreams []string
 	// Interfaces is the interface list editor of proxy.interfaces, with
 	// Defined the number of definitions and Summary the one-line summary
-	// of the collapsed interface fields.
+	// of the collapsed interface fields; nil without interface selection
+	// (design 0011 D9).
 	Interfaces *ifListView
 	Defined    int
 	Summary    string
@@ -274,6 +275,11 @@ func (s *Server) settingsView(d *config.Doc, f *form, readOnly bool) *settingsVi
 	v := &settingsView{ReadOnly: readOnly, Upstreams: upstreamNames(d), Defined: len(d.Interfaces)}
 	switch f.Op {
 	case "proxy.save":
+		if !s.platform.InterfaceSelection {
+			// No interface fields: the page carries the two timings in
+			// hidden inputs, so a save keeps them (design 0011 D9).
+			break
+		}
 		v.Interfaces = f.IfList("interfaces", "", "", s.ifStates(d), "Empty: direct connections follow macOS routing.")
 		list := splitList(f.Value("interfaces"))
 		switch {

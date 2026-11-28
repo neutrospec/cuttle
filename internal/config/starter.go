@@ -13,7 +13,10 @@ import (
 )
 
 // starterTemplate is the starter configuration of design 0004 D5. NAME is
-// replaced with cuttle-<6 random hex digits>.
+// replaced with cuttle-<6 random hex digits>, and "this Mac" with the
+// platform's HostNoun (design 0011 D9). Its interface comments are marked
+// macOS only, since every key that selects interfaces is an error on
+// Windows.
 const starterTemplate = `# cuttle configuration. Check changes with ` + "`cuttle check`" + ` and apply them
 # with ` + "`cuttle reload`" + `. Rules are tried in order; the first match wins.
 
@@ -22,8 +25,8 @@ name = "NAME"  # unique per instance; appears in Via headers
 [proxy]
 listen = ["127.0.0.1:3128"]
 default = "direct"  # direct, block, or upstream:<name>
-# Interfaces for direct routes, in priority order; list them with
-# ` + "`cuttle interfaces`" + `. Unset, macOS chooses as for other applications.
+# Interfaces for direct routes, in priority order (macOS only); list them
+# with ` + "`cuttle interfaces`" + `. Unset, macOS chooses as for other applications.
 # interfaces = ["eth-a", "wifi"]
 
 [admin]
@@ -58,7 +61,7 @@ allow_loopback = true
 # domains = ["internal.example"]
 # action = "upstream:gateway"
 
-# Network interfaces named for proxy.interfaces and rule lists:
+# Network interfaces named for proxy.interfaces and rule lists (macOS only):
 # [[interface]]
 # name = "eth-a"
 # mac = "00:00:5e:00:53:0a"  # from ` + "`cuttle interfaces`" + `
@@ -69,28 +72,42 @@ allow_loopback = true
 # kind = "wifi"
 `
 
-// Starter returns the starter configuration with a new random instance
-// name.
-func Starter() ([]byte, error) {
+// Starter returns the starter configuration of the platform cuttle runs
+// on with a new random instance name.
+func Starter() ([]byte, error) { return StarterFor(sysx.Host()) }
+
+// StarterFor returns platform p's starter configuration with a new random
+// instance name.
+func StarterFor(p sysx.Platform) ([]byte, error) {
 	var b [3]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return nil, err
 	}
-	return []byte(strings.Replace(starterTemplate, "NAME", "cuttle-"+hex.EncodeToString(b[:]), 1)), nil
+	return []byte(strings.Replace(StarterTemplateFor(p), "NAME", "cuttle-"+hex.EncodeToString(b[:]), 1)), nil
 }
 
-// StarterTemplate returns the template with NAME in place of the instance
-// name, for tests.
-func StarterTemplate() string { return starterTemplate }
+// StarterTemplate returns the template of the platform cuttle runs on with
+// NAME in place of the instance name, for tests.
+func StarterTemplate() string { return StarterTemplateFor(sysx.Host()) }
 
-// EnsureStarter writes the starter configuration to path if no file exists
-// there. It reports whether it wrote one. Missing directories are created
-// private to the user, mode 0700 or the directory DACL of design 0011 D5;
-// the file gets mode 0600 or the file DACL through the atomic write. When
-// the directory sync after the rename fails, the file is in place: it
-// reports true with an error that wraps ErrNotSynced, which the caller
-// reports as a warning (OI-0006 Z-R4).
-func EnsureStarter(path string) (bool, error) {
+// StarterTemplateFor returns platform p's template with NAME in place of
+// the instance name.
+func StarterTemplateFor(p sysx.Platform) string {
+	return strings.ReplaceAll(starterTemplate, sysx.Darwin.HostNoun, p.HostNoun)
+}
+
+// EnsureStarter writes the starter configuration of the platform cuttle
+// runs on to path if no file exists there. It reports whether it wrote
+// one. Missing directories are created private to the user, mode 0700 or
+// the directory DACL of design 0011 D5; the file gets mode 0600 or the
+// file DACL through the atomic write. When the directory sync after the
+// rename fails, the file is in place: it reports true with an error that
+// wraps ErrNotSynced, which the caller reports as a warning (OI-0006
+// Z-R4).
+func EnsureStarter(path string) (bool, error) { return EnsureStarterFor(path, sysx.Host()) }
+
+// EnsureStarterFor is EnsureStarter with platform p's starter file.
+func EnsureStarterFor(path string, p sysx.Platform) (bool, error) {
 	if _, err := os.Stat(path); err == nil {
 		return false, nil
 	} else if !errors.Is(err, fs.ErrNotExist) {
@@ -103,7 +120,7 @@ func EnsureStarter(path string) (bool, error) {
 	if err := sysx.MkdirAllPrivate(filepath.Dir(target)); err != nil {
 		return false, err
 	}
-	data, err := Starter()
+	data, err := StarterFor(p)
 	if err != nil {
 		return false, err
 	}

@@ -104,7 +104,13 @@ func printStatus(w io.Writer, st *control.Status, now time.Time) {
 	case control.AdminDisabled:
 		fmt.Fprintln(tw, "admin\tdisabled")
 	}
-	fmt.Fprintf(tw, "open files\t%d\n", st.RlimitNofile)
+	// Windows has no open-file limit, and a darwin instance whose limit
+	// could not be read reports none either (design 0011 D2).
+	if st.RlimitNofile == 0 {
+		fmt.Fprintln(tw, "open files\tn/a")
+	} else {
+		fmt.Fprintf(tw, "open files\t%d\n", st.RlimitNofile)
+	}
 	tw.Flush()
 
 	fmt.Fprintln(w, "\nlisteners")

@@ -230,6 +230,15 @@ Errors:
   `TOML syntax: invalid value; put it in double quotes` instead of the
   parser's message, which would quote part of an unquoted MAC. Every
   other message shows the operator's text as written ([0008 D6][d8-6]).
+- On Windows, which has no interface selection, every key that selects
+  interfaces, whatever its value: each `[[interface]]` table at
+  `interface[N]` (an empty array or another type at `interface`),
+  `proxy.interfaces`, a rule's or an upstream's `interfaces`, and a
+  rule's `bind_private`, with the one message `is not available on
+  Windows: interface selection works only on macOS` and no other check
+  of the key. `proxy.interface_attempt_timeout` and
+  `proxy.interface_demotion` stay valid and have no effect there
+  ([0011 D9][d11-9]).
 
 Upstream addresses need not be distinct; only upstream names must be
 unique. Two `[[upstream]]` entries with one address and different
@@ -278,7 +287,9 @@ Warnings, printed by `cuttle check` and the settings page:
 
 When `cuttle serve` or `cuttle init` finds no configuration file, it
 creates the directory with mode 0700 and writes this file with mode 0600
-(D7). `<hex>` is 6 random hexadecimal digits.
+(D7). `<hex>` is 6 random hexadecimal digits. Its interface comments are
+marked macOS only, and on Windows it says `this PC` where it says `this
+Mac` ([0011 D9][d11-9]).
 
 ```toml
 # cuttle configuration. Check changes with `cuttle check` and apply them
@@ -289,8 +300,8 @@ name = "cuttle-<hex>"  # unique per instance; appears in Via headers
 [proxy]
 listen = ["127.0.0.1:3128"]
 default = "direct"  # direct, block, or upstream:<name>
-# Interfaces for direct routes, in priority order; list them with
-# `cuttle interfaces`. Unset, macOS chooses as for other applications.
+# Interfaces for direct routes, in priority order (macOS only); list them
+# with `cuttle interfaces`. Unset, macOS chooses as for other applications.
 # interfaces = ["eth-a", "wifi"]
 
 [admin]
@@ -325,7 +336,7 @@ allow_loopback = true
 # domains = ["internal.example"]
 # action = "upstream:gateway"
 
-# Network interfaces named for proxy.interfaces and rule lists:
+# Network interfaces named for proxy.interfaces and rule lists (macOS only):
 # [[interface]]
 # name = "eth-a"
 # mac = "00:00:5e:00:53:0a"  # from `cuttle interfaces`
@@ -459,6 +470,7 @@ target's DACL was, as they are 0600 whatever its mode was on macOS.
 [d10-6]: 0010-resolved-address-rules-and-remote-private-reach.md#d6-private-addresses-under-an-interface-list-bind_private
 [d10-7]: 0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private
 [d10-11]: 0010-resolved-address-rules-and-remote-private-reach.md#d11-validation
+[d11-9]: 0011-windows-platform.md#d9-interface-selection-unavailable-and-platform-wording
 [d2-3]: 0002-proxy-core-and-routing.md#d3-authority-normalization
 [d2-4]: 0002-proxy-core-and-routing.md#d4-rules-and-evaluation-order
 [d2-5]: 0002-proxy-core-and-routing.md#d5-actions-and-forwarding

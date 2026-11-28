@@ -811,7 +811,12 @@ Errors:
   `ports` stays an error; `resolved_cidrs` alone is a destination
   condition.
 - `bind_private` on a rule whose action is not `direct`, or on a rule
-  without its own `interfaces`.
+  without its own `interfaces`. On Windows, which has no interface
+  selection, `bind_private` is an error whatever its value, with the one
+  message of
+  [0011 D9](0011-windows-platform.md#d9-interface-selection-unavailable-and-platform-wording)
+  and no other check (M5.4, TASK-0036); `resolved_cidrs` and
+  `allow_remote_private` are portable.
 - The `allow_remote_private` errors of D7.
 
 Warnings:

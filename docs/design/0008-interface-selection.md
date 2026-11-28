@@ -10,6 +10,7 @@ on Windows and gives the D16 platform code Windows stubs, and
 [0011 D16](0011-windows-platform.md#d16-later-interface-selection-on-windows)
 outlines a later Windows implementation after checks W1–W6 of
 [research 0004](../research/0004-windows-platform.md#verification-on-windows).
+M5.4 (TASK-0036) landed the refusal of D1.
 
 ## Context
 
@@ -72,6 +73,11 @@ counters, and statistics.
   another upstream ([0003 D1][d3-1]).
 - The mechanisms are Darwin system calls through Go's `syscall` package:
   no cgo, no new module (D16).
+- Interface selection is macOS only. On Windows every `[[interface]]`,
+  interface list, and `bind_private` is a configuration error, `cuttle
+  interfaces` exits 1, the admin UI has no Interfaces page, lists, or
+  interface filter, and `cuttle serve` runs no monitor
+  ([0011 D9](0011-windows-platform.md#d9-interface-selection-unavailable-and-platform-wording)).
 
 ### D2. Interface definitions
 

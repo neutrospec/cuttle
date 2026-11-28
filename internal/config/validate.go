@@ -18,6 +18,7 @@ import (
 	"github.com/neutrospec/cuttle/internal/iface"
 	"github.com/neutrospec/cuttle/internal/netx"
 	"github.com/neutrospec/cuttle/internal/policy"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 var (
@@ -81,15 +82,26 @@ func ValidName(kind, name string) bool {
 	return false
 }
 
-// Parse decodes and validates a configuration. file names the source in
-// messages. The Config is nil when the report has errors.
-func Parse(data []byte, file string) (*Config, *Report) {
-	cfg, _, r := parse(data, file)
+// InterfacesUnavailable is the one error of every key that selects
+// interfaces where the platform has no interface selection (design 0011
+// D9).
+const InterfacesUnavailable = "is not available on Windows: interface selection works only on macOS"
+
+// Parse decodes and validates a configuration for the platform cuttle runs
+// on. file names the source in messages. The Config is nil when the report
+// has errors.
+func Parse(data []byte, file string) (*Config, *Report) { return ParseFor(data, file, sysx.Host()) }
+
+// ParseFor is Parse with platform p's validation: where p has no interface
+// selection, every key that selects interfaces is an error (design 0011
+// D9).
+func ParseFor(data []byte, file string, p sysx.Platform) (*Config, *Report) {
+	cfg, _, r := parse(data, file, p)
 	return cfg, r
 }
 
-// parse is Parse that also returns the decoded TOML, for DocOf.
-func parse(data []byte, file string) (*Config, map[string]any, *Report) {
+// parse is ParseFor that also returns the decoded TOML, for DocOf.
+func parse(data []byte, file string, p sysx.Platform) (*Config, map[string]any, *Report) {
 	r := &Report{}
 	var raw map[string]any
 	if _, err := toml.Decode(string(data), &raw); err != nil {
@@ -101,7 +113,7 @@ func parse(data []byte, file string) (*Config, map[string]any, *Report) {
 		}
 		return nil, nil, r
 	}
-	v := &validator{file: file, idx: indexLines(string(data)), r: r}
+	v := &validator{file: file, idx: indexLines(string(data)), r: r, p: p}
 	cfg := v.config(raw)
 	if len(r.Errors) > 0 {
 		return nil, nil, r
@@ -139,6 +151,8 @@ type validator struct {
 	file string
 	idx  lineIndex
 	r    *Report
+	// p is the platform whose validation applies (design 0011 D9).
+	p sysx.Platform
 	// listenIdx holds, for each accepted proxy listener, its index in
 	// proxy.listen as written. It is empty when proxy.listen is absent.
 	listenIdx []int
@@ -782,7 +796,11 @@ func (v *validator) rules(raw map[string]any, c *Config, upstreams map[string]bo
 			}
 		}
 		// bind_private binds to the rule's own list (design 0010 D6, D11).
-		if b, ok := v.boolean(rm, base, "bind_private"); ok && b {
+		// Without interface selection the key is refused whatever its
+		// value, as interfaces is (design 0011 D9).
+		if _, has := rm["bind_private"]; has && !v.p.InterfaceSelection {
+			v.errf(sub(base, "bind_private"), InterfacesUnavailable)
+		} else if b, ok := v.boolean(rm, base, "bind_private"); ok && b {
 			switch {
 			case r.Route.Action != policy.ActionDirect:
 				v.errf(sub(base, "bind_private"), "applies only to rules whose action is \"direct\"")
@@ -1139,6 +1157,10 @@ func (v *validator) resolvedEntryWarnings(r *policy.Rule, p netip.Prefix, path s
 // last_reload_error.
 func (v *validator) interfaces(raw map[string]any, c *Config) {
 	v.defined = map[string]bool{}
+	if !v.p.InterfaceSelection {
+		v.interfacesUnavailable(raw)
+		return
+	}
 	names := map[string]int{}
 	macs := map[string]int{}
 	devices := map[string]int{}
@@ -1226,6 +1248,32 @@ func (v *validator) interfaces(raw map[string]any, c *Config) {
 	}
 }
 
+// interfacesUnavailable refuses the [[interface]] tables where the
+// platform has no interface selection: each element gets the one error of
+// design 0011 D9 at interface[N] and no other check, so no message is
+// about a MAC or a device; an empty array or a value that is not an array
+// gets it at interface.
+func (v *validator) interfacesUnavailable(raw map[string]any) {
+	x, ok := raw["interface"]
+	if !ok {
+		return
+	}
+	n := -1
+	switch t := x.(type) {
+	case []map[string]any:
+		n = len(t)
+	case []any:
+		n = len(t)
+	}
+	if n <= 0 {
+		v.errf("interface", InterfacesUnavailable)
+		return
+	}
+	for i := range n {
+		v.errf(elem("interface", i), InterfacesUnavailable)
+	}
+}
+
 // MaxNoteLength is the longest note, in Unicode code points (design 0009
 // D6).
 const MaxNoteLength = 120
@@ -1261,6 +1309,12 @@ func (v *validator) interfaceList(m map[string]any, base string, allowEmpty bool
 		return nil, false
 	}
 	path := sub(base, "interfaces")
+	if !v.p.InterfaceSelection {
+		// The list is refused and counts as absent, so that no check or
+		// warning that depends on it runs (design 0011 D9).
+		v.errf(path, InterfacesUnavailable)
+		return nil, false
+	}
 	list, _ := v.strings(m, base, "interfaces")
 	if a, ok := x.([]any); ok && len(a) == 0 && !allowEmpty {
 		v.errf(path, "empty list; list at least one interface, or remove the key")

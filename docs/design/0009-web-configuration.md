@@ -3,6 +3,10 @@
 **Status** — Proposed (TASK-0017, 2026-11-26; revised in iterations 2
 and 3).
 
+**Windows** — [0011 D9][d11-9] (M5.4, TASK-0036) removes the interface
+parts of these pages on Windows, as D2 and D3.6 say, and the pages name
+the machine with `this PC` where they say `this Mac` on macOS.
+
 ## Context
 
 M4 lets the operator configure everything that `config.toml` holds from
@@ -115,6 +119,17 @@ case and name what the pages are for.
 Order follows frequency of use: rules first, then what rules refer to
 (upstreams, interfaces), then settings that change rarely. Advanced keeps
 its `/settings` path so that bookmarks and the M2 tests keep working.
+
+On Windows, which has no interface selection ([0011 D9][d11-9]), the
+sidebar has no Interfaces entry and no page links to `/interfaces`; the
+overview has no interface states panel and no interface count; the
+domains page has no interface filter; the rule, upstream, and proxy forms
+have no interface list, no `bind_private` checkbox, and on the Proxy page
+no Interfaces section, whose two timings travel unchanged in hidden
+inputs so that a save keeps them; and a rule or upstream form keeps its
+interface choice in a hidden input, so that no form save writes an
+interface key. The sign-in page, the forms, and their hints say `this PC`
+where macOS says `this Mac`.
 
 Shell parts, on every session page:
 
@@ -322,7 +337,11 @@ another cuttle instance or an egress proxy", with "Add upstream".
 
 #### D3.6 Interfaces
 
-Two sections:
+On Windows `/interfaces`, `/interfaces/new`, and `/interfaces/{name}`
+answer `200` with only the page title and the empty-state panel
+"Interface selection is not available on Windows" / "Direct routes and
+upstreams follow Windows routing."; they read neither the file nor the
+interface table ([0011 D9][d11-9]). Elsewhere the page has two sections:
 
 - **Defined interfaces**: name, note, state (online, demoted until a
   time, offline with the [0008 D4][d8-4] reason), the matched device, the
@@ -1328,6 +1347,7 @@ producer of that stage, so each record matches the code it describes.
 [d10-9]: 0010-resolved-address-rules-and-remote-private-reach.md#d9-explain-and-test-a-url
 [d10-12]: 0010-resolved-address-rules-and-remote-private-reach.md#d12-admin-ui
 [d10-ac]: 0010-resolved-address-rules-and-remote-private-reach.md#acceptance-criteria
+[d11-9]: 0011-windows-platform.md#d9-interface-selection-unavailable-and-platform-wording
 [rm-m4]: ../ROADMAP.md#m4--full-configuration-in-the-web-admin
 [d2-6]: 0002-proxy-core-and-routing.md#d6-responses-generated-by-cuttle
 [d3-1]: 0003-upstream-chaining-and-exposure.md#d1-upstreams-and-disclosure-modes

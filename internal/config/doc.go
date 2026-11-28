@@ -3,6 +3,8 @@ package config
 import (
 	"slices"
 	"strconv"
+
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // Opt is an optional key of the configuration file: Set reports whether
@@ -125,7 +127,12 @@ type DocRule struct {
 // it and a later reorder does not rename the rule. Doc and Config are nil
 // when the report has errors.
 func DocOf(data []byte, file string) (*Doc, *Config, *Report) {
-	cfg, raw, r := parse(data, file)
+	return DocOfFor(data, file, sysx.Host())
+}
+
+// DocOfFor is DocOf with platform p's validation, as ParseFor.
+func DocOfFor(data []byte, file string, p sysx.Platform) (*Doc, *Config, *Report) {
+	cfg, raw, r := parse(data, file, p)
 	if cfg == nil {
 		return nil, nil, r
 	}

@@ -10,7 +10,12 @@ interfaces. M5.3 (TASK-0035) stated how the stop request writes its
 answer before the shutdown, how `cuttle stop` bounds its steps, that any
 signal after the shutdown has started exits at once, and the crash
 output's warning (D6, D8), moved `OpenPrivate`'s create-or-open sequence
-into untagged code (D5), and named its landed interfaces.
+into untagged code (D5), and named its landed interfaces. M5.4
+(TASK-0036) added `bind_private` to the refusal of D9, stated how the
+refusal treats a `bind_private` of any value and an `interface` value
+that is not a non-empty array, which pages lose their interface parts
+and how a form save keeps the interface keys and timings, and named its
+landed interfaces.
 
 ## Context
 
@@ -542,15 +547,22 @@ every platform the drain of [0006 D6][d6-6].
   `rule[N].interfaces`, `upstream[N].interfaces`, and
   `rule[N].bind_private` once design 0010's stage D has built it; whichever
   of stage D and M5.4 lands second adds that key to this refusal. Stage D
-  (TASK-0034) landed first, so M5.4 adds it. The other checks of those keys, such as
-  the MAC format, do not run there, so each key gets this one error.
-  `proxy.interface_attempt_timeout` and `proxy.interface_demotion` stay
-  valid and have no effect. `cuttle check`, `cuttle serve`, reload, and
-  the admin UI's review all use this validation.
+  (TASK-0034) landed first, and M5.4 (TASK-0036) added it. The other
+  checks of those keys, such as the MAC format, do not run there, so each
+  key gets this one error, and a refused list counts as absent for the
+  checks and warnings that depend on it. `bind_private` is refused
+  whatever its value, `false` and a wrong type included, and an
+  `interface` value that is an empty array or not an array gets the error
+  at `interface`. `proxy.interface_attempt_timeout` and
+  `proxy.interface_demotion` stay valid and have no effect. `cuttle
+  check`, `cuttle explain`, `cuttle serve`, reload, and the admin UI's
+  review, Advanced editor, and previous version all use this
+  validation.
 - **`cuttle interfaces`** on Windows parses its flags, prints `cuttle:
   interface selection is not available on Windows; cuttle interfaces
-  works only on macOS` to stderr, prints nothing to stdout, and exits 1;
-  a bad flag still exits 2.
+  works only on macOS` to stderr, prints nothing to stdout, reads no
+  interface table, and exits 1; a bad flag, an extra argument, and
+  `--json` with `--watch` still exit 2.
 - **Status and explain.** `interfaces` in `/v1/status` is empty, and the
   text form shows no interface section, as without definitions.
   `cuttle explain` prints `interfaces  system routing`.
@@ -558,11 +570,17 @@ every platform the drain of [0006 D6][d6-6].
   (`Deps.Interfaces` nil), so no monitor runs, and `self` refreshes every
   10 s ([0003 D11][d3-11]).
 - **Admin UI.** On Windows the navigation has no Interfaces entry;
-  `/interfaces` and `/interfaces/new` show the existing empty-state panel
-  with "Interface selection is not available on Windows" and "Direct
-  routes and upstreams follow Windows routing."; the rule, upstream, and
-  proxy forms render no interface field, so no form save writes one; and
-  the domains page has no interface filter. The panel uses an existing
+  `/interfaces`, `/interfaces/new`, and `/interfaces/{name}` show the
+  existing empty-state panel with "Interface selection is not available
+  on Windows" and "Direct routes and upstreams follow Windows routing."
+  and read neither the file nor the interface table; no page links to
+  them, so the overview has no interface states panel and no interface
+  count; the rule, upstream, and proxy forms render no interface field
+  and no `bind_private` checkbox, so no form save writes one: the rule
+  and upstream forms keep their interface choice in a hidden input, and
+  the Proxy page drops its Interfaces section and carries the two
+  timings in hidden inputs, so a save keeps them; and the domains page
+  has no interface filter. The panel uses an existing
   component of the [0009][d9] visual system; the orchestrator decided that
   these text and visibility changes need no prototype round.
 - **Wording.** `Platform.HostNoun` replaces "this Mac" in the starter
@@ -1463,8 +1481,17 @@ func ResolveFor(lookupEnv func(string) (string, bool), p sysx.Platform) (Paths, 
 
 // internal/config
 
-// ValidateFor validates c for platform p; Validate uses sysx.Host() (D9).
-func ValidateFor(c *Config, p sysx.Platform) Result
+// ParseFor, LoadFor, and DocOfFor validate with platform p's decision;
+// Parse, Load, and DocOf use sysx.Host() (D9). Landed in M5.4
+// (TASK-0036), with the D9 message as InterfacesUnavailable.
+const InterfacesUnavailable = "is not available on Windows: interface selection works only on macOS"
+func ParseFor(data []byte, file string, p sysx.Platform) (*Config, *Report)
+func LoadFor(path string, p sysx.Platform) (*Config, *Report, error)
+func DocOfFor(data []byte, file string, p sysx.Platform) (*Doc, *Config, *Report)
+// The starter file with p.HostNoun in place of "this Mac" (D9).
+func StarterFor(p sysx.Platform) ([]byte, error)
+func StarterTemplateFor(p sysx.Platform) string
+func EnsureStarterFor(path string, p sysx.Platform) (bool, error)
 
 // internal/control
 
@@ -1490,6 +1517,19 @@ func (c *Client) Stop(ctx context.Context) (pid int, err error)
 // cmd/cuttle
 
 func drainBudget(goos string, cause stopCause) budget // D8
+// Landed in M5.4 (TASK-0036): run with platform p's validation, starter
+// file, and interface commands, for tests on macOS; and the interface
+// source that serve gives the proxy, nil where p has no interface
+// selection (D9).
+func runFor(p sysx.Platform, args []string, lookup env, stdout, stderr io.Writer) int
+func interfaceSourceFor(p sysx.Platform, injected iface.Source, log *slog.Logger) iface.Source
+
+// internal/admin, M5.4 (TASK-0036)
+
+// Options.Platform is the platform whose validation and wording the
+// pages use; the zero value means sysx.Host() (D9). The templates read it
+// through hostNoun, host, and interfaceSelection.
+type Options struct{ Platform sysx.Platform /* … */ }
 // Landed in M5.3 (TASK-0035): causeTerminate, causeInterrupt, and
 // causeStopRequest; budget{exchanges, handlers, stats}.
 

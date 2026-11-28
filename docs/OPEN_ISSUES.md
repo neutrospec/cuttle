@@ -797,6 +797,9 @@ Move resolved items to Closed with their resolving commit or evidence.
     contains private addresses.
   - AJ-R3 (nit): the rule editor's hint for the checkbox says "the remote
     sources stay out of reach"; only their private addresses do (D7).
+    Settled in TASK-0036: the hint says that loopback, this host's own
+    addresses, and the private addresses of the remote sources stay out
+    of reach.
   - AJ-R4 (nit): 0010 D1 and 0003 D11's `self` row should say that the
     own-address cache keeps the last read that found an address, also for
     local clients.
@@ -897,15 +900,39 @@ Move resolved items to Closed with their resolving commit or evidence.
     1 s survives. It matters only for a Windows console close, where the
     drain could take 4.5 s of the 5 s. Hold a handler open in
     `TestShutdownBudgetWindows`, or record the bound through an injected
-    shutdown; settle with M5.7 or the next change to serve.
+    shutdown; settle with M5.7 or the next change to serve. Settled in
+    TASK-0036: serve calls the proxy's shutdown through an injectable
+    `shutdownWithin`, and `TestShutdownBudgetWindows` checks that the
+    handlers get 0.5 s on a Windows `SIGTERM` and 1 s on a stop request;
+    a fixed 1 s fails it.
   - AM-R2 (nit): a line of 0006 D6 in the paragraph that Q-R8 rewrapped is
     77 characters wide.
+  - AN-R1 (from the TASK-0036 review, minor, Windows wording): macOS-only
+    texts still show on Windows: the restart banner's `brew services
+    restart cuttle` (`internal/admin/shell.go`), "mode 0600" on the
+    sign-in page, "Command-Enter" in the settings forms, the Live page's
+    Interface column, the Connect hint's "interfaces", and the usage text
+    of `cuttle interfaces` ("lo0 and utun"). Fix them in code before the
+    first Windows release (M5.6); the guide (M5.5) describes restarting.
+  - AN-R2 (nit): a zero `sysx.Platform` means "no interface selection" in
+    `config.ParseFor` but `sysx.Host()` in `admin.Options`; default zero to
+    `Host()` in config as well, or document the difference.
+  - AN-R3 (nit, docs): the M5.3 note in design 0011's Interfaces block now
+    sits under the `internal/admin, M5.4` heading; move it after
+    `drainBudget` under `cmd/cuttle`.
+  - AN-R4 (note for M5.7): `Parse`, `Load`, `DocOf`, `prepareServe`, and
+    `admin.New` with a zero Platform use the host platform, so on the
+    Windows runners every test that expects darwin interface validation
+    gets the D9 refusal; pin those tests to `sysx.Darwin` or skip them on
+    Windows.
 - Next action: orchestrator — include the open items (V5, V8, V11, V12, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
-  X-R1–X-R5, Z-R7, AE-R1, AG-R3, AI-R1–AI-R3, AJ-R2–AJ-R6, AK-R2 (the
-  `makePrivate` half), AK-R3–AK-R5, AL-R1–AL-R3, and AM-R1–AM-R2) in the
+  X-R1–X-R5, Z-R7, AE-R1, AG-R3, AI-R1–AI-R3, AJ-R2, AJ-R4–AJ-R6, AK-R2
+  (the `makePrivate` half), AK-R3–AK-R5, AL-R1–AL-R3, AM-R2, and
+  AN-R1–AN-R4) in the
   briefs of the stages they affect; the producer closes each item with
-  the commit that settles it. TASK-0035 settled AJ-R1, AK-R1, Q-R8, and
+  the commit that settles it. TASK-0036 settled AJ-R3 and AM-R1;
+  TASK-0035 settled AJ-R1, AK-R1, Q-R8, and
   the `openPrivate` half of AK-R2; TASK-0034 settled AF-R1 and
   AF-R5–AF-R8; TASK-0033 settled AI-R4 and Q-R1; TASK-0031 settled G1,
   AF-R4, and AH-R1–AH-R3; TASK-0032 settled AG-R1, AG-R2, AG-R4, P-R3,

@@ -9,6 +9,8 @@ import (
 	"os"
 	"runtime"
 	"runtime/debug"
+
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // version is set at build time with -ldflags "-X main.version=...", as the
@@ -95,6 +97,13 @@ func main() {
 type env func(string) (string, bool)
 
 func run(args []string, lookup env, stdout, stderr io.Writer) int {
+	return runFor(sysx.Host(), args, lookup, stdout, stderr)
+}
+
+// runFor is run with platform p's validation, starter file, and interface
+// commands (design 0011 D9), so that tests on macOS run the Windows forms;
+// the operating-system calls stay the host's.
+func runFor(p sysx.Platform, args []string, lookup env, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)
 		return exitUsage
@@ -102,13 +111,13 @@ func run(args []string, lookup env, stdout, stderr io.Writer) int {
 	cmd, rest := args[0], args[1:]
 	switch cmd {
 	case "serve":
-		return cmdServe(rest, lookup, stdout, stderr)
+		return cmdServe(p, rest, lookup, stdout, stderr)
 	case "init":
-		return cmdInit(rest, lookup, stdout, stderr)
+		return cmdInit(p, rest, lookup, stdout, stderr)
 	case "check":
-		return cmdCheck(rest, lookup, stdout, stderr)
+		return cmdCheck(p, rest, lookup, stdout, stderr)
 	case "explain":
-		return cmdExplain(rest, lookup, stdout, stderr)
+		return cmdExplain(p, rest, lookup, stdout, stderr)
 	case "paths":
 		return cmdPaths(rest, lookup, stdout, stderr)
 	case "status":
@@ -118,7 +127,7 @@ func run(args []string, lookup env, stdout, stderr io.Writer) int {
 	case "stop":
 		return cmdStop(rest, lookup, stdout, stderr)
 	case "interfaces":
-		return cmdInterfaces(rest, lookup, stdout, stderr)
+		return cmdInterfaces(p, rest, lookup, stdout, stderr)
 	case "version", "--version", "-version":
 		if len(rest) != 0 {
 			fmt.Fprint(stderr, usage)

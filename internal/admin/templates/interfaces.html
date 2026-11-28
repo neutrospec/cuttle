@@ -1,11 +1,15 @@
 {{/* interfaces is the Interfaces page of design 0009 D3.6: the defined
    interfaces with their state, identity, users, and traffic, and the
    interfaces detected on this Mac with Define…, which opens the editor
-   in a dialog with the script and as a page without it. Its Data is an
-   interfacesView. */}}
-{{define "content"}}{{with .Data}}
+   in a dialog with the script and as a page without it. Without
+   interface selection it is only the notice of design 0011 D9. Its Data
+   is an interfacesView. */}}
+{{define "content"}}{{with .Data}}{{if .Unavailable}}
+<header class="page-head"><div><h1>Interfaces</h1></div></header>
+<div class="empty" role="status"><h3>Interface selection is not available on Windows</h3><p>Direct routes and upstreams follow Windows routing.</p></div>
+{{else}}
 <header class="page-head"><div><h1>Interfaces</h1>
-<p class="lead">Name this Mac's network interfaces so that the default list, rules, and upstreams can choose which ones carry their connections.</p></div>
+<p class="lead">Name {{hostNoun}}'s network interfaces so that the default list, rules, and upstreams can choose which ones carry their connections.</p></div>
 {{if not .ReadOnly}}<div class="actions"><a class="btn" href="/interfaces/new" data-fragment="editor-slot">{{template "icon" "plus"}}Add manually</a></div>{{end}}</header>
 {{if .ReadOnly}}{{template "readonly"}}{{end}}
 <section aria-labelledby="defined-h"><h2 id="defined-h" class="sr">Defined interfaces</h2>
@@ -30,11 +34,11 @@
 {{if not .Stats}}<p class="empty-line">Statistics unavailable, so the traffic of each interface is not shown.</p>{{end}}
 {{else}}<div class="empty"><h3>No interfaces defined</h3><p>Direct connections follow macOS routing. Define the interfaces below to choose which ones cuttle uses, and to count traffic per interface.</p></div>
 {{end}}</section>
-<section class="section" aria-labelledby="detected-h"><div class="section-head"><div><h2 id="detected-h">Detected on this Mac</h2><p>As <code>cuttle interfaces</code> lists them: the interfaces with a hardware address.</p></div>
+<section class="section" aria-labelledby="detected-h"><div class="section-head"><div><h2 id="detected-h">Detected on {{hostNoun}}</h2><p>As <code>cuttle interfaces</code> lists them: the interfaces with a hardware address.</p></div>
 <a class="btn sm" href="/interfaces" data-fragment="detected">{{template "icon" "refresh"}}Refresh</a></div>
 <div id="detected">{{template "detected" $}}</div></section>
 <dialog id="editor-dialog" class="editor-dialog" aria-label="Interface editor"><div id="editor-slot" class="review-slot"></div></dialog>
-{{template "review-dialog"}}{{end}}{{end}}
+{{template "review-dialog"}}{{end}}{{end}}{{end}}
 
 {{/* detected is the table of the interfaces detected on this Mac, which
    Refresh loads again as a fragment. Its argument is the pageData. */}}

@@ -21,7 +21,7 @@
 <div class="hint" id="f-admin_listen-h">Applies at the next start.{{with $.Data.View.AdminStart}} The running instance serves this page at <code>{{.}}</code>.{{end}}</div>
 {{template "field-msgs" .}}{{end}}<div class="sub">{{template "text-field" ($.Data.Form.Field "admin_at")}}</div>
 </div></div></fieldset>
-<fieldset class="fsec"{{if .ReadOnly}} disabled{{end}}><header><h2>Statistics</h2><p>Hourly traffic per host, kept on this Mac. Clear a field to use the default.</p></header><div class="fields"><div class="row2">
+<fieldset class="fsec"{{if .ReadOnly}} disabled{{end}}><header><h2>Statistics</h2><p>Hourly traffic per host, kept on {{hostNoun}}. Clear a field to use the default.</p></header><div class="fields"><div class="row2">
 {{template "text-field" ($.Data.Form.Field "retention_days")}}{{template "text-field" ($.Data.Form.Field "max_hosts_per_hour")}}</div></div></fieldset>
 <fieldset class="fsec"{{if .ReadOnly}} disabled{{end}}><header><h2>Logging</h2><p>Routing decisions log at Info.</p></header><div class="fields">
 {{with $.Data.Form.Field "log_level"}}<div class="field{{if .Invalid}} invalid{{end}}" id="field-log_level"><span class="label" id="f-log_level-l">{{.Label}}</span>

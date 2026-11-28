@@ -136,7 +136,7 @@ func (s *serveState) startAdmin(addr netip.AddrPort, listen func(network, addres
 	if ta, ok := l.Addr().(*net.TCPAddr); ok {
 		addr = netip.AddrPortFrom(addr.Addr(), uint16(ta.Port))
 	}
-	srv := admin.New(admin.Options{Listen: addr, PasswordPath: s.paths.Password.Path, Backend: s, Logger: s.log}).Serve(l)
+	srv := admin.New(admin.Options{Listen: addr, PasswordPath: s.paths.Password.Path, Backend: s, Logger: s.log, Platform: s.platform}).Serve(l)
 	s.setAdmin(control.Admin{Address: addr.String(), State: control.AdminListening, Since: time.Now()})
 	s.log.Info("admin UI listening", "address", addr.String())
 	if problem := admin.PasswordProblem(s.paths.Password.Path); problem != "" {

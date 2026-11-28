@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/neutrospec/cuttle/internal/config"
+	"github.com/neutrospec/cuttle/internal/sysx"
 	"github.com/neutrospec/cuttle/internal/testenv"
 )
 
@@ -28,7 +29,11 @@ import (
 // list in place, choose "No ports", choose "On at" for the admin
 // listener, and change the password and stay signed in; and the same
 // flows again with scripts disabled, through the plain buttons and the
-// review page.
+// review page. Last, a server with the Windows platform renders the
+// Interfaces notice, the overview, the domains page, and the proxy, rule,
+// and upstream forms at both widths in both appearances, without
+// sideways scrolling, console errors, a link to the Interfaces page, or an
+// interface field (design 0011 D9, H14).
 //
 // It starts a browser, so T0 and T1 skip it; scripts/admin-check runs it
 // with CUTTLE_ADMIN_CHROME=1, and CUTTLE_ADMIN_CHROME_OUT names a
@@ -401,5 +406,83 @@ func TestAdminScreensSettings(t *testing.T) {
 	}
 	clean("without the script")
 	chrome.Call(p.Session, "Emulation.setScriptExecutionDisabled", map[string]any{"value": false}, nil)
+
+	// The Windows form of the pages (design 0011 D9, H14): a server with
+	// the Windows platform over the example without interface keys. It
+	// signs in last, since its session cookie takes the name of the one
+	// above.
+	wl, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wf := newFixtureOn(t, true, wl.Addr().String(), sysx.Windows)
+	wf.withExampleOn(sysx.Windows)
+	wsrv := &http.Server{Handler: wf.s}
+	go wsrv.Serve(wl)
+	t.Cleanup(func() { wsrv.Close() })
+	wbase := "http://" + wl.Addr().String()
+	p.Viewport(1280, 900, false)
+	p.ColorScheme("light")
+	p.Navigate(wbase + "/login")
+	eval(`(() => { document.getElementById("password").value = `+fmt.Sprintf("%q", testPassword)+
+		`; document.querySelector("form").submit(); return true })()`, nil)
+	p.WaitLoad()
+	if s := state(); s.Path != "/" || !s.Script {
+		t.Fatalf("Windows sign-in: %+v", s)
+	}
+	wpages := []struct{ path, h1, name string }{
+		{"/interfaces", "Interfaces", "windows-interfaces"},
+		{"/interfaces/new", "Interfaces", "windows-interfaces-new"},
+		{"/", "Overview", "windows-overview"},
+		{"/domains", "Domains", "windows-domains"},
+		{"/proxy", "Proxy", "windows-proxy"},
+		{"/rules/loopback", "Edit rule loopback", "windows-rule"},
+		{"/upstreams/gateway", "Edit upstream gateway", "windows-upstream"},
+	}
+	type panelState struct {
+		Text   string  `json:"text"`
+		Left   float64 `json:"left"`
+		Right  float64 `json:"right"`
+		Height float64 `json:"height"`
+	}
+	for _, scheme := range []string{"light", "dark"} {
+		p.ColorScheme(scheme)
+		for _, w := range []struct {
+			px     int
+			mobile bool
+		}{{1280, false}, {390, true}} {
+			p.Viewport(w.px, 900, w.mobile)
+			suffix := fmt.Sprintf("-%d-%s", w.px, scheme)
+			for _, pg := range wpages {
+				p.Navigate(wbase + pg.path)
+				s := state()
+				if s.H1 != pg.h1 || !s.Script {
+					t.Errorf("%s%s: %+v", pg.name, suffix, s)
+				}
+				if s.Scroll > s.Width {
+					t.Errorf("%s%s scrolls sideways: content %d px, viewport %d px", pg.name, suffix, s.Scroll, s.Width)
+				}
+				// No link to the Interfaces page, in the sidebar, the phone
+				// menu, or the page, and no interface field or filter.
+				var parts []string
+				eval(`[...document.querySelectorAll('a[href^="/interfaces"], [data-iflist], [name="ifaces_list"], [name="bind_private"], select[name="interface"]')]
+					.map((e) => e.outerHTML.slice(0, 60))`, &parts)
+				if len(parts) > 0 {
+					t.Errorf("%s%s has interface parts: %q", pg.name, suffix, parts)
+				}
+				if strings.HasPrefix(pg.path, "/interfaces") {
+					var ps panelState
+					eval(`(() => { const e = document.querySelector("main .empty"); if (!e) return {text: ""};
+						const r = e.getBoundingClientRect(); return {text: e.textContent, left: r.left, right: r.right, height: r.height}; })()`, &ps)
+					if ps.Text != "Interface selection is not available on WindowsDirect routes and upstreams follow Windows routing." ||
+						ps.Height < 40 || ps.Left < 0 || ps.Right > float64(s.Width) {
+						t.Errorf("%s%s panel: %+v in %d px", pg.name, suffix, ps, s.Width)
+					}
+				}
+				clean(pg.name + suffix)
+				shoot(pg.name + suffix)
+			}
+		}
+	}
 	chrome.Close()
 }

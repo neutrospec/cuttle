@@ -102,6 +102,11 @@ type Options struct {
 	// Location is the time zone of dates and times on the pages; nil
 	// means time.Local.
 	Location *time.Location
+	// Platform is the platform whose validation and wording the pages
+	// use: without interface selection the interface pages, lists, and
+	// filter give way to a notice, and HostNoun names the machine
+	// (design 0011 D9). The zero value means sysx.Host().
+	Platform sysx.Platform
 }
 
 // Server is the admin UI.
@@ -117,6 +122,8 @@ type Server struct {
 	base    *template.Template
 	pages   map[string]*template.Template
 	backend Backend
+	// platform is Options.Platform.
+	platform sysx.Platform
 
 	sessions sessions
 
@@ -159,6 +166,10 @@ func New(opt Options) *Server {
 		backend:   opt.Backend,
 		ops:       map[string]*formOp{},
 		checkFile: sysx.CheckFile,
+		platform:  opt.Platform,
+	}
+	if s.platform == (sysx.Platform{}) {
+		s.platform = sysx.Host()
 	}
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)

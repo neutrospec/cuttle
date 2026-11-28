@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/neutrospec/cuttle/internal/config"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -18,6 +19,9 @@ var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // settingsPage is the data of the settings page (design 0005 D10).
 type settingsPage struct {
 	Path string
+	// platform is the platform whose validation applies (design 0011
+	// D9).
+	platform sysx.Platform
 	// Text is the editor's content and Base the SHA-256 of the file
 	// content it started from.
 	Text, Base string
@@ -85,7 +89,7 @@ func readConfigFile(path string) ([]byte, error) {
 // differ, and the last reload result.
 func (s *Server) settingsBase() *settingsPage {
 	st := s.backend.Status()
-	d := &settingsPage{Path: s.backend.ConfigPath(), LoadedAt: st.Config.LoadedAt, Running: st.Config.SHA256,
+	d := &settingsPage{Path: s.backend.ConfigPath(), platform: s.platform, LoadedAt: st.Config.LoadedAt, Running: st.Config.SHA256,
 		StartRestart: st.Config.RestartRequired, Backup: s.readBackup()}
 	if st.Config.LastReloadError != "" {
 		d.LastReloadError = strings.Split(st.Config.LastReloadError, "\n")
@@ -96,7 +100,7 @@ func (s *Server) settingsBase() *settingsPage {
 // validate fills Errors and Warnings for d.Text and reports whether the
 // text is valid.
 func (d *settingsPage) validate() bool {
-	_, r := config.Parse([]byte(d.Text), d.Path)
+	_, r := config.ParseFor([]byte(d.Text), d.Path, d.platform)
 	d.Errors, d.Warnings = issueLines(r.Errors), issueLines(r.Warnings)
 	return len(r.Errors) == 0
 }

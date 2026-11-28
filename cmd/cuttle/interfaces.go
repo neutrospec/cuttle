@@ -18,16 +18,23 @@ import (
 
 	"github.com/neutrospec/cuttle/internal/config"
 	"github.com/neutrospec/cuttle/internal/iface"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // interfaceSource is the interface table that cuttle interfaces reads; tests
 // replace it.
 var interfaceSource iface.Source = iface.System{}
 
+// interfacesUnavailable is what cuttle interfaces says where the platform
+// has no interface selection (design 0011 D9).
+const interfacesUnavailable = "interface selection is not available on Windows; cuttle interfaces works only on macOS"
+
 // cmdInterfaces lists the system interfaces and how they match the
 // configuration's definitions, reading the system directly without a
-// running service (design 0008 D15). It never runs another program.
-func cmdInterfaces(args []string, lookup env, stdout, stderr io.Writer) int {
+// running service (design 0008 D15). It never runs another program. Where
+// p has no interface selection it parses its flags, as usage errors still
+// exit 2, and then fails without reading anything (design 0011 D9).
+func cmdInterfaces(p sysx.Platform, args []string, lookup env, stdout, stderr io.Writer) int {
 	fl := newFlags("interfaces", stderr)
 	asJSON := fl.Bool("json", false, "print JSON")
 	all := fl.Bool("all", false, "list every interface, lo0 and utun included")
@@ -39,6 +46,10 @@ func cmdInterfaces(args []string, lookup env, stdout, stderr io.Writer) int {
 	if *asJSON && *watch {
 		fmt.Fprintln(stderr, "cuttle: --json and --watch cannot be combined")
 		return exitUsage
+	}
+	if !p.InterfaceSelection {
+		fmt.Fprintln(stderr, "cuttle:", interfacesUnavailable)
+		return exitFailure
 	}
 	defs := interfaceDefs(*cfgFlag, lookup, stderr)
 	ctx := context.Background()

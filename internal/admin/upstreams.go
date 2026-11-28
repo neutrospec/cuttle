@@ -252,7 +252,8 @@ type upstreamEditView struct {
 	Missing  string
 	// Fragment renders the editor as the content of the list's dialog.
 	Fragment bool
-	// Interfaces is the interface list editor with its choice.
+	// Interfaces is the interface list editor with its choice, nil
+	// without interface selection (design 0011 D9).
 	Interfaces     *ifListView
 	InterfacesHref string
 	Users          []userRef
@@ -269,8 +270,12 @@ func (s *Server) upstreamEditView(_ *config.Doc, f *form) *upstreamEditView {
 	st := s.confState()
 	v := &upstreamEditView{ReadOnly: st.readOnly, New: f.New, InterfacesHref: pagePath("interfaces"), Ifaces: f.Value("ifaces"),
 		DefConnect: defaultUpConnect, DefResp: defaultUpResponse, DefHold: defaultUpHold}
-	v.Interfaces = s.ifListChoice(f, st.doc, "system", "System routing", "Add at least one interface, or choose System routing.")
-	v.Interfaces.ListHint = "Connections to the upstream use only these interfaces, in this order; the first one that is online carries the connection."
+	// Without interface selection the form has no interface list, as for
+	// a rule (design 0011 D9).
+	if s.platform.InterfaceSelection {
+		v.Interfaces = s.ifListChoice(f, st.doc, "system", "System routing", "Add at least one interface, or choose System routing.")
+		v.Interfaces.ListHint = "Connections to the upstream use only these interfaces, in this order; the first one that is online carries the connection."
+	}
 	or := func(val, def string) string {
 		if strings.TrimSpace(val) == "" {
 			return def

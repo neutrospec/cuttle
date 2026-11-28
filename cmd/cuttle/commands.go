@@ -14,6 +14,7 @@ import (
 	"github.com/neutrospec/cuttle/internal/netx"
 	"github.com/neutrospec/cuttle/internal/paths"
 	"github.com/neutrospec/cuttle/internal/policy"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // configPath returns --config or the resolved default.
@@ -28,7 +29,7 @@ func configPath(flagValue string, lookup env) (string, error) {
 	return p.Config.Path, nil
 }
 
-func cmdInit(args []string, lookup env, stdout, stderr io.Writer) int {
+func cmdInit(p sysx.Platform, args []string, lookup env, stdout, stderr io.Writer) int {
 	fl := newFlags("init", stderr)
 	cfgFlag := fl.String("config", "", "configuration file `PATH`")
 	if fl.Parse(args) != nil || fl.NArg() != 0 {
@@ -39,7 +40,7 @@ func cmdInit(args []string, lookup env, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "cuttle:", err)
 		return exitFailure
 	}
-	wrote, err := config.EnsureStarter(path)
+	wrote, err := config.EnsureStarterFor(path, p)
 	if wrote && errors.Is(err, config.ErrNotSynced) {
 		// The file is in place (OI-0006 Z-R4).
 		fmt.Fprintln(stderr, "cuttle: warning: wrote the starter configuration, but", err)
@@ -56,7 +57,7 @@ func cmdInit(args []string, lookup env, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-func cmdCheck(args []string, lookup env, stdout, stderr io.Writer) int {
+func cmdCheck(p sysx.Platform, args []string, lookup env, stdout, stderr io.Writer) int {
 	fl := newFlags("check", stderr)
 	cfgFlag := fl.String("config", "", "configuration file `PATH`")
 	if fl.Parse(args) != nil || fl.NArg() != 0 {
@@ -67,7 +68,7 @@ func cmdCheck(args []string, lookup env, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "cuttle:", err)
 		return exitFailure
 	}
-	_, report, err := config.Load(path)
+	_, report, err := config.LoadFor(path, p)
 	if report == nil {
 		fmt.Fprintln(stderr, "cuttle:", err)
 		return exitFailure
@@ -111,7 +112,10 @@ const explainUsage = "usage: cuttle explain [--config PATH] [--remote] [--addres
 // use no real DNS (design 0007 D3).
 var explainNetwork netx.Network = netx.System{}
 
-func cmdExplain(args []string, lookup env, stdout, stderr io.Writer) int {
+// cmdExplain prints how the configuration routes a target. Where p has no
+// interface selection, no list can be in force, so its interfaces line is
+// always system routing (design 0011 D9).
+func cmdExplain(p sysx.Platform, args []string, lookup env, stdout, stderr io.Writer) int {
 	fl := newFlags("explain", stderr)
 	cfgFlag := fl.String("config", "", "configuration file `PATH`")
 	remote := fl.Bool("remote", false, "explain for a remote client")
@@ -141,7 +145,7 @@ func cmdExplain(args []string, lookup env, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "cuttle:", err)
 		return exitFailure
 	}
-	cfg, report, err := config.Load(path)
+	cfg, report, err := config.LoadFor(path, p)
 	if err != nil {
 		if report != nil {
 			for _, e := range report.Errors {

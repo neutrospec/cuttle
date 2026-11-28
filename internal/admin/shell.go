@@ -147,6 +147,11 @@ func (s *Server) decorate(d *pageData, st *control.Status) {
 		counts["interfaces"] = strconv.Itoa(len(cfg.Interfaces))
 	}
 	for _, p := range navPages {
+		if p.id == "interfaces" && !s.platform.InterfaceSelection {
+			// No Interfaces entry without interface selection (design 0011
+			// D9).
+			continue
+		}
 		if n := len(sh.Nav); n == 0 || sh.Nav[n-1].Label != p.group {
 			sh.Nav = append(sh.Nav, navGroup{Label: p.group})
 		}

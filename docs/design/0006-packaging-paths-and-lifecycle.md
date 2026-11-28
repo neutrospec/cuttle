@@ -17,7 +17,8 @@ M5.2 (TASK-0033) the private DACLs and checks of D2 and the Windows
 control socket rules of D4, and M5.3 (TASK-0035) `cuttle stop` and
 `POST /v1/stop` (D3, D4), the crash file and the stop request's drain
 (D5, D6), and rotation that closes first (D7), on both platforms where
-they apply.
+they apply, and M5.4 (TASK-0036) the refusal of `cuttle interfaces` on
+Windows (D3) and `open files  n/a` (D4).
 
 ## Context
 
@@ -148,6 +149,11 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
   `brew services`, launchd restarts the service after `cuttle stop`,
   because the service keeps it alive; stop it with `brew services stop
   cuttle` there ([0011 D8][d11-8]).
+- On Windows, `cuttle interfaces` parses its flags, so that a usage
+  error still exits 2, then prints `cuttle: interface selection is not
+  available on Windows; cuttle interfaces works only on macOS` to stderr
+  and nothing to stdout, reads no interface table, and exits 1
+  ([0011 D9][d11-9]).
 - `explain` reads the file, not the running service. `TARGET` is
   `host:port` for a tunnel, or an `http://` or `https://` URL, which maps to
   a plain-HTTP request or a tunnel to port 443. Example:
@@ -302,6 +308,9 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
 - `log.rotation_failures` counts the failed rotations and reopens since
   start (D7), so an operator sees a log that cannot rotate without reading
   the launchd file.
+- `rlimit_nofile` is the soft limit on open files. It is 0 where there is
+  none, as on Windows, or where it could not be read, and the text form
+  then prints `open files  n/a` ([0011 D2][d11-2]).
 - `cuttle status` prints these fields as text, and `--json` prints the
   object. When a path the service reports differs from the one the command
   resolves, the command writes a warning per path to stderr and still
@@ -879,8 +888,10 @@ The tap never receives `vX.Y.Z` tags; they belong to `neutrospec/cuttle`.
 [d8-15]: 0008-interface-selection.md#d15-status-command-line-logging-counters-and-statistics
 [d8-16]: 0008-interface-selection.md#d16-dependencies-and-platform-code
 [d9-8]: 0009-web-configuration.md#d8-test-a-url
+[d11-2]: 0011-windows-platform.md#d2-platform-seams-and-their-tests
 [d11-6]: 0011-windows-platform.md#d6-atomic-write-directory-sync-and-log-rotation
 [d11-8]: 0011-windows-platform.md#d8-stop-request-signals-and-shutdown
+[d11-9]: 0011-windows-platform.md#d9-interface-selection-unavailable-and-platform-wording
 [d11-ac]: 0011-windows-platform.md#acceptance-criteria
 [oi]: ../OPEN_ISSUES.md
 [r1]: ../research/0001-homebrew-launchd-xdg.md

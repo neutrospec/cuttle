@@ -2,11 +2,13 @@ package admin
 
 import (
 	"os"
+	"regexp"
 	"time"
 
 	"github.com/neutrospec/cuttle/internal/config"
 	"github.com/neutrospec/cuttle/internal/control"
 	"github.com/neutrospec/cuttle/internal/stats"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // exampleConfig is the configuration of an edge instance as an operator
@@ -70,10 +72,26 @@ action = "upstream:lab"
 // so that every table and state of the dashboard has rows.
 func (f *fixture) withExample() {
 	f.t.Helper()
-	if err := os.WriteFile(f.be.path, []byte(exampleConfig), 0o600); err != nil {
+	f.withExampleOn(sysx.Darwin)
+}
+
+// windowsExample is exampleConfig without the keys that select
+// interfaces, which Windows refuses (design 0011 D9).
+var windowsExample = regexp.MustCompile(`(?m)^interfaces = .*\n|\[\[interface\]\]\n(.+\n)+\n`).ReplaceAllString(exampleConfig, "")
+
+// withExampleOn is withExample as an instance on platform p runs it:
+// on Windows, the file is windowsExample, and the status, tunnels, and
+// statistics name no interface.
+func (f *fixture) withExampleOn(p sysx.Platform) {
+	f.t.Helper()
+	text := exampleConfig
+	if !p.InterfaceSelection {
+		text = windowsExample
+	}
+	if err := os.WriteFile(f.be.path, []byte(text), 0o600); err != nil {
 		f.t.Fatal(err)
 	}
-	cfg, _, err := config.Load(f.be.path)
+	cfg, _, err := config.LoadFor(f.be.path, p)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -104,10 +122,19 @@ func (f *fixture) withExample() {
 		stats.ConnectionsTotal: 18432, stats.ConnectionsRejectedTotal: 3,
 	}
 	f.be.status.Log = control.Log{Path: "~/.local/state/cuttle/cuttle.log"}
+	if !p.InterfaceSelection {
+		f.be.status.Interfaces = nil
+		for i := range f.be.status.Tunnels {
+			f.be.status.Tunnels[i].Interface = ""
+		}
+	}
 	f.be.mu.Unlock()
 
 	st := f.withStats()
 	key := func(host, action, upstream, rule, iface string) stats.RowKey {
+		if !p.InterfaceSelection {
+			iface = ""
+		}
 		return stats.RowKey{Host: host, Action: action, Upstream: upstream, Rule: rule, Source: "local", Interface: iface}
 	}
 	for _, r := range []struct {

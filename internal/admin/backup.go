@@ -102,7 +102,7 @@ func (s *Server) readBackup() *backupFile {
 		return b
 	}
 	b.Data, b.Size, b.ModTime = data, int64(len(data)), fi.ModTime()
-	_, r := config.Parse([]byte(lf(string(data))), b.Name)
+	_, r := config.ParseFor([]byte(lf(string(data))), b.Name, s.platform)
 	b.Valid, b.Errors = len(r.Errors) == 0, issueLines(r.Errors)
 	return b
 }

@@ -224,9 +224,12 @@ type ifDefView struct {
 
 // interfacesView is the data of GET /interfaces.
 type interfacesView struct {
-	ReadOnly bool
-	Defs     []ifDefView
-	Detected detectedView
+	// Unavailable shows only the notice that the platform has no
+	// interface selection (design 0011 D9).
+	Unavailable bool
+	ReadOnly    bool
+	Defs        []ifDefView
+	Detected    detectedView
 	// Stats is false while statistics are unavailable; the traffic
 	// column then gives way to one muted line (design 0009 D3.13).
 	Stats bool
@@ -298,6 +301,10 @@ func defsOf(d *config.Doc) []iface.Def {
 // getInterfaces serves GET /interfaces; the Refresh button's script
 // request gets only the detected table.
 func (s *Server) getInterfaces(w http.ResponseWriter, r *http.Request, _ string, v session) {
+	if !s.platform.InterfaceSelection {
+		s.interfacesUnavailable(w, v)
+		return
+	}
 	file, d, ro := s.pageDoc()
 	page := pageData{Title: "Interfaces", Token: v.csrf, Page: "interfaces"}
 	view := &interfacesView{ReadOnly: ro, Detected: s.detect(defsOf(d)), Stats: s.backend.Stats() != nil}
@@ -328,6 +335,14 @@ func (s *Server) getInterfaces(w http.ResponseWriter, r *http.Request, _ string,
 	s.render(w, http.StatusOK, "interfaces", page)
 }
 
+// interfacesUnavailable answers every interface page where the platform
+// has no interface selection: the Interfaces page with only its notice,
+// which reads neither the file nor the interface table (design 0011 D9).
+func (s *Server) interfacesUnavailable(w http.ResponseWriter, v session) {
+	s.render(w, http.StatusOK, "interfaces", pageData{Title: "Interfaces", Token: v.csrf, Page: "interfaces",
+		Data: &interfacesView{Unavailable: true}})
+}
+
 // ifEditorView is the page data of the definition editor.
 type ifEditorView struct {
 	ReadOnly bool
@@ -352,7 +367,7 @@ func (s *Server) interfaceView(d *config.Doc, f *form) *ifEditorView {
 	}
 	if f.New {
 		v.Title = "Add interface"
-		v.Sub = "A name for one of this Mac's network interfaces, for interface lists."
+		v.Sub = "A name for one of " + s.platform.HostNoun + "'s network interfaces, for interface lists."
 		if dev := f.Rendered("device"); dev != "" && f.Rendered("mac") != "" {
 			// A form that Define… prefilled names the device it started
 			// from. The rendered values say so, since every render carries
@@ -425,6 +440,10 @@ func defineValues(d *config.Doc, row detectedRow) map[string]string {
 // Define…, and GET /interfaces/{name}. A script request gets only the
 // editor, which the Interfaces page shows in a dialog.
 func (s *Server) getInterfaceEditor(w http.ResponseWriter, r *http.Request, _ string, v session) {
+	if !s.platform.InterfaceSelection {
+		s.interfacesUnavailable(w, v)
+		return
+	}
 	op := s.ops["interface.save"]
 	file, d, ro := s.pageDoc()
 	target := r.PathValue("name")

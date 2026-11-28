@@ -73,6 +73,8 @@ follow [Semantic Versioning](https://semver.org/).
   succeeded, remote direct dials are refused with
   `502 destination_ip_prohibited` and "own addresses unknown", and a
   warning is logged at most once a minute.
+- The starter configuration that `cuttle init` and the first `cuttle
+  serve` write marks its interface comments as macOS only.
 
 ### Upgrading
 

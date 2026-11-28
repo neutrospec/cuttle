@@ -55,9 +55,16 @@ type serveState struct {
 	// goos replaces runtime.GOOS in the choice of the drain budget, so
 	// that tests run the Windows budgets (design 0011 D8).
 	goos string
+	// platform decides the validation of every load, the starter file,
+	// whether the proxy gets an interface source, and the admin UI's
+	// platform (design 0011 D9).
+	platform sysx.Platform
 	// stopRequests receives the control socket's stop request (design
 	// 0011 D8).
 	stopRequests chan struct{}
+	// shutdownWithin replaces Proxy.ShutdownWithin in tests, which record
+	// the handler part of the drain budget (OI-0006 AM-R1).
+	shutdownWithin func(p *proxy.Proxy, ctx context.Context, handlers time.Duration) error
 
 	p         *proxy.Proxy
 	startCfg  *config.Config // the configuration the listeners were bound with
@@ -92,11 +99,17 @@ func (s *serveState) close() {
 // none exists, and load and validate the configuration. The caller sets the
 // umask first.
 func prepareServe(lookup env, cfgFlag string, stderr io.Writer) (*serveState, error) {
+	return prepareServeFor(sysx.Host(), lookup, cfgFlag, stderr)
+}
+
+// prepareServeFor is prepareServe with platform pf's starter file and
+// validation.
+func prepareServeFor(pf sysx.Platform, lookup env, cfgFlag string, stderr io.Writer) (*serveState, error) {
 	p, err := paths.Resolve(lookup)
 	if err != nil {
 		return nil, err
 	}
-	s := &serveState{paths: p, cfgPath: cfgFlag, level: new(slog.LevelVar), goos: runtime.GOOS, stopRequests: make(chan struct{}, 1)}
+	s := &serveState{paths: p, cfgPath: cfgFlag, level: new(slog.LevelVar), goos: runtime.GOOS, platform: pf, stopRequests: make(chan struct{}, 1)}
 	if s.cfgPath == "" {
 		s.cfgPath = p.Config.Path
 	}
@@ -116,7 +129,7 @@ func prepareServe(lookup env, cfgFlag string, stderr io.Writer) (*serveState, er
 		s.log.Warn("crash output unavailable; running without it", "path", crashPath(p), "error", err.Error())
 	}
 
-	wrote, err := config.EnsureStarter(s.cfgPath)
+	wrote, err := config.EnsureStarterFor(s.cfgPath, pf)
 	if wrote && errors.Is(err, config.ErrNotSynced) {
 		// The file is in place; only its directory entry may not be durable
 		// yet (OI-0006 Z-R4).
@@ -134,7 +147,7 @@ func prepareServe(lookup env, cfgFlag string, stderr io.Writer) (*serveState, er
 		s.close()
 		return nil, err
 	}
-	cfg, report, err := config.Load(s.cfgPath)
+	cfg, report, err := config.LoadFor(s.cfgPath, pf)
 	if err != nil {
 		if report != nil {
 			for _, e := range report.Errors {
@@ -165,14 +178,14 @@ func isTerminal(w io.Writer) bool {
 	return err == nil && fi.Mode()&os.ModeCharDevice != 0
 }
 
-func cmdServe(args []string, lookup env, stdout, stderr io.Writer) int {
+func cmdServe(p sysx.Platform, args []string, lookup env, stdout, stderr io.Writer) int {
 	fl := newFlags("serve", stderr)
 	cfgFlag := fl.String("config", "", "configuration file `PATH`")
 	if fl.Parse(args) != nil || fl.NArg() != 0 {
 		return exitUsage
 	}
 	sysx.Umask077()
-	s, err := prepareServe(lookup, *cfgFlag, stderr)
+	s, err := prepareServeFor(p, lookup, *cfgFlag, stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "cuttle: %v\n", err)
 		return exitFailure
@@ -266,13 +279,9 @@ func (s *serveState) run(stderr io.Writer, listen func(network, address string) 
 	if s.network != nil {
 		network = s.network
 	}
-	var ifsrc iface.Source = iface.System{Logger: s.log}
-	if s.interfaces != nil {
-		ifsrc = s.interfaces
-	}
 	deps := proxy.Deps{
 		Network:       network,
-		Interfaces:    ifsrc,
+		Interfaces:    interfaceSourceFor(s.platform, s.interfaces, s.log),
 		Routes:        s.routeSource(),
 		Timers:        s.timers,
 		Listeners:     listeners,
@@ -375,8 +384,12 @@ func (s *serveState) shutdown(b budget, p *proxy.Proxy, served <-chan error, sig
 		ctlSrv.Close()
 	}
 	// D6 steps 2 to 4.
+	shutdownWithin := (*proxy.Proxy).ShutdownWithin
+	if s.shutdownWithin != nil {
+		shutdownWithin = s.shutdownWithin
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), b.exchanges)
-	err := p.ShutdownWithin(ctx, b.handlers)
+	err := shutdownWithin(p, ctx, b.handlers)
 	cancel()
 	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 		s.log.Warn("shutdown", "error", err.Error())
@@ -408,6 +421,22 @@ var crashOutput = sysx.CrashOutput
 // crashPath is the crash output file beside the log, <state>/cuttle/
 // crash.log (design 0011 D4, D6).
 func crashPath(p paths.Paths) string { return filepath.Join(filepath.Dir(p.Log.Path), "crash.log") }
+
+// interfaceSourceFor returns the interface source that serve gives the
+// proxy: an injected one, from tests; the system's where platform p has
+// interface selection; and none elsewhere, so that no monitor runs and the
+// self address class refreshes every 10 s (design 0011 D9). Validation has
+// then refused every definition, which the proxy could not start without
+// a source.
+func interfaceSourceFor(p sysx.Platform, injected iface.Source, log *slog.Logger) iface.Source {
+	switch {
+	case injected != nil:
+		return injected
+	case !p.InterfaceSelection:
+		return nil
+	}
+	return iface.System{Logger: log}
+}
 
 // selfDeps sets the readers of this host's own addresses in d (design 0003
 // D11, 0010 D7; OI-0006 AJ-R1): from read, the cache that refreshes at
@@ -446,7 +475,7 @@ func (s *serveState) Reload() (control.ReloadResult, bool) {
 	if err := config.CheckFileSecurity(s.cfgPath); err != nil {
 		return refuse([]string{err.Error()})
 	}
-	cfg, report, err := config.Load(s.cfgPath)
+	cfg, report, err := config.LoadFor(s.cfgPath, s.platform)
 	if err != nil {
 		if report == nil {
 			return refuse([]string{err.Error()})

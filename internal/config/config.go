@@ -234,9 +234,13 @@ type ValidationError struct {
 
 func (e *ValidationError) Error() string { return e.msg }
 
-// Load reads and validates the file at path. It returns the report even
-// when the configuration is invalid; the Config is nil then.
-func Load(path string) (*Config, *Report, error) {
+// Load reads and validates the file at path for the platform cuttle runs
+// on. It returns the report even when the configuration is invalid; the
+// Config is nil then.
+func Load(path string) (*Config, *Report, error) { return LoadFor(path, sysx.Host()) }
+
+// LoadFor is Load with platform p's validation, as ParseFor.
+func LoadFor(path string, p sysx.Platform) (*Config, *Report, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, nil, err
@@ -250,7 +254,7 @@ func Load(path string) (*Config, *Report, error) {
 		r := &Report{Errors: []Issue{{File: path, Msg: fmt.Sprintf("file is larger than %d KiB", MaxFileSize>>10)}}}
 		return nil, r, r.Err()
 	}
-	cfg, r := Parse(data, path)
+	cfg, r := ParseFor(data, path, p)
 	return cfg, r, r.Err()
 }
 
