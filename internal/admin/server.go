@@ -28,6 +28,7 @@ import (
 	"github.com/neutrospec/cuttle/internal/control"
 	"github.com/neutrospec/cuttle/internal/iface"
 	"github.com/neutrospec/cuttle/internal/stats"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // Cookie names (design 0005 D7, D8).
@@ -136,9 +137,9 @@ type Server struct {
 	ops map[string]*formOp
 	// validations counts the validator runs on candidates, for tests.
 	validations atomic.Int64
-	// uid is this user's ID, which the previous version's owner must
-	// have; tests replace it.
-	uid func() int
+	// checkFile checks the previous version's open file (design 0009
+	// D12); tests replace it.
+	checkFile func(*os.File, sysx.Rule) (sysx.Problem, error)
 	// routes lists the patterns of the mux, so that a test can check
 	// that every POST is protected.
 	routes []string
@@ -149,15 +150,15 @@ type Server struct {
 // New returns a Server for the options.
 func New(opt Options) *Server {
 	s := &Server{
-		log:     opt.Logger,
-		now:     opt.Now,
-		loc:     opt.Location,
-		pw:      &passwordFile{path: opt.PasswordPath},
-		login:   newLoginTokens(),
-		pages:   map[string]*template.Template{},
-		backend: opt.Backend,
-		ops:     map[string]*formOp{},
-		uid:     os.Getuid,
+		log:       opt.Logger,
+		now:       opt.Now,
+		loc:       opt.Location,
+		pw:        &passwordFile{path: opt.PasswordPath},
+		login:     newLoginTokens(),
+		pages:     map[string]*template.Template{},
+		backend:   opt.Backend,
+		ops:       map[string]*formOp{},
+		checkFile: sysx.CheckFile,
 	}
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)

@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 var (
@@ -86,6 +88,7 @@ type Sandbox struct {
 // left for cuttle to create.
 func NewSandbox(t testing.TB, bin string) *Sandbox {
 	t.Helper()
+	skipOnWindows(t, "the binary sandbox keeps XDG_RUNTIME_DIR under /tmp and stops cuttle with SIGTERM")
 	root := t.TempDir()
 	s := &Sandbox{
 		t:          t,
@@ -242,8 +245,13 @@ func (s *Sandbox) check(args []string, over map[string]string) error {
 	if fi.Mode().Perm() != 0o700 {
 		return fmt.Errorf("XDG_RUNTIME_DIR=%s has mode %04o, not 0700", rt, fi.Mode().Perm())
 	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+	switch pr, err := sysx.CheckPath(rt, sysx.PrivateDir); {
+	case err != nil:
+		return fmt.Errorf("XDG_RUNTIME_DIR: %v", err)
+	case pr.Kind == sysx.ForeignOwner:
 		return fmt.Errorf("XDG_RUNTIME_DIR=%s is owned by another user", rt)
+	case !pr.OK():
+		return fmt.Errorf("XDG_RUNTIME_DIR=%s is not private: %s", rt, pr.String())
 	}
 
 	cfg := s.ConfigPath()

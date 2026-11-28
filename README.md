@@ -259,13 +259,32 @@ repository root with `scripts/gate`, which runs exactly the commands of
 scripts/gate t0   # gofmt, go mod tidy -diff, vet, build, unit tests,
                   # no tracked keys, cmd/cuttle free of test-only packages
                   # and golang.org/x/net, no cgo files in its packages,
-                  # and a build without cgo
+                  # a build without cgo, and the Windows cross-checks:
+                  # build and vet for windows/amd64 and windows/arm64, and
+                  # the same dependency and cgo checks for the Windows
+                  # cmd/cuttle
 scripts/gate t1   # every test with -race, including integration and
                   # binary tests; needs /usr/bin/curl (or CUTTLE_CURL)
 scripts/admin-check  # T2: headless Chrome signs in to the admin UI of a
                      # sandboxed cuttle (0005 A10) and checks every admin
                      # page in both appearances and at phone width (0009)
 ```
+
+The Windows cross-checks of
+[design 0011 D14](docs/design/0011-windows-platform.md#d14-gates) run alone
+as:
+
+```sh
+for arch in amd64 arm64; do
+	GOOS=windows GOARCH=$arch CGO_ENABLED=0 go build ./...
+	GOOS=windows GOARCH=$arch go vet ./...
+done
+```
+
+`go vet` type-checks the test files as well, so every test compiles for
+Windows; `tools/mockenv` builds only on macOS. Windows support is in
+progress as milestone M5 of the [roadmap](docs/ROADMAP.md), and no Windows
+build is released yet.
 
 Tests use only loopback, generated certificates in temporary directories,
 mock origins, and a test network instead of DNS

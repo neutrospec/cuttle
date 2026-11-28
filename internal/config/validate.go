@@ -5,12 +5,10 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -1206,12 +1204,4 @@ func (v *validator) interfaceWarnings(c *Config) {
 	if anyList && c.Proxy.InterfaceAttemptTimeout >= c.Proxy.ConnectTimeout {
 		v.warnf("proxy.interface_attempt_timeout", "is at or above proxy.connect_timeout, so a timeout never moves to the next interface")
 	}
-}
-
-func fileOwner(fi os.FileInfo) (int, bool) {
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	if !ok {
-		return 0, false
-	}
-	return int(st.Uid), true
 }

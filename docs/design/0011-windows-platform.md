@@ -1,6 +1,9 @@
 # 0011 — Windows platform: proxy core, file security, lifecycle, and release
 
-**Status** — Proposed (TASK-0028, 2026-11-27).
+**Status** — Proposed (TASK-0028, 2026-11-27). M5.1 (TASK-0032) split
+D3's `host_down` class from `net_down`, settled the binary scan's in-tree
+check, normalization, and platform check (D13), and named the landed
+interfaces.
 
 ## Context
 
@@ -164,7 +167,8 @@ platform:
 | `pipe` | `EPIPE` (32) | `WSAESHUTDOWN` (10058) | A closed upstream exchange (`isConnClosed`) |
 | `net_unreachable` | `ENETUNREACH` (51) | `WSAENETUNREACH` (10051) | Reason; failover |
 | `host_unreachable` | `EHOSTUNREACH` (65) | `WSAEHOSTUNREACH` (10065) | Reason; failover |
-| `net_down` | `ENETDOWN` (50), `EHOSTDOWN` (64) | `WSAENETDOWN` (10050), `WSAEHOSTDOWN` (10064) | Reason; failover; a stale interface table |
+| `net_down` | `ENETDOWN` (50) | `WSAENETDOWN` (10050) | Reason `network down`; failover; a stale interface table |
+| `host_down` | `EHOSTDOWN` (64) | `WSAEHOSTDOWN` (10064) | Reason `network down`; failover |
 | `addr_not_avail` | `EADDRNOTAVAIL` (49) | `WSAEADDRNOTAVAIL` (10049) | Reason; failover; a stale interface table |
 | `no_interface` | `ENXIO` (6) | none | Reason; failover; a stale interface table |
 | `not_permitted` | `EPERM` (1), `EACCES` (13) | `WSAEACCES` (10013) | Reason `not permitted`; ends a plan |
@@ -192,6 +196,14 @@ platform:
   as well. On darwin `ETIMEDOUT` already reports `Timeout()`.
 - `ENXIO` has no Winsock counterpart. It marks a vanished interface index,
   which belongs to interface selection (D16).
+- `host_down` is its own class (TASK-0032): `isStale` never counted
+  `EHOSTDOWN`, so a `net_down` class that held both would have marked the
+  interface table stale after an `EHOSTDOWN` on darwin, against the rule
+  that the table gives today's answers.
+- `netx.ErrorClassFor(err, platform)` classifies with another platform's
+  table, so that the tests of `internal/proxy` check its decisions with
+  Winsock codes on macOS. The tables are ordered lists, and the first
+  number of a class is the one that `PlatformErrno` returns.
 - The failures that `internal/testenv` injects use the platform's number,
   `netx.PlatformErrno(class)`, so refusal tests mean the same on Windows.
 
@@ -1026,130 +1038,65 @@ case-insensitive patterns can match arbitrary bytes in a binary of about
 binary with those of a baseline: a program that blank-imports every
 package `cmd/cuttle` links except cuttle's own, built from the tag's
 `go.mod` and `go.sum` with the same toolchain, flags, and architecture.
-The asset check runs exactly this script, and M5.1 runs it by hand
-(H20):
+The script is [`scripts/binary-scan`](../../scripts/binary-scan), which
+M5.1 (TASK-0032) landed and runs by hand (H20) and the asset check runs as
+it is:
 
-```sh
-# binary-scan.sh [--show] <cuttle.exe> <amd64|arm64> <tree>
-#
-# <tree> is a clean checkout at the commit the binary came from, such as
-# the asset check's temporary worktree at the tag. Run with sh from the
-# main checkout's root, which holds .env. Exit status: 0 no new text;
-# 1 an unexplained new text, or a new text that occurs in <tree>; 2 a
-# usage or setup error. --show prints the texts behind a 1 to stderr.
-set -eu
-export LC_ALL=C
-grep=/usr/bin/grep
-finding=0 d=
-trap 'rc=$?; [ -z "$d" ] || rm -rf "$d"; [ "$rc" -eq 0 ] || [ "$finding" -eq 1 ] || rc=2; exit "$rc"' EXIT
-die() { echo "binary-scan: $*" >&2; exit 2; }
-show=0
-if [ "${1-}" = "--show" ]; then show=1; shift; fi
-[ "$#" -eq 3 ] || die "usage: binary-scan.sh [--show] <cuttle.exe> <amd64|arm64> <tree>"
-exe=$1 arch=$2 tree=$3
-case $arch in amd64 | arm64) ;; *) die "unknown architecture: $arch" ;; esac
-[ -f "$exe" ] && [ -r "$exe" ] && [ -s "$exe" ] || die "$exe is not a readable, non-empty file"
-[ -f "$tree/go.mod" ] && [ -f "$tree/go.sum" ] || die "$tree is not a cuttle checkout"
-st=$(git -C "$tree" status --porcelain) || die "git status failed in $tree"
-[ -z "$st" ] || die "$tree is not clean"
-
-# setting NAME: the environment's value, else the one in ./.env, read in a
-# subshell, as scripts/publish-scan reads its inputs.
-setting() {
-	eval "v=\${$1-}"
-	if [ -z "$v" ] && [ -f .env ]; then
-		v=$(. ./.env >/dev/null 2>&1 || exit 2; eval "printf '%s' \"\${$1-}\"") ||
-			die "cannot read $1 from ./.env"
-	fi
-	printf '%s' "$v"
-}
-norm() {
-	tr 'A-Z' 'a-z' | sed -e 's/^[[:punct:][:space:][:cntrl:]]*//' \
-		-e 's/[[:punct:][:space:][:cntrl:]]*$//' -e '/^$/d' | sort -u
-}
-p=$(setting CUTTLE_PUBLISH_SCAN_PATTERNS)
-[ -n "$p" ] || die "CUTTLE_PUBLISH_SCAN_PATTERNS is empty or unset"
-rc=0
-printf '' | "$grep" -a -i -E -e "$p" >/dev/null 2>&1 || rc=$?
-[ "$rc" -eq 1 ] || die "CUTTLE_PUBLISH_SCAN_PATTERNS does not compile"
-accepted=$(setting CUTTLE_RELEASE_ACCEPTED_TEXTS)
-want=$(go version "$exe") || die "go version cannot read $exe"
-want=${want##*: }
-have=$(go env GOVERSION) || die "go env failed"
-[ "$want" = "$have" ] || die "$exe was built with $want, but go is $have"
-
-d=$(mktemp -d) || die "mktemp failed"
-printf '%s\n' "$accepted" | tr ';' '\n' | norm >"$d/accepted.txt"
-mkdir "$d/mod" || die "mkdir failed"
-cp "$tree/go.mod" "$tree/go.sum" "$d/mod/" || die "cannot copy go.mod and go.sum"
-(cd "$tree" && CGO_ENABLED=0 GOOS=windows GOARCH="$arch" go list -deps ./cmd/cuttle) >"$d/deps" ||
-	die "go list failed"
-rc=0
-"$grep" -v -E '^github\.com/neutrospec/cuttle(/|$)|(^|/)internal(/|$)|^vendor/' "$d/deps" >"$d/imports" || rc=$?
-[ "$rc" -eq 0 ] || die "no package for the baseline"
-{
-	echo 'package main'
-	sed 's/.*/import _ "&"/' "$d/imports"
-	echo 'func main() {}'
-} >"$d/mod/main.go" || die "cannot write the baseline"
-(cd "$d/mod" && CGO_ENABLED=0 GOOS=windows GOARCH="$arch" GOFLAGS=-mod=readonly \
-	go build -trimpath -ldflags='-s -w' -o "$d/baseline.exe" .) || die "the baseline build failed"
-[ -s "$d/baseline.exe" ] || die "the baseline is empty"
-
-# found FILE OUT: the distinct matched texts of FILE, normalized. The first
-# pass keeps the matching lines, so that the slow -o pass reads only those.
-found() {
-	rc=0
-	"$grep" -a -i -E -e "$p" "$1" >"$d/lines" || rc=$?
-	[ "$rc" -le 1 ] || die "grep failed on $1"
-	rc=0
-	"$grep" -a -i -o -E -e "$p" "$d/lines" >"$d/raw" || rc=$?
-	[ "$rc" -le 1 ] || die "grep -o failed on $1"
-	norm <"$d/raw" >"$2"
-}
-found "$exe" "$d/exe.txt"
-found "$d/baseline.exe" "$d/baseline.txt"
-comm -23 "$d/exe.txt" "$d/baseline.txt" >"$d/new.txt"
-comm -12 "$d/new.txt" "$d/accepted.txt" >"$d/known.txt"
-comm -23 "$d/new.txt" "$d/accepted.txt" >"$d/unknown.txt"
-: >"$d/intree.txt"
-while IFS= read -r t; do
-	rc=0
-	git -C "$tree" grep -q -F -i -e "$t" HEAD -- || rc=$?
-	case $rc in
-	0) printf '%s\n' "$t" >>"$d/intree.txt" ;;
-	1) ;;
-	*) die "git grep failed in $tree" ;;
-	esac
-done <"$d/new.txt"
-n() { wc -l <"$1" | tr -d ' '; }
-echo "distinct texts: binary $(n "$d/exe.txt"), baseline $(n "$d/baseline.txt")," \
-	"new $(n "$d/new.txt"), accepted $(n "$d/known.txt"), unexplained $(n "$d/unknown.txt")," \
-	"in the tree $(n "$d/intree.txt")"
-if [ -s "$d/unknown.txt" ] || [ -s "$d/intree.txt" ]; then
-	if [ "$show" -eq 1 ]; then
-		sed 's/^/unexplained: /' "$d/unknown.txt" >&2
-		sed 's/^/in the tree: /' "$d/intree.txt" >&2
-	fi
-	finding=1
-	exit 1
-fi
+```text
+scripts/binary-scan [--show] <cuttle.exe> <amd64|arm64> <tree>
 ```
 
+`<tree>` is a clean checkout at the commit the binary came from, such as
+the asset check's temporary worktree at the tag. The script runs with
+`sh` from the main checkout's root, which holds `.env`. Exit status: 0 no
+unexplained new text and none in the tree; 1 an unexplained new text, or
+a new text that occurs in `<tree>`; 2 a usage or setup error. `--show`
+prints the texts behind a 1 to stderr.
+
+- **Inputs and the binary.** `CUTTLE_PUBLISH_SCAN_PATTERNS` must not be
+  empty and must compile for `/usr/bin/grep -a -i -E`;
+  `CUTTLE_RELEASE_ACCEPTED_TEXTS` may be empty. Each comes from the
+  environment, or else from `./.env`, read in a subshell as
+  `scripts/publish-scan` reads its own. The binary's build information
+  (`go version -m`) must name the toolchain of the `go` on `PATH`,
+  `GOOS=windows`, and the architecture given (OI-0006 AG-R4), and every
+  `go` command runs with `GOTOOLCHAIN=local`, so the baseline matches the
+  binary.
+- **Baseline.** `go list -deps` of the tree's `./cmd/cuttle` for the
+  architecture, without the main module's own packages, internal
+  packages, and the standard library's `vendor/` packages, gives the
+  imports of an empty `main` built from copies of the tree's `go.mod` and
+  `go.sum` with `CGO_ENABLED=0 GOFLAGS=-mod=readonly go build -trimpath
+  -ldflags='-s -w'`.
+- **New, accepted, and in the tree.** `found` lists the distinct
+  normalized texts that the pattern matches in a file: a first `grep`
+  pass keeps the matching lines and an `-o` pass reads only those. A new
+  text is one that the binary has and the baseline lacks; it is accepted
+  when its normalized form is among the accepted texts. A new text is in
+  the tree when `found` over the blobs of the tree's `HEAD`, symbolic link
+  targets and binary files included and each blob ending its last line,
+  gives the same normalized text: a match of the pattern itself, not a
+  fixed-string search for the trimmed text, so that a bounded pattern
+  does not count an ordinary word that merely contains its token
+  (OI-0006 AG-R1). Every new text is checked, accepted ones included.
 - **Failing closed.** Every command whose failure would hide a match
   either has its status checked or runs under `set -e`, and the `EXIT`
   trap turns every non-zero status other than the deliberate finding
   into 2. `grep` writes its output to a file and its status is checked
   for 0 or 1, never read through a pipeline, which would mask a 2
   ([LESSONS](../LESSONS.md), 2026-11-25, strict gate script under
-  `sh`). An input that is missing, unreadable, or empty, an unclean tree,
-  a failing `go list`, `go build`, or `git grep`, and a toolchain other
-  than the binary's all exit 2.
+  `sh`); the normalization writes each stage to a file and checks it
+  (OI-0006 AG-R2). An input that is missing, unreadable, or empty, an
+  unclean tree, a failing `go list`, `go build`, `git` command, or
+  normalization stage, and a binary for another toolchain, `GOOS`, or
+  architecture all exit 2. The script drops the variables that would
+  point `git` at another repository, as `scripts/publish-scan` does.
 - **Time.** BSD `grep -o` with a long alternation reads about 51 s per
   MB, so the first pass keeps only the matching lines and `-o` reads
   those. The review measured 11 s and 22 s for the two passes over 8 MB,
   with the same output as one pass, so the four scans of a release, each
-  binary and its baseline, take about five minutes.
+  binary and its baseline, take about five minutes, plus a first pass
+  over the tree's blobs.
 - **Normalizing.** Texts are lowercased, and only punctuation, white
   space, and control bytes are trimmed from their ends, so that texts
   with non-ASCII bytes stay distinct (OI-0006 X-R2). The matched texts,
@@ -1159,15 +1106,21 @@ fi
   that the baseline also contains, such as a copy of a public string,
   is not new. cuttle's own source is covered instead by the tag's
   post-push `scripts/publish-scan`, which step 1 requires.
+- **Tests.** `TestBinaryScan` (`scripts/binaryscan_test.go`, T1) runs the
+  script with fixture patterns, a fixture tree, and fixture binaries in
+  its temporary directory, never `.env`, and covers each exit status
+  above, including scratch copies whose `grep` passes, normalization
+  stages, `go list`, baseline build, or `git cat-file` fail.
 
 **Triage** of each new text, which the scan prints to the operator's
 terminal only with `--show`, in this order:
 
-1. It occurs in the tagged tree (`git grep -F -i` at the tag, binary
-   files included), which the script checks for every new text, accepted
-   ones included, and OI-0004 does not accept that match: a leak in the
-   repository that `scripts/publish-scan` should have caught. Stop, do not
-   publish, and handle it as OI-0004 handles a pre-push match.
+1. It occurs in the tagged tree (the pattern matches the tag's blobs with
+   the same normalized text, binary files included), which the script
+   checks for every new text, accepted ones included, and OI-0004 does not
+   accept that match: a leak in the repository that `scripts/publish-scan`
+   should have caught. Stop, do not publish, and handle it as OI-0004
+   handles a pre-push match.
 2. It occurs in the source of a module that `go version -m` lists for the
    binary, at that version in the module cache, or in `GOROOT`: public
    code that the baseline does not link.
@@ -1401,10 +1354,24 @@ const (
 	TrustedOwner
 )
 
-// CheckFile and CheckPath return "" when the file passes rule, and
-// otherwise the problem, worded for the platform (D5).
-func CheckFile(f *os.File, rule Rule) (problem string, err error)
-func CheckPath(path string, rule Rule) (problem string, err error)
+// CheckFile and CheckPath return the zero Problem when the file passes
+// rule (D5). Landed in M5.1 (TASK-0032): a Problem has a Kind; callers
+// word the darwin kinds (Writable, WrongMode, ForeignOwner, ...) as before
+// the seam and refuse every other kind with its String(), and
+// PlatformProblem carries the platform's wording in Text, which the M5.1
+// Windows stub sets to "file security checks are not implemented on
+// Windows yet". CheckFileFor and CheckPathFor take the Platform whose
+// decision applies, for tests of the callers.
+type Problem struct {
+	Kind ProblemKind
+	Mode fs.FileMode // darwin: the permission bits
+	UID  int         // darwin: the owner
+	Text string      // PlatformProblem
+}
+func CheckFile(f *os.File, rule Rule) (Problem, error)
+func CheckPath(path string, rule Rule) (Problem, error)
+func CheckFileFor(p Platform, f *os.File, rule Rule) (Problem, error)
+func CheckPathFor(p Platform, path string, rule Rule) (Problem, error)
 
 // Portable form of a Windows security descriptor, and the pure check.
 type ACE struct {
@@ -1423,10 +1390,12 @@ func privateSDDL(user string, dir bool) string
 
 // internal/netx
 
-type ErrClass uint8 // D3: ErrOther, ErrRefused, ErrReset, ErrPipe, …
+type ErrClass uint8 // D3: ErrClassOther, ErrClassRefused, ErrClassReset, …
 func ErrorClass(err error) ErrClass
-func errorClass(err error, table map[syscall.Errno]ErrClass) ErrClass
-var darwinErrnos, winsockErrnos map[syscall.Errno]ErrClass
+func ErrorClassFor(err error, p sysx.Platform) ErrClass
+func errorClass(err error, table []errnoEntry) ErrClass
+var darwinErrnos, winsockErrnos []errnoEntry // ordered {errno, class} literals
+func IsTimeout(err error) bool // net.Error.Timeout(), or class timed_out
 func PlatformErrno(c ErrClass) syscall.Errno // for internal/testenv
 var ErrBindUnsupported = errors.New("interface binding is not available on this platform")
 

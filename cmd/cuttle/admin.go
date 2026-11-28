@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
-	"syscall"
 	"time"
 
 	"golang.org/x/term"
@@ -23,6 +22,7 @@ import (
 	"github.com/neutrospec/cuttle/internal/netx"
 	"github.com/neutrospec/cuttle/internal/paths"
 	"github.com/neutrospec/cuttle/internal/stats"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 const adminUsage = "usage: cuttle admin passwd [--stdin]"
@@ -63,7 +63,7 @@ func cmdAdmin(args []string, lookup env, stdin io.Reader, stdout, stderr io.Writ
 		fmt.Fprintln(stderr, "cuttle:", err)
 		return exitFailure
 	}
-	syscall.Umask(0o077)
+	sysx.Umask077()
 	phc, err := admin.HashPassword(pw)
 	if err == nil {
 		err = admin.WritePasswordFile(p.Password.Path, phc)

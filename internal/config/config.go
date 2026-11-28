@@ -17,6 +17,7 @@ import (
 
 	"github.com/neutrospec/cuttle/internal/iface"
 	"github.com/neutrospec/cuttle/internal/policy"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // MaxFileSize is the largest configuration file cuttle reads.
@@ -263,18 +264,24 @@ func Digest(data []byte) string {
 var ErrInsecureFile = errors.New("insecure configuration file")
 
 // CheckFileSecurity refuses a configuration file that another user could
-// change (design 0006 D2): writable by group or others, or owned by another
-// user.
-func CheckFileSecurity(path string) error {
-	fi, err := os.Stat(path)
+// change (design 0006 D2): on darwin, writable by group or others, or owned
+// by another user. On Windows, until design 0011 M5.2, it refuses every
+// file (D2).
+func CheckFileSecurity(path string) error { return checkFileSecurity(path, sysx.Host()) }
+
+// checkFileSecurity is CheckFileSecurity with platform p's decision.
+func checkFileSecurity(path string, p sysx.Platform) error {
+	pr, err := sysx.CheckPathFor(p, path, sysx.NoForeignWrite)
 	if err != nil {
 		return err
 	}
-	if fi.Mode().Perm()&0o022 != 0 {
-		return fmt.Errorf("%w: %s is writable by group or others (mode %04o); run chmod 600 %s", ErrInsecureFile, path, fi.Mode().Perm(), path)
+	switch pr.Kind {
+	case sysx.NoProblem:
+		return nil
+	case sysx.Writable:
+		return fmt.Errorf("%w: %s is writable by group or others (mode %04o); run chmod 600 %s", ErrInsecureFile, path, pr.Mode, path)
+	case sysx.ForeignOwner:
+		return fmt.Errorf("%w: %s is owned by another user (uid %d)", ErrInsecureFile, path, pr.UID)
 	}
-	if uid, ok := fileOwner(fi); ok && uid != os.Getuid() {
-		return fmt.Errorf("%w: %s is owned by another user (uid %d)", ErrInsecureFile, path, uid)
-	}
-	return nil
+	return fmt.Errorf("%w: %s: %s", ErrInsecureFile, path, pr.String())
 }

@@ -13,12 +13,12 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 
 	"golang.org/x/crypto/argon2"
 
 	"github.com/neutrospec/cuttle/internal/config"
 	"github.com/neutrospec/cuttle/internal/paths"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // Password lengths in bytes (design 0005 D6).
@@ -137,17 +137,24 @@ type passwordState struct {
 func (p passwordState) usable() bool { return p.problem == "" }
 
 // fileKey identifies one version of the password file; the digest is
-// cached by it (design 0005 D7).
+// cached by it (design 0005 D7). os.SameFile compares the device and inode
+// on darwin and the volume and file index on Windows (design 0011 D5).
 type fileKey struct {
-	dev, ino uint64
-	size     int64
-	mtime    int64
+	fi    os.FileInfo
+	size  int64
+	mtime int64
+}
+
+func (k fileKey) same(o fileKey) bool {
+	return k.fi != nil && o.fi != nil && os.SameFile(k.fi, o.fi) && k.size == o.size && k.mtime == o.mtime
 }
 
 // passwordFile reads the password file at each use and caches its parsed
-// content by inode, size, and modification time.
+// content by file identity, size, and modification time.
 type passwordFile struct {
 	path string
+	// check checks the open file; nil is sysx.CheckFile. Tests replace it.
+	check func(*os.File, sysx.Rule) (sysx.Problem, error)
 
 	mu     sync.Mutex
 	cached bool
@@ -179,22 +186,32 @@ func (p *passwordFile) load() passwordState {
 	if err != nil {
 		return passwordState{problem: "the password file cannot be read: " + err.Error()}
 	}
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	switch {
-	case !fi.Mode().IsRegular():
+	if !fi.Mode().IsRegular() {
 		return passwordState{problem: "the password file is not a regular file"}
-	case fi.Mode().Perm() != 0o600:
-		return passwordState{problem: fmt.Sprintf("the password file has mode %04o, not 0600", fi.Mode().Perm())}
-	case !ok:
-		return passwordState{problem: "the password file's owner is unknown"}
-	case int(st.Uid) != os.Getuid():
-		return passwordState{problem: "the password file is owned by another user"}
 	}
-	key := fileKey{dev: uint64(st.Dev), ino: st.Ino, size: fi.Size(), mtime: fi.ModTime().UnixNano()}
+	check := p.check
+	if check == nil {
+		check = sysx.CheckFile
+	}
+	pr, err := check(f, sysx.OwnerOnly)
+	switch {
+	case err != nil:
+		return passwordState{problem: "the password file cannot be read: " + err.Error()}
+	case pr.OK():
+	case pr.Kind == sysx.WrongMode:
+		return passwordState{problem: fmt.Sprintf("the password file has mode %04o, not 0600", pr.Mode)}
+	case pr.Kind == sysx.UnknownOwner:
+		return passwordState{problem: "the password file's owner is unknown"}
+	case pr.Kind == sysx.ForeignOwner:
+		return passwordState{problem: "the password file is owned by another user"}
+	default:
+		return passwordState{problem: "the password file cannot be checked: " + pr.String()}
+	}
+	key := fileKey{fi: fi, size: fi.Size(), mtime: fi.ModTime().UnixNano()}
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.cached && p.key == key {
+	if p.cached && p.key.same(key) {
 		return p.state
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxPasswordFile+1))

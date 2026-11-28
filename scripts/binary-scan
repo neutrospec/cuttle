@@ -1,0 +1,189 @@
+#!/bin/sh
+# The binary scan of design 0011 D13: looks for local values in a Windows
+# cuttle binary by comparing the texts that the publication scan patterns
+# match in it with those they match in a baseline built from the same
+# dependencies without cuttle's own packages.
+#
+#   scripts/binary-scan [--show] <cuttle.exe> <amd64|arm64> <tree>
+#
+# <cuttle.exe> is a GOOS=windows build for the architecture given, made with
+# the go on PATH. <tree> is a clean checkout at the commit the binary came
+# from, such as a detached worktree; it gives the baseline's go.mod, go.sum,
+# and dependency list, and the "in the tree" check reads the blobs of its
+# HEAD. Run it from the main checkout's root, which holds .env, with sh.
+#
+# Inputs, read from the environment or else from the single variable of
+# that name in ./.env, as scripts/publish-scan reads its own:
+#
+#   CUTTLE_PUBLISH_SCAN_PATTERNS   one extended regular expression, matched
+#                                  case-insensitively; must not be empty
+#   CUTTLE_RELEASE_ACCEPTED_TEXTS  texts the triage of design 0011 D13
+#                                  accepted, separated by ";" or newlines;
+#                                  may be empty
+#
+# Each matched text is normalized: lowercased, with punctuation, white
+# space, and control bytes trimmed from its ends. A new text is one that
+# the binary has and the baseline lacks. A new text is in the tree when the
+# pattern matches the tree's files with the same normalized text, so that a
+# bounded pattern does not count a word that merely contains the trimmed
+# text (OI-0006 AG-R1). Every match uses /usr/bin/grep -a -i -E in the C
+# locale, as scripts/publish-scan does, so -i folds ASCII letters only and
+# . matches one byte (OI-0006 X-R2).
+#
+# The output holds counts only; --show prints the texts behind a finding to
+# stderr, for the operator's terminal. Never record a text or the pattern it
+# matched: tracked records name a generic description, the module or GOROOT
+# package, and a count (design 0011 D13, triage).
+#
+# Exit status: 0 when every new text is accepted and none is in the tree;
+# 1 for an unexplained new text or a new text in the tree; 2 for a usage or
+# setup error, such as a missing, unreadable, or empty input, an empty or
+# invalid pattern, an unclean tree, a binary for another platform or
+# toolchain, or a failing command. Every command whose failure would hide a
+# match has its status checked or runs under set -e, and the EXIT trap turns
+# every status but a deliberate finding into 2.
+set -eu
+
+# Variables that point git at another repository would make the tree
+# checks read something else (OI-0004 K-review F2).
+unset GIT_DIR GIT_WORK_TREE GIT_IMPLICIT_WORK_TREE GIT_COMMON_DIR \
+	GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
+	GIT_GRAFT_FILE GIT_REPLACE_REF_BASE GIT_NO_REPLACE_OBJECTS \
+	GIT_SHALLOW_FILE GIT_NAMESPACE GIT_PREFIX GIT_CONFIG \
+	GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_CEILING_DIRECTORIES \
+	GIT_DISCOVERY_ACROSS_FILESYSTEM
+
+export LC_ALL=C
+# The binary, the baseline, and the version check use the go on PATH and
+# no other toolchain that a go.mod could select.
+export GOTOOLCHAIN=local
+grep=/usr/bin/grep
+finding=0 d=
+trap 'rc=$?; [ -z "$d" ] || rm -rf "$d"; [ "$rc" -eq 0 ] || [ "$finding" -eq 1 ] || rc=2; exit "$rc"' EXIT
+trap 'exit 2' HUP INT TERM
+die() {
+	echo "binary-scan: $*" >&2
+	exit 2
+}
+show=0
+if [ "${1-}" = "--show" ]; then
+	show=1
+	shift
+fi
+[ "$#" -eq 3 ] || die "usage: scripts/binary-scan [--show] <cuttle.exe> <amd64|arm64> <tree>"
+exe=$1 arch=$2 tree=$3
+case $arch in amd64 | arm64) ;; *) die "unknown architecture: $arch" ;; esac
+[ -f "$exe" ] && [ -r "$exe" ] && [ -s "$exe" ] || die "$exe is not a readable, non-empty file"
+[ -x "$grep" ] || die "$grep is missing"
+[ -f "$tree/go.mod" ] && [ -f "$tree/go.sum" ] || die "$tree is not a cuttle checkout"
+st=$(git -C "$tree" status --porcelain) || die "git status failed in $tree"
+[ -z "$st" ] || die "$tree is not clean"
+
+# setting NAME: the environment's value, else the one in ./.env, read in a
+# subshell, as scripts/publish-scan reads its inputs.
+setting() {
+	eval "v=\${$1-}"
+	if [ -z "$v" ] && [ -f .env ]; then
+		v=$(
+			. ./.env >/dev/null 2>&1 || exit 2
+			eval "printf '%s' \"\${$1-}\""
+		) || die "cannot read $1 from ./.env"
+	fi
+	printf '%s' "$v"
+}
+p=$(setting CUTTLE_PUBLISH_SCAN_PATTERNS)
+[ -n "$p" ] || die "CUTTLE_PUBLISH_SCAN_PATTERNS is empty or unset"
+rc=0
+printf '' | "$grep" -a -i -E -e "$p" >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 1 ] || die "CUTTLE_PUBLISH_SCAN_PATTERNS does not compile"
+accepted=$(setting CUTTLE_RELEASE_ACCEPTED_TEXTS)
+
+d=$(mktemp -d) || die "mktemp failed"
+
+# The binary must be a windows build for the architecture given, made with
+# this toolchain, so that the baseline matches it (OI-0006 AG-R4).
+go version -m "$exe" >"$d/buildinfo" 2>"$d/buildinfo.err" || die "go version cannot read $exe"
+want=$(sed -n '1s/.*: //p' "$d/buildinfo") || die "sed failed"
+have=$(go env GOVERSION) || die "go env failed"
+[ -n "$want" ] && [ "$want" = "$have" ] || die "$exe was built with ${want:-an unknown toolchain}, but go is $have"
+# build KEY prints the value of the binary's "build KEY=VALUE" line.
+build() { sed -n "s/^[[:space:]]*build[[:space:]][[:space:]]*$1=//p" "$d/buildinfo"; }
+goos=$(build GOOS) || die "sed failed"
+goarch=$(build GOARCH) || die "sed failed"
+[ "$goos" = windows ] || die "$exe is built for GOOS ${goos:-unknown}, not windows"
+[ "$goarch" = "$arch" ] || die "$exe is built for GOARCH ${goarch:-unknown}, not $arch"
+
+# norm IN OUT: the distinct normalized texts of IN, one per line. Each
+# stage writes a file and has its status checked (OI-0006 AG-R2).
+norm() {
+	tr 'A-Z' 'a-z' <"$1" >"$d/norm.lower" || die "tr failed"
+	sed -e 's/^[[:punct:][:space:][:cntrl:]]*//' -e 's/[[:punct:][:space:][:cntrl:]]*$//' -e '/^$/d' \
+		"$d/norm.lower" >"$d/norm.trimmed" || die "sed failed"
+	sort -u "$d/norm.trimmed" >"$2" || die "sort failed"
+}
+printf '%s\n' "$accepted" >"$d/accepted.raw" || die "cannot write the accepted texts"
+tr ';' '\n' <"$d/accepted.raw" >"$d/accepted.split" || die "tr failed"
+norm "$d/accepted.split" "$d/accepted.txt"
+
+# The baseline: every package that cmd/cuttle links, except the main
+# module's own and internal ones, blank-imported by an empty program built
+# from the tree's go.mod and go.sum with the same toolchain and flags.
+mkdir "$d/mod" || die "mkdir failed"
+cp "$tree/go.mod" "$tree/go.sum" "$d/mod/" || die "cannot copy go.mod and go.sum"
+(cd "$tree" && CGO_ENABLED=0 GOOS=windows GOARCH="$arch" GOFLAGS=-mod=readonly go list -deps \
+	-f '{{if not (and .Module .Module.Main)}}{{.ImportPath}}{{end}}' ./cmd/cuttle) >"$d/deps" ||
+	die "go list failed"
+rc=0
+"$grep" -v -E '^$|(^|/)internal(/|$)|^vendor/' "$d/deps" >"$d/imports" || rc=$?
+[ "$rc" -eq 0 ] || die "no package for the baseline"
+echo 'package main' >"$d/mod/main.go" || die "cannot write the baseline"
+sed 's/.*/import _ "&"/' "$d/imports" >>"$d/mod/main.go" || die "cannot write the baseline"
+echo 'func main() {}' >>"$d/mod/main.go" || die "cannot write the baseline"
+(cd "$d/mod" && CGO_ENABLED=0 GOOS=windows GOARCH="$arch" GOFLAGS=-mod=readonly \
+	go build -trimpath -ldflags='-s -w' -o "$d/baseline.exe" .) || die "the baseline build failed"
+[ -s "$d/baseline.exe" ] || die "the baseline is empty"
+
+# found FILE OUT: the distinct matched texts of FILE, normalized. The first
+# pass keeps the matching lines, so that the slow -o pass reads only those.
+found() {
+	rc=0
+	"$grep" -a -i -E -e "$p" "$1" >"$d/lines" || rc=$?
+	[ "$rc" -le 1 ] || die "grep failed on $1"
+	rc=0
+	"$grep" -a -i -o -E -e "$p" "$d/lines" >"$d/raw" || rc=$?
+	[ "$rc" -le 1 ] || die "grep -o failed on $1"
+	norm "$d/raw" "$2"
+}
+found "$exe" "$d/exe.txt"
+found "$d/baseline.exe" "$d/baseline.txt"
+comm -23 "$d/exe.txt" "$d/baseline.txt" >"$d/new.txt" || die "comm failed"
+comm -12 "$d/new.txt" "$d/accepted.txt" >"$d/known.txt" || die "comm failed"
+comm -23 "$d/new.txt" "$d/accepted.txt" >"$d/unknown.txt" || die "comm failed"
+
+# In the tree: the texts that the pattern matches in the blobs of the
+# tree's HEAD, symbolic link targets and binary files included, each blob
+# ending its last line, intersected with the new texts.
+git -C "$tree" ls-tree -r --full-tree --format='%(objecttype) %(objectname)' HEAD >"$d/tree.objects" ||
+	die "git ls-tree failed in $tree"
+: >"$d/tree.blobs"
+while read -r type oid; do
+	[ "$type" = blob ] || continue
+	git -C "$tree" cat-file blob "$oid" >>"$d/tree.blobs" || die "git cat-file failed in $tree"
+	echo >>"$d/tree.blobs"
+done <"$d/tree.objects"
+[ -s "$d/tree.blobs" ] || die "$tree has no files at HEAD"
+found "$d/tree.blobs" "$d/tree.txt"
+comm -12 "$d/new.txt" "$d/tree.txt" >"$d/intree.txt" || die "comm failed"
+
+n() { wc -l <"$1" | tr -d ' '; }
+echo "distinct texts: binary $(n "$d/exe.txt"), baseline $(n "$d/baseline.txt")," \
+	"new $(n "$d/new.txt"), accepted $(n "$d/known.txt"), unexplained $(n "$d/unknown.txt")," \
+	"in the tree $(n "$d/intree.txt")"
+if [ -s "$d/unknown.txt" ] || [ -s "$d/intree.txt" ]; then
+	if [ "$show" -eq 1 ]; then
+		sed 's/^/unexplained: /' "$d/unknown.txt" >&2
+		sed 's/^/in the tree: /' "$d/intree.txt" >&2
+	fi
+	finding=1
+	exit 1
+fi

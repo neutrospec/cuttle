@@ -47,8 +47,9 @@ type Behavior struct {
 var (
 	// Route dials as an unbound dial to the address would.
 	Route = Behavior{kind: 1}
-	// Refuse fails with ECONNREFUSED.
-	Refuse = Behavior{kind: 2, errno: syscall.ECONNREFUSED}
+	// Refuse fails with the platform's refusal, ECONNREFUSED on darwin
+	// and WSAECONNREFUSED on Windows (design 0011 D3).
+	Refuse = Behavior{kind: 2, errno: netx.PlatformErrno(netx.ErrClassRefused)}
 	// Blackhole blocks until the context ends.
 	Blackhole = Behavior{kind: 3}
 )
@@ -365,7 +366,7 @@ func (n *Net) DialContext(ctx context.Context, addr netip.AddrPort, b netx.Bindi
 		<-ctx.Done()
 		return nil, opErr(ctx.Err())
 	case !ok:
-		return nil, opErr(syscall.ECONNREFUSED)
+		return nil, opErr(netx.PlatformErrno(netx.ErrClassRefused))
 	}
 	var d net.Dialer
 	c, err := d.DialContext(ctx, "tcp", real.String())
@@ -396,7 +397,7 @@ func (c *limitConn) Write(b []byte) (int, error) {
 	n, err := c.Conn.Write(b[:c.left])
 	c.left -= n
 	if err == nil {
-		err = &net.OpError{Op: "write", Net: "tcp", Addr: c.RemoteAddr(), Err: syscall.ECONNRESET}
+		err = &net.OpError{Op: "write", Net: "tcp", Addr: c.RemoteAddr(), Err: netx.PlatformErrno(netx.ErrClassReset)}
 	}
 	c.Conn.Close()
 	return n, err

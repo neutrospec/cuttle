@@ -16,10 +16,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/neutrospec/cuttle/internal/paths"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // Errors from Listen.
@@ -69,11 +69,16 @@ func Listen(path string) (net.Listener, error) {
 }
 
 // CheckDir checks that the socket directory is a directory, not a symbolic
-// link, that the user owns with mode 0700 (design 0006 D2). The server
-// checks it before it listens, and the client before it dials, so another
-// user's directory can neither serve a status nor receive a reload. A
-// missing directory gives an error that wraps fs.ErrNotExist.
-func CheckDir(dir string) error {
+// link, that passes the PrivateDir check: on darwin, owned by the user with
+// mode 0700 (design 0006 D2). The server checks it before it listens, and
+// the client before it dials, so another user's directory can neither
+// serve a status nor receive a reload. A missing directory gives an error
+// that wraps fs.ErrNotExist. On Windows, until design 0011 M5.2, every
+// directory fails (D2).
+func CheckDir(dir string) error { return checkDir(dir, sysx.Host()) }
+
+// checkDir is CheckDir with platform p's decision.
+func checkDir(dir string, p sysx.Platform) error {
 	fi, err := os.Lstat(dir)
 	if err != nil {
 		return err
@@ -81,13 +86,22 @@ func CheckDir(dir string) error {
 	if !fi.IsDir() {
 		return fmt.Errorf("%w: %s is not a directory", ErrInsecureDir, dir)
 	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
-		return fmt.Errorf("%w: %s is owned by another user (uid %d)", ErrInsecureDir, dir, st.Uid)
+	// The Lstat above refused a link; the check reads the directory again,
+	// which only an account that may rename entries in its parent could
+	// swap in between.
+	pr, err := sysx.CheckPathFor(p, dir, sysx.PrivateDir)
+	if err != nil {
+		return err
 	}
-	if perm := fi.Mode().Perm(); perm != 0o700 {
-		return fmt.Errorf("%w: %s has mode %04o, not 0700", ErrInsecureDir, dir, perm)
+	switch pr.Kind {
+	case sysx.NoProblem:
+		return nil
+	case sysx.ForeignOwner:
+		return fmt.Errorf("%w: %s is owned by another user (uid %d)", ErrInsecureDir, dir, pr.UID)
+	case sysx.WrongMode:
+		return fmt.Errorf("%w: %s has mode %04o, not 0700", ErrInsecureDir, dir, pr.Mode)
 	}
-	return nil
+	return fmt.Errorf("%w: %s: %s", ErrInsecureDir, dir, pr.String())
 }
 
 // Status is the response of GET /v1/status (design 0006 D4).

@@ -865,6 +865,17 @@ the column.
   predicate, plans, demotion, and the notice classifiers as portable logic,
   and the darwin reader and monitor in `_darwin.go` files. `internal/netx`
   gains the binding and the bound dial.
+- Since [0011](0011-windows-platform.md) M5.1 (TASK-0032), the Windows
+  build has stubs for this platform code
+  ([0011 D2](0011-windows-platform.md#d2-platform-seams-and-their-tests)):
+  `netx.BindControl` returns a control function that fails every dial
+  with `netx.ErrBindUnsupported`, so a binding never dials unbound, and
+  `iface.System` fails `Read` with `iface.ErrUnsupported` and sends no
+  notice. The D8 failover, stale-table, refusal, and reason decisions read
+  the connection error classes of
+  [0011 D3](0011-windows-platform.md#d3-connection-errors), one table of
+  error numbers per platform, which on darwin give the answers of the
+  errno comparisons above.
 
 ## Example configuration
 

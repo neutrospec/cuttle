@@ -545,7 +545,9 @@ allow_private = true
 - Each tunnel uses two descriptors, and pooled outbound connections add
   more. Go raises the soft `RLIMIT_NOFILE` to the hard limit at start;
   `cuttle status` reports the effective limit. Assumption A5 covers
-  launchd's limits.
+  launchd's limits. Windows has no `RLIMIT_NOFILE`, and a process may
+  hold millions of handles, so `rlimit_nofile` is 0 there
+  ([0011 D2](0011-windows-platform.md#d2-platform-seams-and-their-tests)).
 
 ### D13. Edge, gateway, and egress deployment
 

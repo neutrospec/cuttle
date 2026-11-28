@@ -1,7 +1,8 @@
 // Package paths resolves cuttle's files from the XDG Base Directory
 // variables (design 0006 D1). cuttle resolves each variable itself and never
 // calls os.UserConfigDir or os.UserCacheDir, which return ~/Library paths on
-// darwin.
+// darwin. On Windows the same variables apply, and every base defaults to
+// %LOCALAPPDATA% (design 0011 D4).
 package paths
 
 import (
@@ -9,8 +10,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
-	"syscall"
+	"path"
+	"strings"
+
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // Item is one resolved path and where it came from.
@@ -19,10 +22,14 @@ type Item struct {
 	Source string `json:"source"`
 }
 
-// MaxSocketPath is the longest usable control socket path in bytes: the
-// sun_path of a darwin sockaddr_un has 104 bytes, the terminating NUL
-// included (design 0006 D1).
+// MaxSocketPath is the longest usable control socket path in bytes on
+// darwin: the sun_path of a darwin sockaddr_un has 104 bytes, the
+// terminating NUL included (design 0006 D1).
 const MaxSocketPath = 103
+
+// MaxSocketPathWindows is the same limit on Windows: UNIX_PATH_MAX is 108
+// bytes of UTF-8 with the terminating NUL (design 0011 D4).
+const MaxSocketPathWindows = 107
 
 // Paths are cuttle's resolved files.
 type Paths struct {
@@ -31,68 +38,129 @@ type Paths struct {
 	Stats    Item `json:"stats"`
 	Log      Item `json:"log"`
 	Control  Item `json:"control"`
+
+	// windows records the rules the paths were resolved with, for
+	// ControlError.
+	windows bool
 }
 
-// Resolve computes the paths from the environment. lookupEnv is usually
-// os.LookupEnv. HOME must be set and absolute.
+// Resolve computes the paths from the environment with the running
+// platform's rules. lookupEnv is usually os.LookupEnv.
 func Resolve(lookupEnv func(string) (string, bool)) (Paths, error) {
-	getenv := func(k string) string { v, _ := lookupEnv(k); return v }
-	home := getenv("HOME")
-	if home == "" {
-		return Paths{}, errors.New("HOME is not set")
-	}
-	if !filepath.IsAbs(home) {
-		return Paths{}, fmt.Errorf("HOME is not an absolute path: %q", home)
-	}
-	cfg, cfgSrc := xdgDir(lookupEnv, "XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	data, dataSrc := xdgDir(lookupEnv, "XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
-	state, stateSrc := xdgDir(lookupEnv, "XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
+	return ResolveFor(lookupEnv, sysx.Host())
+}
 
-	var p Paths
-	p.Config = Item{filepath.Join(cfg, "cuttle", "config.toml"), cfgSrc}
-	p.Password = Item{filepath.Join(data, "cuttle", "admin-password"), dataSrc}
-	p.Stats = Item{filepath.Join(state, "cuttle", "stats.db"), stateSrc}
-	p.Log = Item{filepath.Join(state, "cuttle", "cuttle.log"), stateSrc}
+// ResolveFor computes the paths with platform p's rules: on darwin HOME
+// must be set and absolute (design 0006 D1), and on Windows LOCALAPPDATA
+// (design 0011 D4). The runtime directory is always checked on the running
+// system.
+func ResolveFor(lookupEnv func(string) (string, bool), p sysx.Platform) (Paths, error) {
+	return resolve(lookupEnv, flavorFor(p), checkRuntimeDir)
+}
+
+// flavor holds one platform's path rules, so that the Windows rules run
+// on macOS with Windows-style values.
+type flavor struct {
+	windows   bool
+	isAbs     func(string) bool
+	join      func(base string, elem ...string) string
+	maxSocket int
+}
+
+var (
+	darwinFlavor = flavor{
+		isAbs:     path.IsAbs,
+		join:      func(base string, elem ...string) string { return path.Join(append([]string{base}, elem...)...) },
+		maxSocket: MaxSocketPath,
+	}
+	windowsFlavor = flavor{windows: true, isAbs: isAbsWindows, join: joinWindows, maxSocket: MaxSocketPathWindows}
+)
+
+func flavorFor(p sysx.Platform) flavor {
+	if p.GOOS == sysx.Windows.GOOS {
+		return windowsFlavor
+	}
+	return darwinFlavor
+}
+
+// resolve applies flavor f; checkDir returns "" when the runtime directory
+// may hold the control socket, and otherwise why not.
+func resolve(lookupEnv func(string) (string, bool), f flavor, checkDir func(string) string) (Paths, error) {
+	getenv := func(k string) string { v, _ := lookupEnv(k); return v }
+	baseVar := "HOME"
+	if f.windows {
+		baseVar = "LOCALAPPDATA"
+	}
+	base := getenv(baseVar)
+	if base == "" {
+		return Paths{}, errors.New(baseVar + " is not set")
+	}
+	if !f.isAbs(base) {
+		return Paths{}, fmt.Errorf("%s is not an absolute path: %q", baseVar, base)
+	}
+	cfgDef, dataDef, stateDef, prefix := f.join(base, ".config"), f.join(base, ".local", "share"), f.join(base, ".local", "state"), ""
+	if f.windows {
+		cfgDef, dataDef, stateDef, prefix = base, base, base, "LOCALAPPDATA; "
+	}
+	cfg, cfgSrc := xdgDir(lookupEnv, f, "XDG_CONFIG_HOME", cfgDef, prefix)
+	data, dataSrc := xdgDir(lookupEnv, f, "XDG_DATA_HOME", dataDef, prefix)
+	state, stateSrc := xdgDir(lookupEnv, f, "XDG_STATE_HOME", stateDef, prefix)
+
+	p := Paths{windows: f.windows}
+	p.Config = Item{f.join(cfg, "cuttle", "config.toml"), cfgSrc}
+	p.Password = Item{f.join(data, "cuttle", "admin-password"), dataSrc}
+	p.Stats = Item{f.join(state, "cuttle", "stats.db"), stateSrc}
+	p.Log = Item{f.join(state, "cuttle", "cuttle.log"), stateSrc}
 
 	runtime, why := getenv("XDG_RUNTIME_DIR"), ""
 	switch {
 	case runtime == "":
 		why = "XDG_RUNTIME_DIR unset"
-	case !filepath.IsAbs(runtime):
+	case !f.isAbs(runtime):
 		why = "XDG_RUNTIME_DIR not absolute"
 	default:
-		why = checkRuntimeDir(runtime)
+		why = checkDir(runtime)
 	}
 	if why == "" {
-		sock := filepath.Join(runtime, "cuttle", "control.sock")
-		if n := len(sock); n > MaxSocketPath {
-			why = fmt.Sprintf("XDG_RUNTIME_DIR path too long (%d bytes, limit %d)", n, MaxSocketPath)
+		sock := f.join(runtime, "cuttle", "control.sock")
+		if n := len(sock); n > f.maxSocket {
+			why = fmt.Sprintf("XDG_RUNTIME_DIR path too long (%d bytes, limit %d)", n, f.maxSocket)
 		} else {
 			p.Control = Item{sock, "XDG_RUNTIME_DIR"}
 		}
 	}
 	if why != "" {
-		tmp, src := getenv("TMPDIR"), "TMPDIR"
-		if tmp == "" || !filepath.IsAbs(tmp) {
-			tmp, src = "/tmp", "/tmp (TMPDIR unset or not absolute)"
+		if f.windows {
+			// Never %TEMP%, which Storage Sense may clean while cuttle
+			// runs (design 0011 D4).
+			p.Control = Item{f.join(base, "cuttle", "control.sock"), prefix + why}
+		} else {
+			tmp, src := getenv("TMPDIR"), "TMPDIR"
+			if tmp == "" || !f.isAbs(tmp) {
+				tmp, src = "/tmp", "/tmp (TMPDIR unset or not absolute)"
+			}
+			p.Control = Item{f.join(tmp, "cuttle", "control.sock"), src + "; " + why}
+			if why == "XDG_RUNTIME_DIR unset" {
+				p.Control.Source = src
+			}
 		}
-		p.Control = Item{filepath.Join(tmp, "cuttle", "control.sock"), src + "; " + why}
-		if why == "XDG_RUNTIME_DIR unset" {
-			p.Control.Source = src
-		}
-		if n := len(p.Control.Path); n > MaxSocketPath {
-			p.Control.Source += fmt.Sprintf("; too long (%d bytes, limit %d): no control socket", n, MaxSocketPath)
+		if n := len(p.Control.Path); n > f.maxSocket {
+			p.Control.Source += fmt.Sprintf("; too long (%d bytes, limit %d): no control socket", n, f.maxSocket)
 		}
 	}
 	return p, nil
 }
 
 // ControlError reports why the control socket path cannot be used, or nil.
-// A path longer than MaxSocketPath bytes can be neither bound nor dialed.
+// A path longer than the platform's limit can be neither bound nor dialed.
 func (p Paths) ControlError() error {
-	if n := len(p.Control.Path); n > MaxSocketPath {
+	limit, dirs := MaxSocketPath, "XDG_RUNTIME_DIR or TMPDIR"
+	if p.windows {
+		limit, dirs = MaxSocketPathWindows, "XDG_RUNTIME_DIR"
+	}
+	if n := len(p.Control.Path); n > limit {
 		return fmt.Errorf("control socket path %s is %d bytes, longer than the %d-byte limit of a Unix socket path; "+
-			"set XDG_RUNTIME_DIR or TMPDIR to a shorter directory", p.Control.Path, n, MaxSocketPath)
+			"set %s to a shorter directory", p.Control.Path, n, limit, dirs)
 	}
 	return nil
 }
@@ -120,23 +188,28 @@ type NamedItem struct {
 }
 
 // xdgDir uses the variable when it is non-empty and absolute, and the
-// specification's default otherwise.
-func xdgDir(lookupEnv func(string) (string, bool), name, def string) (string, string) {
+// default otherwise; prefix names the default's own source.
+func xdgDir(lookupEnv func(string) (string, bool), f flavor, name, def, prefix string) (string, string) {
 	v, set := lookupEnv(name)
 	switch {
 	case !set:
-		return def, name + " unset"
+		return def, prefix + name + " unset"
 	case v == "":
-		return def, name + " empty"
-	case !filepath.IsAbs(v):
-		return def, name + " not absolute"
+		return def, prefix + name + " empty"
+	case !f.isAbs(v):
+		return def, prefix + name + " not absolute"
 	}
 	return v, name
 }
 
-// checkRuntimeDir returns "" when dir is owned by the user with mode 0700,
-// and otherwise the reason it is not used.
-func checkRuntimeDir(dir string) string {
+// checkRuntimeDir returns "" when dir is a directory that passes the
+// PrivateDir check, on darwin owned by the user with mode 0700, and
+// otherwise the reason it is not used. A symbolic link to such a directory
+// passes, as os.Stat follows it.
+func checkRuntimeDir(dir string) string { return checkRuntimeDirFor(dir, sysx.Host()) }
+
+// checkRuntimeDirFor is checkRuntimeDir with platform p's decision.
+func checkRuntimeDirFor(dir string, p sysx.Platform) string {
 	fi, err := os.Stat(dir)
 	if err != nil {
 		return "XDG_RUNTIME_DIR missing"
@@ -144,13 +217,44 @@ func checkRuntimeDir(dir string) string {
 	if !fi.IsDir() {
 		return "XDG_RUNTIME_DIR not a directory"
 	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+	pr, err := sysx.CheckPathFor(p, dir, sysx.PrivateDir)
+	switch {
+	case err != nil:
+		return "XDG_RUNTIME_DIR not checked: " + err.Error()
+	case pr.OK():
+		return ""
+	case pr.Kind == sysx.ForeignOwner:
 		return "XDG_RUNTIME_DIR not owned by the user"
-	}
-	if fi.Mode().Perm() != 0o700 {
+	case pr.Kind == sysx.WrongMode:
 		return "XDG_RUNTIME_DIR not 0700"
 	}
-	return ""
+	return "XDG_RUNTIME_DIR not private: " + pr.String()
+}
+
+// isAbsWindows reports a Windows absolute path: a drive letter with a
+// separator, or a UNC path with a server and a share (design 0011 D4).
+func isAbsWindows(p string) bool {
+	sep := func(c byte) bool { return c == '\\' || c == '/' }
+	if len(p) >= 3 && ('A' <= p[0] && p[0] <= 'Z' || 'a' <= p[0] && p[0] <= 'z') && p[1] == ':' && sep(p[2]) {
+		return true
+	}
+	if len(p) >= 2 && sep(p[0]) && sep(p[1]) {
+		rest := p[2:]
+		i := strings.IndexAny(rest, `\/`)
+		return i > 0 && i < len(rest)-1
+	}
+	return false
+}
+
+// joinWindows joins path elements with backslashes, as filepath.Join does
+// on Windows for the clean values cuttle joins: separators become
+// backslashes, and the base loses its trailing ones.
+func joinWindows(base string, elem ...string) string {
+	b := strings.TrimRight(strings.ReplaceAll(base, "/", `\`), `\`)
+	for _, e := range elem {
+		b += `\` + e
+	}
+	return b
 }
 
 // MkdirAll creates missing directories with mode 0700. Existing directories

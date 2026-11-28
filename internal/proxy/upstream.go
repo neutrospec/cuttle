@@ -17,7 +17,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/neutrospec/cuttle/internal/authority"
@@ -364,9 +363,13 @@ func (p *Proxy) upstreamResponseFailure(w http.ResponseWriter, ex *exchange, u *
 	}
 }
 
-func isConnClosed(err error) bool {
+func isConnClosed(err error) bool { return connClosed(err, netx.ErrorClass(err)) }
+
+// connClosed reports an upstream exchange whose connection closed: EOF, or
+// an error of class reset, refused, or pipe (design 0011 D3).
+func connClosed(err error, c netx.ErrClass) bool {
 	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
-		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EPIPE)
+		c == netx.ErrClassReset || c == netx.ErrClassRefused || c == netx.ErrClassPipe
 }
 
 // upstreamStatus answers a non-2xx CONNECT answer: 504 stays 504, anything

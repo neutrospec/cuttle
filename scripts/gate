@@ -3,7 +3,8 @@
 #
 #   scripts/gate t0   formatting, module tidiness, vet, build, unit tests,
 #                     the key-file and dependency checks, no cgo file in
-#                     cmd/cuttle's packages, and a build without cgo
+#                     cmd/cuttle's packages, a build without cgo, and the
+#                     Windows cross-checks of design 0011 D14
 #   scripts/gate t1   integration and binary tests with the race detector;
 #                     needs /usr/bin/curl or CUTTLE_CURL
 #
@@ -20,6 +21,11 @@
 # CGO_ENABLED=0 go build silently drops such files. It sets CGO_ENABLED=1
 # itself: with CGO_ENABLED=0 in the caller's environment, go list would
 # leave those files out too and list nothing.
+#
+# The Windows cross-checks build and vet every package for windows/amd64
+# and windows/arm64 without cgo; go vet type-checks the test files too, so
+# every test compiles for Windows. The Windows cmd/cuttle then gets the same
+# dependency and cgo checks.
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -36,7 +42,8 @@ t0() {
 	out=$(git ls-files '*.pem' '*.key' '*.crt' '*.p12')
 	test -z "$out"
 	deps=$(mktemp)
-	trap 'rm -f "$deps"' EXIT
+	wdeps=$(mktemp)
+	trap 'rm -f "$deps" "$wdeps"' EXIT
 	go list -deps ./cmd/cuttle >"$deps"
 	rc=0
 	grep -E 'internal/testenv|^golang\.org/x/net/' "$deps" || rc=$?
@@ -44,6 +51,16 @@ t0() {
 	out=$(CGO_ENABLED=1 go list -deps -f '{{if .CgoFiles}}{{.ImportPath}}{{end}}' ./cmd/cuttle)
 	test -z "$out"
 	CGO_ENABLED=0 go build -o /dev/null ./cmd/cuttle
+	for arch in amd64 arm64; do
+		GOOS=windows GOARCH=$arch CGO_ENABLED=0 go build ./...
+		GOOS=windows GOARCH=$arch go vet ./...
+	done
+	GOOS=windows GOARCH=amd64 go list -deps ./cmd/cuttle >"$wdeps"
+	rc=0
+	grep -E 'internal/testenv|^golang\.org/x/net/' "$wdeps" || rc=$?
+	test "$rc" -eq 1
+	out=$(CGO_ENABLED=1 GOOS=windows GOARCH=amd64 go list -deps -f '{{if .CgoFiles}}{{.ImportPath}}{{end}}' ./cmd/cuttle)
+	test -z "$out"
 	{ set +x; } 2>/dev/null
 }
 

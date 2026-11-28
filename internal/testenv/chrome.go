@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -68,6 +67,7 @@ type cdpMsg struct {
 // binary. The test's cleanup kills Chrome if Close did not run.
 func StartChrome(t testing.TB, opt ChromeOptions) *Chrome {
 	t.Helper()
+	skipOnWindows(t, "headless Chrome is driven over --remote-debugging-pipe on descriptors 3 and 4, which exec.Cmd.ExtraFiles cannot pass on Windows")
 	bin := os.Getenv("CUTTLE_CHROME")
 	if bin == "" {
 		bin = DefaultChrome
@@ -115,7 +115,7 @@ func StartChrome(t testing.TB, opt ChromeOptions) *Chrome {
 	c.cmd = exec.Command(bin, append(args, "about:blank")...)
 	c.cmd.Env = opt.Env
 	c.cmd.ExtraFiles = []*os.File{toChrome, fromChrome}
-	c.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	setProcessGroup(c.cmd)
 	c.cmd.Stderr = &c.stderr
 	if err := c.cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -139,7 +139,7 @@ func StartChrome(t testing.TB, opt ChromeOptions) *Chrome {
 	}()
 	t.Cleanup(func() {
 		if !c.stopped {
-			syscall.Kill(-c.cmd.Process.Pid, syscall.SIGKILL)
+			killProcessGroup(c.cmd.Process.Pid)
 			<-c.exited
 		}
 		chromeIn.Close()

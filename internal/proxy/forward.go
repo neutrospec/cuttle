@@ -10,9 +10,9 @@ import (
 	"net/http/httputil"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"time"
 
+	"github.com/neutrospec/cuttle/internal/netx"
 	"github.com/neutrospec/cuttle/internal/policy"
 	"github.com/neutrospec/cuttle/internal/stats"
 )
@@ -159,7 +159,7 @@ func (p *Proxy) forwardError(w http.ResponseWriter, r *http.Request, err error) 
 	case isTimeout(err):
 		p.replyHop(w, ex, http.StatusGatewayTimeout, "http_response_timeout", nextHop, "no response head within "+timeout.String(),
 			"no response from "+peer, OutcomeTimeout)
-	case errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, io.EOF):
+	case closedExchange(err, netx.ErrorClass(err)):
 		p.replyHop(w, ex, http.StatusBadGateway, "connection_refused", nextHop, "connection closed before the response",
 			"connection closed by "+peer, OutcomeRefused)
 	default:
@@ -168,9 +168,12 @@ func (p *Proxy) forwardError(w http.ResponseWriter, r *http.Request, err error) 
 	}
 }
 
-func isTimeout(err error) bool {
-	var ne net.Error
-	return errors.As(err, &ne) && ne.Timeout()
+func isTimeout(err error) bool { return netx.IsTimeout(err) }
+
+// closedExchange reports an exchange whose connection closed before the
+// response: EOF, or an error of class reset or refused (design 0011 D3).
+func closedExchange(err error, c netx.ErrClass) bool {
+	return c == netx.ErrClassReset || c == netx.ErrClassRefused || errors.Is(err, io.EOF)
 }
 
 // countingWriter counts response body bytes written to the client and

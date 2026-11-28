@@ -1,6 +1,10 @@
+//go:build darwin
+
 // Command mockenv runs the mocks of design 0007 for the client checks
 // (design 0007 D8). It is a development tool: it listens only on loopback,
 // resolves names only through its own test network, and never answers 407.
+// It builds only on darwin, whose paths, process groups, and clients it
+// uses (design 0011 D2).
 //
 //	mockenv serve [-dir DIR] [-mode NAME=MODE ...]
 //

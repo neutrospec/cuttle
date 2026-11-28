@@ -25,6 +25,7 @@ import (
 	"github.com/neutrospec/cuttle/internal/paths"
 	"github.com/neutrospec/cuttle/internal/proxy"
 	"github.com/neutrospec/cuttle/internal/stats"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // shutdownDrain is how long serve waits for in-flight plain-HTTP exchanges
@@ -157,7 +158,7 @@ func cmdServe(args []string, lookup env, stdout, stderr io.Writer) int {
 	if fl.Parse(args) != nil || fl.NArg() != 0 {
 		return exitUsage
 	}
-	syscall.Umask(0o077)
+	sysx.Umask077()
 	s, err := prepareServe(lookup, *cfgFlag, stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "cuttle: %v\n", err)
@@ -471,9 +472,8 @@ func (s *serveState) Status() control.Status {
 		st.Tunnels = append(st.Tunnels, control.Tunnel{Target: t.Target, Kind: t.Kind, Action: t.Action, Upstream: t.Upstream,
 			Source: t.Source, Interface: t.Interface, AgeS: int64(now.Sub(t.Started) / time.Second), Up: t.Up, Down: t.Down})
 	}
-	var rl syscall.Rlimit
-	if syscall.Getrlimit(syscall.RLIMIT_NOFILE, &rl) == nil {
-		st.RlimitNofile = rl.Cur
+	if n, ok := sysx.OpenFileLimit(); ok {
+		st.RlimitNofile = n
 	}
 	return st
 }

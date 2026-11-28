@@ -14,7 +14,6 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/neutrospec/cuttle/internal/authority"
@@ -424,7 +423,7 @@ func runPlan(ctx context.Context, n Network, stagger, attempt time.Duration, gro
 		switch {
 		case gr.other != nil:
 			result := iface.ResultError
-			if errors.Is(gr.other, syscall.ECONNREFUSED) || errors.Is(gr.other, syscall.ECONNRESET) {
+			if refusedClass(ErrorClass(gr.other)) {
 				result = iface.ResultRefused
 			}
 			res.tried = append(res.tried, iface.Tried{Interface: g.Interface, Result: result})
@@ -443,28 +442,16 @@ func runPlan(ctx context.Context, n Network, stagger, attempt time.Duration, gro
 	return nil, res, last
 }
 
-// failoverErrnos are the local and path errors that say an interface
-// cannot carry the connection now (design 0008 D8).
-var failoverErrnos = []syscall.Errno{syscall.ENETUNREACH, syscall.EHOSTUNREACH, syscall.ENETDOWN, syscall.EHOSTDOWN,
-	syscall.EADDRNOTAVAIL, syscall.ENXIO}
-
 // IsFailover reports whether a connect error moves a plan to its next
-// group (design 0008 D8). Every other error, refusals, local policy, and
-// errors cuttle does not recognize, ends the dial.
-func IsFailover(err error) bool {
-	for _, e := range failoverErrnos {
-		if errors.Is(err, e) {
-			return true
-		}
-	}
-	return false
-}
+// group (design 0008 D8): an error of class net_unreachable,
+// host_unreachable, net_down, host_down, addr_not_avail, or no_interface
+// (design 0011 D3). Every other error, refusals, local policy, and errors
+// cuttle does not recognize, ends the dial.
+func IsFailover(err error) bool { return failoverClass(ErrorClass(err)) }
 
 // isStale reports the bound-dial errors that show a stale interface table
-// (design 0008 D5).
-func isStale(err error) bool {
-	return errors.Is(err, syscall.ENXIO) || errors.Is(err, syscall.EADDRNOTAVAIL) || errors.Is(err, syscall.ENETDOWN)
-}
+// (design 0008 D5): classes no_interface, addr_not_avail, and net_down.
+func isStale(err error) bool { return staleClass(ErrorClass(err)) }
 
 // connectError maps a failed connection attempt to its error type.
 func connectError(err error, timeout time.Duration, clientGone bool) *DialError {
@@ -658,10 +645,7 @@ func dialGroup(ctx context.Context, network Network, stagger time.Duration, addr
 	}
 }
 
-func isTimeout(err error) bool {
-	var ne net.Error
-	return errors.As(err, &ne) && ne.Timeout()
-}
+func isTimeout(err error) bool { return IsTimeout(err) }
 
 // Values of the decision log's lookup field and the result label of
 // decision_lookups_total (design 0010 D10).
@@ -722,26 +706,6 @@ func lookupReason(err error) string {
 	return "error"
 }
 
-func errReason(err error) string {
-	switch {
-	case errors.Is(err, syscall.ECONNREFUSED):
-		return "connection refused"
-	case errors.Is(err, syscall.ECONNRESET):
-		return "connection reset"
-	case errors.Is(err, syscall.EHOSTUNREACH):
-		return "host unreachable"
-	case errors.Is(err, syscall.ENETUNREACH):
-		return "network unreachable"
-	case errors.Is(err, syscall.ENETDOWN), errors.Is(err, syscall.EHOSTDOWN):
-		return "network down"
-	case errors.Is(err, syscall.EADDRNOTAVAIL):
-		return "address not available"
-	case errors.Is(err, syscall.ENXIO):
-		return "no such interface"
-	case errors.Is(err, syscall.EPERM), errors.Is(err, syscall.EACCES):
-		return "not permitted"
-	case errors.Is(err, context.Canceled):
-		return "canceled"
-	}
-	return "error"
-}
+// errReason is the reason of a connect error, read from its class (design
+// 0011 D3).
+func errReason(err error) string { return reasonClass(err, ErrorClass(err)) }

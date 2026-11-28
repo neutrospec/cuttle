@@ -747,16 +747,45 @@ Move resolved items to Closed with their resolving commit or evidence.
     warnings per rule and key also applies to the existing `hosts`,
     `domains`, and `cidrs` repeat warnings; 0004 D4 already says so.
   - AH-R3 (nit): `netx.LookupResults` is exported and unused.
+  - AI-R1 (from the TASK-0032 review, minor, process): `TestBinaryScan`
+    skips under `-short`, so it runs only in T1, while a change to
+    `scripts/binary-scan` alone triggers only T0 under the tier table.
+    0007 D7 or the gate-selection rule should make any change to the
+    script run its test.
+  - AI-R2 (nit, test gap): the AG-R4 toolchain check of
+    `scripts/binary-scan` is untested; replacing it with `true` survives
+    `TestBinaryScan`. Settle in M5.6.
+  - AI-R3 (nit): `scripts/binary-scan` does not set `GOWORK=off`, and
+    `git status --porcelain` follows `status.showUntrackedFiles`; both
+    tend toward extra findings. Settle in M5.6.
+  - AI-R4 (note for M5.2): `sysx.CheckPath` follows links, which darwin's
+    runtime-dir check relies on; the Windows `PrivateDir` rule of 0011 D5
+    must read without following reparse points.
   - TASK-0029 settled AF-R2 and AF-R3: the `bind_private` clause of R10
     moved to R14, with `TestExplainBindPrivate` for stage D; D9 and its
     example say that private addresses are bound when a default route
     alone covers them or no route does.
+  - TASK-0032 (design 0011 M5.1) settled AG-R1, AG-R2, AG-R4, P-R3, and
+    P-R7. AG-R1: `scripts/binary-scan` decides "in the tree" by matching
+    the pattern itself over the blobs of the tree's `HEAD` and comparing
+    the normalized texts with the new ones, so a bounded pattern no longer
+    counts a word that merely contains its token (`TestBinaryScan`, "a
+    bounded text and a word that contains it", and the converse case).
+    AG-R2: the normalization writes each stage to a file and checks it,
+    and a scratch copy with a failing `tr` or `sed` exits 2. AG-R4: the
+    scan requires the binary's build information to name `GOOS=windows`,
+    the architecture given, and the toolchain on `PATH`. P-R3: the
+    password file's check is injectable (`passwordFile.check`), the owner
+    decision is tested with an injected user ID (`sysx.TestCheckMode`),
+    and its wording through the hook (`TestPasswordFileProblems`). P-R7:
+    0002 D1 lists `golang.org/x/sys`, a direct requirement since M5.1.
 - Next action: orchestrator — include the open items (V5, V8, V11, V12, P1,
-  W1–W3, Z4, G1–G2, P-R3–P-R7, Q-R1–Q-R4, Q-R6–Q-R8, S-R1–S-R2,
-  X-R1–X-R5, Z-R7, AE-R1, AF-R1, AF-R4–AF-R8, AG-R1–AG-R4, and
-  AH-R1–AH-R3) in the
+  W1–W3, Z4, G1–G2, P-R4–P-R6, Q-R1–Q-R4, Q-R6–Q-R8, S-R1–S-R2,
+  X-R1–X-R5, Z-R7, AE-R1, AF-R1, AF-R4–AF-R8, AG-R3, AH-R1–AH-R3,
+  and AI-R1–AI-R4) in the
   briefs of the stages they affect; the producer closes each item with
-  the commit that settles it. TASK-0029 settled Z2, Z-R6, Z-R9, AF-R2, and AF-R3;
+  the commit that settles it. TASK-0032 settled AG-R1, AG-R2, AG-R4,
+  P-R3, and P-R7; TASK-0029 settled Z2, Z-R6, Z-R9, AF-R2, and AF-R3;
   TASK-0024 settled Z-R5, AC-R3, AD-R1–AD-R3, and AD-R5; TASK-0023
   settled the W25 case of Y-R3, T-R2, AA-R4, AA-R8, AB-R2–AB-R4,
   AB-R6–AB-R8, AC-R1, AC-R2, and AC-R4; TASK-0022 settled

@@ -192,6 +192,7 @@ go test -short -count=1 ./...
 out=$(git ls-files '*.pem' '*.key' '*.crt' '*.p12')
 test -z "$out"
 deps=$(mktemp)
+wdeps=$(mktemp)
 go list -deps ./cmd/cuttle >"$deps"
 rc=0
 grep -E 'internal/testenv|^golang\.org/x/net/' "$deps" || rc=$?
@@ -199,6 +200,16 @@ test "$rc" -eq 1
 out=$(CGO_ENABLED=1 go list -deps -f '{{if .CgoFiles}}{{.ImportPath}}{{end}}' ./cmd/cuttle)
 test -z "$out"
 CGO_ENABLED=0 go build -o /dev/null ./cmd/cuttle
+for arch in amd64 arm64; do
+	GOOS=windows GOARCH=$arch CGO_ENABLED=0 go build ./...
+	GOOS=windows GOARCH=$arch go vet ./...
+done
+GOOS=windows GOARCH=amd64 go list -deps ./cmd/cuttle >"$wdeps"
+rc=0
+grep -E 'internal/testenv|^golang\.org/x/net/' "$wdeps" || rc=$?
+test "$rc" -eq 1
+out=$(CGO_ENABLED=1 GOOS=windows GOARCH=amd64 go list -deps -f '{{if .CgoFiles}}{{.ImportPath}}{{end}}' ./cmd/cuttle)
+test -z "$out"
 ```
 
 Output that must be empty is captured first, by an assignment or into a
@@ -217,6 +228,15 @@ imports `C` and fails only when another file refers to it. With
 `CGO_ENABLED=0` in the caller's environment, `go list` would leave such
 files out as well and list nothing, so the command does not rely on the
 environment. The build then shows that cuttle builds without cgo.
+
+The last block, the Windows cross-checks of
+[0011 D14](0011-windows-platform.md#d14-gates) since M5.1 (TASK-0032),
+builds and vets every package for windows/amd64 and windows/arm64 without
+cgo. `go vet` type-checks the test files as well, so every test compiles
+for Windows; `tools/mockenv` is darwin-only and drops out there. The
+Windows `cmd/cuttle` then gets the same dependency and cgo checks.
+`GOOS=windows go test` does not run on macOS, because a Windows test
+binary needs Windows.
 
 T1:
 
@@ -435,7 +455,7 @@ macOS versions, the tested commit, and evidence links.
 | ID | Criterion | Check |
 | --- | --- | --- |
 | E1 | Mock self-tests pass: the inspecting egress mock's leaves have a SAN, the serverAuth EKU, and at most 825 days of validity; the recording upstream records requests byte for byte per connection; `testenv.Net` records lookups and dials. | T1 `go test ./internal/testenv/...` |
-| E2 | `cmd/cuttle` links neither `internal/testenv` nor any package of the `golang.org/x/net` module, `x/net/websocket` included, none of the packages it links has cgo files in the default environment, and it builds with `CGO_ENABLED=0`. | T0 commands above |
+| E2 | `cmd/cuttle` links neither `internal/testenv` nor any package of the `golang.org/x/net` module, `x/net/websocket` included, none of the packages it links has cgo files in the default environment, and it builds with `CGO_ENABLED=0`; the same holds for the windows/amd64 `cmd/cuttle`, and every package builds and vets for windows/amd64 and windows/arm64 ([0011 H1](0011-windows-platform.md#acceptance-criteria)). | T0 commands above |
 | E3 | Git tracks no key or certificate file. | T0 command above |
 | E4 | `tools/mockenv` rejects any `407` mode before it starts a session, enables no mock's `407`, and a running session's origins and recording upstreams answer a `407` request with `400`. | T1 `TestMockenvRefuses407` |
 | E5 | The full T1 run completes within its 10-minute timeout. | T1 command above |

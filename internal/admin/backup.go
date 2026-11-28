@@ -8,10 +8,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/neutrospec/cuttle/internal/config"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // backupFile is the previous version of the configuration file,
@@ -38,11 +38,12 @@ func (b *backupFile) Offered() bool { return b.Reason == "" }
 // readBackup reads <config>.bak beside the resolved target of the
 // configuration path, the file that WriteAtomic writes (design 0004 D7).
 // It opens it with O_NOFOLLOW, so a symbolic link is refused, and with
-// O_NONBLOCK, so a FIFO cannot hold the request; checks the open
-// descriptor with Fstat: a regular file, owned by this user, not writable
-// by group or others, at most 256 KiB; and reads from that descriptor, so
-// nothing can be swapped in between the check and the read (design 0009
-// D12).
+// O_NONBLOCK, so a FIFO cannot hold the request (sysx.NoFollow and
+// sysx.NonBlock, design 0011 D5); checks the open descriptor with Fstat: a
+// regular file that passes NoForeignWrite, on darwin owned by this user
+// and not writable by group or others, at most 256 KiB; and reads from
+// that descriptor, so nothing can be swapped in between the check and the
+// read (design 0009 D12).
 func (s *Server) readBackup() *backupFile {
 	b := &backupFile{}
 	p, err := config.BackupPath(s.backend.ConfigPath())
@@ -51,13 +52,13 @@ func (s *Server) readBackup() *backupFile {
 		return b
 	}
 	b.Path, b.Name = p, filepath.Base(p)
-	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := os.OpenFile(p, os.O_RDONLY|sysx.NoFollow|sysx.NonBlock, 0)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		b.Missing = true
 		b.Reason = "No previous version yet. Each save keeps the file it replaces as " + b.Name + "."
 		return b
-	case errors.Is(err, syscall.ELOOP):
+	case sysx.IsLinkError(err):
 		b.Reason = b.Name + " is a symbolic link, so it is not offered."
 		return b
 	case err != nil:
@@ -70,17 +71,21 @@ func (s *Server) readBackup() *backupFile {
 		b.Reason = b.Name + " cannot be read: " + err.Error()
 		return b
 	}
-	uid := -1
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
-		uid = int(st.Uid)
-	}
+	pr, err := s.checkFile(f, sysx.NoForeignWrite)
 	switch {
+	case fi.Mode()&fs.ModeSymlink != 0:
+		// Windows opens a link as itself with sysx.NoFollow.
+		b.Reason = b.Name + " is a symbolic link, so it is not offered."
 	case !fi.Mode().IsRegular():
 		b.Reason = b.Name + " is not a regular file, so it is not offered."
-	case fi.Mode().Perm()&0o022 != 0:
-		b.Reason = fmt.Sprintf("%s is writable by group or others (mode %04o), so it is not offered; run chmod 600 on it.", b.Name, fi.Mode().Perm())
-	case uid != s.uid():
+	case err != nil:
+		b.Reason = b.Name + " cannot be read: " + err.Error()
+	case pr.Kind == sysx.Writable:
+		b.Reason = fmt.Sprintf("%s is writable by group or others (mode %04o), so it is not offered; run chmod 600 on it.", b.Name, pr.Mode)
+	case pr.Kind == sysx.ForeignOwner, pr.Kind == sysx.UnknownOwner:
 		b.Reason = b.Name + " is owned by another user, so it is not offered."
+	case !pr.OK():
+		b.Reason = b.Name + " is not offered: " + pr.String() + "."
 	case fi.Size() > config.MaxFileSize:
 		b.Reason = fmt.Sprintf("%s is larger than %d KiB, so it is not offered.", b.Name, config.MaxFileSize>>10)
 	}

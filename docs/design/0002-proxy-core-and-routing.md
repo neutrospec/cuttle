@@ -53,17 +53,19 @@ toolchain and record its version.
 | `golang.org/x/crypto/argon2` | Admin password hash | M2 | Allowed: the standard library has no Argon2id |
 | `golang.org/x/term` | Password prompt without echo | M2 | Allowed: the standard library cannot switch terminal modes |
 | `golang.org/x/net/websocket` | Test-only WebSocket origin and client | M1 | Allowed: never linked into `cmd/cuttle` |
+| `golang.org/x/sys` | Windows system calls (`x/sys/windows`) | M5 | Allowed: a direct requirement since M5.1, where a Windows test checks the Winsock literals; the Windows build already linked it indirectly ([0011 D1](0011-windows-platform.md#d1-scope-and-targets)) |
 
 Any other dependency needs a design change.
 
 | Package | Responsibility |
 | --- | --- |
 | `cmd/cuttle` | CLI entry point and subcommands |
-| `internal/paths` | XDG resolution |
+| `internal/paths` | XDG resolution, with `%LOCALAPPDATA%` defaults on Windows ([0011 D4](0011-windows-platform.md#d4-paths)) |
+| `internal/sysx` | Platform calls that several packages share, the file checks, and the platform description ([0011 D2](0011-windows-platform.md#d2-platform-seams-and-their-tests)) |
 | `internal/config` | Schema, validation, starter file, atomic write |
 | `internal/authority` | Request-target parsing and normalization |
 | `internal/policy` | Rule compilation and matching; no I/O |
-| `internal/netx` | `Network` seam, address classes, direct dialer, bound dials ([0008 D7][d8-7]) |
+| `internal/netx` | `Network` seam, address classes, direct dialer, bound dials ([0008 D7][d8-7]), connection error classes ([0011 D3](0011-windows-platform.md#d3-connection-errors)) |
 | `internal/iface` | Interface definitions, matching, online state, notice monitor (darwin), dial plans, demotion ([0008][d8]) |
 | `internal/proxy` | Listener, handler, tunnels, forwarding, chaining |
 | `internal/stats` | Live counters, aggregator, SQLite store |
@@ -71,7 +73,7 @@ Any other dependency needs a design change.
 | `internal/control` | Control socket server and client |
 | `internal/logx` | Rotating log writer |
 | `internal/testenv` | Mocks for tests; never imported by `cmd/cuttle` |
-| `tools/mockenv` | Development command that runs the mocks for client checks |
+| `tools/mockenv` | Development command that runs the mocks for client checks; darwin only |
 
 ### D2. Front end on `net/http.Server`
 

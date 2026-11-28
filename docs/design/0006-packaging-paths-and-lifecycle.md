@@ -12,7 +12,7 @@ D4 (`POST /v1/stop`, AF_UNIX on Windows), D5–D7 (no umask, the stop
 request and the console-close budget, rotation that closes first,
 `crash.log`), and extends the D8 release procedure with Windows release
 assets. This record stays the macOS contract until the stages of 0011
-land and update it.
+land and update it; M5.1 (TASK-0032) landed the Windows paths of D1.
 
 ## Context
 
@@ -56,6 +56,18 @@ calls `os.UserConfigDir` or `os.UserCacheDir`.
   `cuttle reload` exit 1 with the same cause before they dial.
 - Missing directories are created with mode 0700. Existing directories keep
   their modes, as the specification requires.
+- On Windows ([0011 D4](0011-windows-platform.md#d4-paths)) the same four
+  XDG variables apply, and every base defaults to `%LOCALAPPDATA%`, which
+  must be set and absolute, a drive letter with `\` or a UNC path;
+  `HOME` and `TMPDIR` are not read. The files are
+  `%LOCALAPPDATA%\cuttle\config.toml`, `admin-password`, `stats.db`,
+  and `cuttle.log`, each source naming `LOCALAPPDATA` and the unused
+  variable, such as `LOCALAPPDATA; XDG_CONFIG_HOME unset`. The control
+  socket is `%XDG_RUNTIME_DIR%\cuttle\control.sock` when that directory
+  passes the private-directory check and the path fits 107 bytes, and
+  otherwise `%LOCALAPPDATA%\cuttle\control.sock`, never under `%TEMP%`.
+  Until 0011 M5.2 the Windows check refuses every directory, so the socket
+  stays under `%LOCALAPPDATA%`.
 - The service sees only default XDG paths unless the user copies non-default
   `XDG_*` values into `$HOMEBREW_USER_CONFIG_HOME/services/cuttle.env`,
   which Homebrew merges into the plist ([research 0001 §2][r1-2]). The

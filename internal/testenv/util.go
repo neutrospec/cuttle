@@ -64,6 +64,7 @@ type CurlResult struct {
 // CUTTLE_REQUIRE_CURL=1, which the T1 gate sets.
 func CurlPath(t testing.TB) string {
 	t.Helper()
+	skipOnWindows(t, "the curl client of design 0007 D5 runs /usr/bin/curl with PATH=/usr/bin:/bin")
 	path := os.Getenv("CUTTLE_CURL")
 	if path == "" {
 		path = "/usr/bin/curl"

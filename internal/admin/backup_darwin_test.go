@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/neutrospec/cuttle/internal/config"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // TestAdminBackup checks the previous version of design 0009 D3.10 and
@@ -129,14 +130,26 @@ func TestAdminBackup(t *testing.T) {
 	}
 	refused("group-writable", "config.toml.bak is writable by group or others (mode 0620), so it is not offered;")
 
-	// Owned by another user, as Fstat reports it: the server's own user ID
-	// stands in for another one.
+	// Owned by another user, as the check of the open file reports it: a
+	// check that finds another owner where the real one passes stands in
+	// for it.
 	if err := os.Chmod(bak, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f.s.uid = func() int { return os.Getuid() + 1 }
+	f.s.checkFile = func(file *os.File, rule sysx.Rule) (sysx.Problem, error) {
+		pr, err := sysx.CheckFile(file, rule)
+		if err == nil && pr.OK() {
+			pr = sysx.Problem{Kind: sysx.ForeignOwner, UID: os.Getuid() + 1}
+		}
+		return pr, err
+	}
 	refused("another owner", "config.toml.bak is owned by another user, so it is not offered.")
-	f.s.uid = os.Getuid
+	// The Windows decision of M5.1 refuses every file (design 0011 D2).
+	f.s.checkFile = func(file *os.File, rule sysx.Rule) (sysx.Problem, error) {
+		return sysx.CheckFileFor(sysx.Windows, file, rule)
+	}
+	refused("Windows", "config.toml.bak is not offered: "+sysx.NotImplementedOnWindows+".")
+	f.s.checkFile = sysx.CheckFile
 
 	// Over 256 KiB.
 	if err := os.WriteFile(bak, []byte(edited+"#"+strings.Repeat("x", config.MaxFileSize)+"\n"), 0o600); err != nil {

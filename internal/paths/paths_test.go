@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 func envMap(m map[string]string) func(string) (string, bool) {
@@ -169,5 +171,184 @@ func TestPaths(t *testing.T) {
 	p, err = Resolve(envMap(map[string]string{"HOME": home}))
 	if err != nil || p.Control.Path != "/tmp/cuttle/control.sock" {
 		t.Errorf("no TMPDIR: %+v %v", p.Control, err)
+	}
+}
+
+// TestPathsWindows checks the Windows rules of design 0011 D4 (H3) with
+// Windows-style values on any platform: LOCALAPPDATA is the default of
+// every base, absolute XDG values win, HOME and TMPDIR are ignored, the
+// socket path limit is 107 bytes, and a runtime directory that fails the
+// PrivateDir check (injected) falls back.
+func TestPathsWindows(t *testing.T) {
+	const local = `C:\Users\user\AppData\Local`
+	pass := func(string) string { return "" }
+	resolveWin := func(env map[string]string, check func(string) string) Paths {
+		t.Helper()
+		p, err := resolve(envMap(env), windowsFlavor, check)
+		if err != nil {
+			t.Fatalf("%v: %v", env, err)
+		}
+		return p
+	}
+
+	// LOCALAPPDATA alone gives the five paths; HOME and TMPDIR are not read.
+	p := resolveWin(map[string]string{"LOCALAPPDATA": local, "HOME": "/Users/user", "TMPDIR": "/tmp/t"}, pass)
+	for _, c := range []struct {
+		got  Item
+		want Item
+	}{
+		{p.Config, Item{local + `\cuttle\config.toml`, "LOCALAPPDATA; XDG_CONFIG_HOME unset"}},
+		{p.Password, Item{local + `\cuttle\admin-password`, "LOCALAPPDATA; XDG_DATA_HOME unset"}},
+		{p.Stats, Item{local + `\cuttle\stats.db`, "LOCALAPPDATA; XDG_STATE_HOME unset"}},
+		{p.Log, Item{local + `\cuttle\cuttle.log`, "LOCALAPPDATA; XDG_STATE_HOME unset"}},
+		{p.Control, Item{local + `\cuttle\control.sock`, "LOCALAPPDATA; XDG_RUNTIME_DIR unset"}},
+	} {
+		if c.got != c.want {
+			t.Errorf("got %+v, want %+v", c.got, c.want)
+		}
+	}
+	if err := p.ControlError(); err != nil {
+		t.Errorf("ControlError: %v", err)
+	}
+
+	// Each XDG variable: absolute values are used, others fall back with
+	// their source.
+	files := map[string]func(Paths) []Item{
+		"XDG_CONFIG_HOME": func(p Paths) []Item { return []Item{p.Config} },
+		"XDG_DATA_HOME":   func(p Paths) []Item { return []Item{p.Password} },
+		"XDG_STATE_HOME":  func(p Paths) []Item { return []Item{p.Stats, p.Log} },
+	}
+	names := map[string][]string{
+		"XDG_CONFIG_HOME": {`cuttle\config.toml`},
+		"XDG_DATA_HOME":   {`cuttle\admin-password`},
+		"XDG_STATE_HOME":  {`cuttle\stats.db`, `cuttle\cuttle.log`},
+	}
+	for v := range files {
+		for _, c := range []struct {
+			name, value, base, source string
+		}{
+			{"empty", "", local, "LOCALAPPDATA; " + v + " empty"},
+			{"relative", `xdg\dir`, local, "LOCALAPPDATA; " + v + " not absolute"},
+			{"rooted without a drive", `\xdg`, local, "LOCALAPPDATA; " + v + " not absolute"},
+			{"drive-relative", `D:xdg`, local, "LOCALAPPDATA; " + v + " not absolute"},
+			{"POSIX", "/xdg", local, "LOCALAPPDATA; " + v + " not absolute"},
+			{"drive", `D:\xdg`, `D:\xdg`, v},
+			{"drive with slashes and a trailing one", `D:/xdg/`, `D:\xdg`, v},
+			{"UNC", `\\server\share\xdg`, `\\server\share\xdg`, v},
+		} {
+			p := resolveWin(map[string]string{"LOCALAPPDATA": local, v: c.value}, pass)
+			for i, it := range files[v](p) {
+				if want := c.base + `\` + names[v][i]; it.Path != want || it.Source != c.source {
+					t.Errorf("%s %s: %+v, want %q from %q", v, c.name, it, want, c.source)
+				}
+			}
+			if v != "XDG_CONFIG_HOME" && p.Config.Path != local+`\cuttle\config.toml` {
+				t.Errorf("%s %s changed the config path: %q", v, c.name, p.Config.Path)
+			}
+		}
+	}
+
+	// LOCALAPPDATA is required and absolute.
+	for _, c := range []struct {
+		env  map[string]string
+		want string
+	}{
+		{map[string]string{"HOME": "/Users/user"}, "LOCALAPPDATA is not set"},
+		{map[string]string{"LOCALAPPDATA": ""}, "LOCALAPPDATA is not set"},
+		{map[string]string{"LOCALAPPDATA": `AppData\Local`}, `LOCALAPPDATA is not an absolute path: "AppData\\Local"`},
+		{map[string]string{"LOCALAPPDATA": `\\server`}, `LOCALAPPDATA is not an absolute path: "\\\\server"`},
+		{map[string]string{"LOCALAPPDATA": "/Users/user"}, `LOCALAPPDATA is not an absolute path: "/Users/user"`},
+	} {
+		if _, err := resolve(envMap(c.env), windowsFlavor, pass); err == nil || err.Error() != c.want {
+			t.Errorf("%v: %v, want %q", c.env, err, c.want)
+		}
+	}
+	if _, err := ResolveFor(envMap(map[string]string{"HOME": "/Users/user"}), sysx.Windows); err == nil ||
+		err.Error() != "LOCALAPPDATA is not set" {
+		t.Errorf("ResolveFor without LOCALAPPDATA: %v", err)
+	}
+
+	// The runtime directory: used when it passes the check and its socket
+	// path fits 107 bytes; otherwise the socket stays under LOCALAPPDATA.
+	suffix := `\cuttle\control.sock`
+	atLimit := `R:\` + strings.Repeat("r", MaxSocketPathWindows-len(`R:\`)-len(suffix))
+	long := atLimit + "r"
+	if n := len(atLimit + suffix); n != 107 {
+		t.Fatalf("at-limit socket path has %d bytes", n)
+	}
+	refuse := func(string) string { return "XDG_RUNTIME_DIR not private: " + sysx.NotImplementedOnWindows }
+	fallback := local + suffix
+	for _, c := range []struct {
+		name, value string
+		check       func(string) string
+		want        Item
+	}{
+		{"empty", "", pass, Item{fallback, "LOCALAPPDATA; XDG_RUNTIME_DIR unset"}},
+		{"relative", `run`, pass, Item{fallback, "LOCALAPPDATA; XDG_RUNTIME_DIR not absolute"}},
+		{"good", `R:\run`, pass, Item{`R:\run` + suffix, "XDG_RUNTIME_DIR"}},
+		{"at the limit", atLimit, pass, Item{atLimit + suffix, "XDG_RUNTIME_DIR"}},
+		{"too long", long, pass, Item{fallback, "LOCALAPPDATA; XDG_RUNTIME_DIR path too long (108 bytes, limit 107)"}},
+		{"not private", `R:\run`, refuse, Item{fallback, "LOCALAPPDATA; XDG_RUNTIME_DIR not private: " + sysx.NotImplementedOnWindows}},
+	} {
+		p := resolveWin(map[string]string{"LOCALAPPDATA": local, "XDG_RUNTIME_DIR": c.value}, c.check)
+		if p.Control != c.want {
+			t.Errorf("runtime %s: %+v, want %+v", c.name, p.Control, c.want)
+		}
+		if err := p.ControlError(); err != nil {
+			t.Errorf("runtime %s: %v", c.name, err)
+		}
+	}
+	// The real check runs on this system, where the Windows path is
+	// missing, so the socket falls back.
+	p, err := ResolveFor(envMap(map[string]string{"LOCALAPPDATA": local, "XDG_RUNTIME_DIR": `R:\run`}), sysx.Windows)
+	if err != nil || p.Control != (Item{fallback, "LOCALAPPDATA; XDG_RUNTIME_DIR missing"}) {
+		t.Errorf("ResolveFor with a missing runtime directory: %+v %v", p.Control, err)
+	}
+
+	// A LOCALAPPDATA whose own socket path is too long: no control socket,
+	// and ControlError names the 107-byte limit and XDG_RUNTIME_DIR alone.
+	longLocal := `C:\` + strings.Repeat("l", MaxSocketPathWindows+1-len(`C:\`)-len(suffix))
+	p = resolveWin(map[string]string{"LOCALAPPDATA": longLocal}, pass)
+	wantSource := "LOCALAPPDATA; XDG_RUNTIME_DIR unset; too long (108 bytes, limit 107): no control socket"
+	if p.Control.Path != longLocal+suffix || p.Control.Source != wantSource {
+		t.Errorf("long LOCALAPPDATA: %+v, want source %q", p.Control, wantSource)
+	}
+	err = p.ControlError()
+	if err == nil || !strings.Contains(err.Error(), "longer than the 107-byte limit") ||
+		!strings.Contains(err.Error(), "set XDG_RUNTIME_DIR to a shorter directory") {
+		t.Errorf("ControlError: %v", err)
+	}
+}
+
+// TestPathsDarwinFlavor checks that the darwin rules are the ones Resolve
+// applies on darwin, and that a drive path is not absolute there.
+func TestPathsDarwinFlavor(t *testing.T) {
+	if sysx.Host() != sysx.Darwin {
+		t.Skip("Resolve applies the Windows rules here")
+	}
+	env := envMap(map[string]string{"HOME": "/home/user", "TMPDIR": "/tmp/t", "XDG_CONFIG_HOME": `C:\xdg`})
+	a, errA := Resolve(env)
+	b, errB := ResolveFor(env, sysx.Darwin)
+	if errA != nil || errB != nil || a != b {
+		t.Errorf("Resolve %+v %v, ResolveFor darwin %+v %v", a, errA, b, errB)
+	}
+	if a.Config != (Item{"/home/user/.config/cuttle/config.toml", "XDG_CONFIG_HOME not absolute"}) {
+		t.Errorf("config %+v", a.Config)
+	}
+}
+
+// TestRuntimeDirWindows checks that the Windows decision of M5.1 refuses
+// a private runtime directory, so the control socket stays under
+// LOCALAPPDATA (design 0011 D2, D4).
+func TestRuntimeDirWindows(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if why := checkRuntimeDirFor(dir, sysx.Darwin); sysx.Host() == sysx.Darwin && why != "" {
+		t.Fatalf("darwin: %q", why)
+	}
+	if why := checkRuntimeDirFor(dir, sysx.Windows); why != "XDG_RUNTIME_DIR not private: "+sysx.NotImplementedOnWindows {
+		t.Errorf("Windows: %q", why)
 	}
 }

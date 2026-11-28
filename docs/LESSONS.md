@@ -439,3 +439,33 @@ removes entries. Append new entries at the end, oldest first.
   elements that a reader sees as separate words, and in browser checks
   match the text of one element (`dd`) or a phrase that lies inside one
   element, never one that spans a `dt` and its `dd`.
+
+### 2026-11-28 — implementer — mutations that do not compile, again
+
+- Task: TASK-0032, mutation proofs for the Windows stubs and the D3 error
+  classes, one mutation per scratch copy with a Python script that runs
+  `go test -run '^<Test>$' <package>`.
+- Attempts: 2 failures of the same kind in one run, recorded because the
+  2026-11-25 entry on mutations that do not compile already covers them.
+- What failed: `return fmt.Errorf("bind to interface %d: %w", index,
+  ErrBindUnsupported)` → `return nil` left `fmt` imported and not used,
+  because that line was its only use in `internal/netx/bind.go`; and
+  `return i > 0 && i < len(rest)-1` → `return false` left `rest` and `i`
+  declared and not used. Both runs ended `[build failed]`, which the
+  script reported as `INVALID RUN`, so the proofs had to be redone.
+- What to do instead: keep the original expression in every mutation, as
+  in `if false { return fmt.Errorf(...) }; return nil` and
+  `return false && i > 0 && i < len(rest)-1`, and check before the run
+  whether the replaced text holds a file's only use of an import or the
+  only read of a local.
+
+### 2026-11-28 — reviewer — shell mutations that keep the removed check
+
+- Task: TASK-0032 review, mutating `scripts/binary-scan`.
+- Attempts: 1 wasted mutation run.
+- What failed: a mutation written as `true || A && B || die …` was meant
+  to remove the check `B`, but shell `||` and `&&` group left to right,
+  so `B` still ran; the mutation "survived" and proved nothing.
+- What to do instead: replace the whole condition, as in
+  `true || die …`, and read the mutated line's logic before counting a
+  survivor.
