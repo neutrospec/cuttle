@@ -44,15 +44,15 @@ A closed task becomes one line under Closed:
 ### TASK-0037 — M5.5 Windows guide
 
 - Milestone: M5.5
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: docs, isolated worktree branch
-- Base: the commit that opens this entry
-- Candidate: none
-- Evidence: none
-- Findings: none
-- Next action: docs — write `docs/WINDOWS.md` and the README's Windows
-  section from design 0011 D10–D12
+- Workers: docs, isolated worktree branch; fresh reviewer
+- Base: `8d8a549`
+- Candidate: `612611d` (tree `64266b6`) on the producer's branch
+- Evidence: link check 0 broken of 192; privacy grep clean; T0 passes
+- Findings: none yet; open questions on a QuickEdit step, an install-path
+  checklist step, and two glossary entries
+- Next action: reviewer — review `612611d` against design 0011 D8–D13
 
 ### TASK-0038 — Windows wording in the admin UI and CLI
 
