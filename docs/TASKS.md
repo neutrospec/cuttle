@@ -41,20 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0031 — 0010 stage C: `allow_remote_private`
-
-- Milestone: none
-- Status: review
-- Iteration: 1/3
-- Workers: implementer, isolated worktree branch; fresh reviewer
-- Base: `e903126`; the worktree holds its pre-rebuild twin, so the
-  candidate lands by squash
-- Candidate: `7a5e95b` (tree `7234303`) on the implementer's branch
-- Evidence: T0, T1, and `scripts/admin-check` pass @ `7234303`; 24
-  mutation proofs caught; the design 0010 pairs apply to its 0010
-- Findings: none yet; AF-R4, AH-R1–AH-R3 settled by the candidate
-- Next action: reviewer — review `7a5e95b` against design 0010 stage C
-
 ### TASK-0033 — M5.2 file security and the control socket
 
 - Milestone: M5.2
@@ -67,6 +53,19 @@ A closed task becomes one line under Closed:
 - Findings: none; AI-R4 applies to this stage
 - Next action: implementer — build M5.2 of design 0011 with H4, H6, and
   H11
+
+### TASK-0034 — 0010 stage D: `bind_private`
+
+- Milestone: none
+- Status: implement
+- Iteration: 1/3
+- Workers: implementer, isolated worktree branch
+- Base: the commit that opens this entry
+- Candidate: none
+- Evidence: none
+- Findings: none; AF-R1, AF-R5–AF-R8 apply to this stage
+- Next action: implementer — build stage D of design 0010 with R9 and
+  R14–R16, with the Windows route stub that M5.1 left to it
 
 ## Closed
 
@@ -84,6 +83,10 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0031 — 0010 stage C: `allow_remote_private` — landed `d51ccd1`
+  (one commit onto `main` after TASK-0032), gates: T0 T1 T2 @ `cb6d7d5`,
+  run on the landed tree; the reviewed tree `7234303` passed the same
+  tiers; iteration 1 of 3; follow-ups AJ-R1–AJ-R6 in OI-0006
 - TASK-0032 — M5.1 Windows build and seams — landed `a4d6339` (one
   commit onto the rebuilt `main`), gates: T0 T1 @ `6616786`, T0 on the
   landed tree `a92e53e`, which differs only in documentation and tracking
