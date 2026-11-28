@@ -1,7 +1,8 @@
 # cuttle
 
 `cuttle` is a small explicit forward proxy for macOS clients such as Chrome,
-Safari, and command-line tools. It is released under the
+Safari, and command-line tools. It also runs on Windows, without
+interface selection ([Windows](#windows)). It is released under the
 [MIT licence](LICENSE).
 
 cuttle routes each HTTPS `CONNECT` tunnel and each plain `http://` request by
@@ -28,7 +29,9 @@ ordered rules on host name, domain, IP prefix, and port:
   admin UI also edits the whole configuration and shows each change for
   review before it is applied.
 - cuttle installs from a Homebrew tap, runs under `brew services`, and
-  follows the XDG Base Directory specification ([Install](#install)).
+  follows the XDG Base Directory specification ([Install](#install)). On
+  Windows it runs from a release zip in a console or at logon
+  ([Windows](#windows)).
 
 ## Install
 
@@ -105,6 +108,31 @@ from the deleted files, and `brew services cleanup` then skips it. If that
 happened, run `launchctl bootout gui/$(id -u)/sh.brew.cuttle` and then
 `brew services cleanup`. Uninstalling alone also leaves the configuration,
 password, statistics, and logs in place.
+
+### Windows
+
+cuttle runs on Windows 11 and Windows 10 22H2, on x64 and Arm64, from the
+zips attached to its GitHub releases, `cuttle-X.Y.Z-windows-amd64.zip` and
+`cuttle-X.Y.Z-windows-arm64.zip`. The steps are meant to need no
+administrator, except the firewall rule of a gateway instance and the
+optional NRPT rule and WinHTTP proxy setting. The
+[Windows guide](docs/WINDOWS.md) gives the PowerShell commands to check
+and unblock the download, run cuttle in a console or start it at logon
+with a per-user scheduled task, upgrade, and remove it. Its files live in
+`%LOCALAPPDATA%\cuttle`, with owner-only access lists in place of file
+modes. Windows zips are attached to releases starting with the one that
+completes roadmap milestone M5.
+
+On Windows:
+
+- Interface selection is not available: every key that selects
+  interfaces is a configuration error, and `cuttle interfaces` says so.
+- The binaries are not code-signed, and where Smart App Control is On,
+  Windows blocks them.
+- `cuttle reload` and the admin UI reload the configuration; there is no
+  `SIGHUP`. Stop cuttle with `cuttle stop`: signing out or shutting down
+  ends it without a drain.
+- Name lookups can reach the resolvers of every connected network.
 
 ## Status
 
@@ -294,9 +322,9 @@ done
 ```
 
 `go vet` type-checks the test files as well, so every test compiles for
-Windows; `tools/mockenv` builds only on macOS. Windows support is in
-progress as milestone M5 of the [roadmap](docs/ROADMAP.md), and no Windows
-build is released yet.
+Windows; `tools/mockenv` builds only on macOS. Windows support is
+milestone M5 of the [roadmap](docs/ROADMAP.md), and Windows zips are
+attached to releases starting with the one that completes it.
 
 Tests use only loopback, generated certificates in temporary directories,
 mock origins, and a test network instead of DNS
@@ -318,6 +346,7 @@ go run ./tools/mockenv serve                     # the mocks alone, for manual c
 ## Documentation
 
 - [Changelog](CHANGELOG.md), with the upgrade steps of each release
+- [Windows guide](docs/WINDOWS.md)
 - [Roadmap and milestones](docs/ROADMAP.md)
 - [Design records](docs/design/README.md), starting with
   [0002 — Proxy core and routing](docs/design/0002-proxy-core-and-routing.md)

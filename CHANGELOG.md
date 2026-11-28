@@ -8,6 +8,23 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Windows: cuttle runs on Windows 11 and Windows 10 22H2, on x64 (amd64)
+  and Arm64, where it routes, chains, accepts remote clients, serves the
+  admin UI and statistics, reloads with `cuttle reload` or the admin UI,
+  and stops with `cuttle stop`
+  ([design 0011](docs/design/0011-windows-platform.md)). Its files live
+  in `%LOCALAPPDATA%\cuttle`, with the `XDG_*` variables as overrides.
+  The files and folders it creates get owner-only access lists, and it
+  refuses a configuration that another account can change, or a password
+  file that another account can read, naming the `icacls` command that
+  fixes it. Interface selection is not available on Windows: every key
+  that selects interfaces is a configuration error there, and
+  `cuttle interfaces` says so. The binaries are not code-signed. The
+  [Windows guide](docs/WINDOWS.md) covers installing from the release
+  zips, unsigned binaries and Smart App Control, running cuttle in a
+  console or at logon with a per-user scheduled task, clients, upgrade,
+  removal, a gateway instance's firewall rule, name resolution, and the
+  limits.
 - Address conditions: a rule's `resolved_cidrs` matches names whose
   looked-up addresses fall inside its prefixes, and IP literals inside
   them, so a proxy auto-config file's `dnsResolve` conditions can be

@@ -15,7 +15,8 @@ into untagged code (D5), and named its landed interfaces. M5.4
 refusal treats a `bind_private` of any value and an `interface` value
 that is not a non-empty array, which pages lose their interface parts
 and how a form save keeps the interface keys and timings, and named its
-landed interfaces.
+landed interfaces. M5.5 (TASK-0037) wrote the
+[Windows guide](../WINDOWS.md) from D10–D12.
 
 ## Context
 
@@ -803,11 +804,15 @@ takes the same sources as `proxy.remote.sources`, comma-separated.
   through cuttle, curl can run with `--ssl-revoke-best-effort`, or an
   administrator can set `netsh winhttp set proxy 127.0.0.1:3128`. That
   setting is machine-wide: Windows Update and the other services that run
-  as SYSTEM then depend on a per-user cuttle process and fail while the
-  user is signed out or cuttle is stopped, and packaged apps whose WinHTTP
-  traffic goes to a proxy on loopback lose it, by Windows' design
-  ([research 0004 §12][r4-12]). The guide states these effects and leaves
-  the choice to the user.
+  as SYSTEM, and the WinHTTP clients of every account, then depend on a
+  per-user cuttle process and fail while the user is signed out or cuttle
+  is stopped; whenever that process is not running, the user signed out
+  included, any other local account can listen on `127.0.0.1:3128` and
+  receive that traffic, seeing the host names of HTTPS connections and
+  reading and answering plain-HTTP requests (TASK-0037 review); and
+  packaged apps whose WinHTTP traffic goes to a proxy on loopback lose it,
+  by Windows' design ([research 0004 §12][r4-12]). The guide states these
+  effects and leaves the choice to the user.
 
 **Limits** that the guide lists: no interface selection; refused remote
 connections answer after about 1–2 s (D3); logoff, shutdown, and End stop
@@ -1306,9 +1311,10 @@ administrators with UAC off (D5). Socket tests keep their files under
 ### D15. Outside tester and milestone close
 
 - The [Windows checklist](../WINDOWS_CHECKLIST.md) turns W1–W16 into
-  steps. Part A, steps A1–A23, covers what M5 delivers: W4 and W7–W14,
+  steps. Part A, steps A1–A24, covers what M5 delivers: W4 and W7–W14,
   plus Smart App Control, the stop request, console close, the stale
-  socket, and statistics on Arm64. Part B covers the later interface
+  socket, statistics on Arm64, and the guide's install and removal
+  commands (A24, TASK-0037). Part B covers the later interface
   stage: W1–W3 and W6 with a probe, and W5 and W15, which can run now.
   W16 is the CI job of D14, not a tester step.
 - The tester works as a standard user in a sandbox under

@@ -387,6 +387,10 @@ plain HTTP, the edge relays the gateway's `503` unchanged (D6).
   order of `proxy.listen`.
 - Listener changes take effect at the next start
   ([0004 D6][d4-6]).
+- On Windows, remote clients reach a non-loopback listener only through
+  an inbound allow rule that an administrator adds, which the
+  [Windows guide](../WINDOWS.md#gateway-instance-and-the-firewall) gives
+  ([0011 D11](0011-windows-platform.md#d11-running-cuttle-on-windows)).
 
 ### D10. Source classes and remote policy
 

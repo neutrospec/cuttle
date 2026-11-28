@@ -32,15 +32,20 @@ criterion (H) or assumption (V) of design 0011.
 - Optional: the password of an administrator account, for steps marked
   **admin**, and a second standard account on the same PC, for steps
   marked **second account**.
-- About two hours for Part A.
+- The [Windows guide](WINDOWS.md) of the same version, which A24
+  follows; the project sends its link.
+- About two and a half hours for Part A.
 
 **What the steps change.** Everything runs in its own folder,
 `%USERPROFILE%\cuttle-check`, on ports 18128 and 18129, so nothing
-touches another cuttle installation. Exceptions, each optional and undone
-in [Cleanup](#cleanup): A22 uses cuttle's default folder
-`%LOCALAPPDATA%\cuttle` and a scheduled task, and is skipped when that
-folder already exists; A20 changes the system proxy setting; A21 adds a
-firewall rule; A23 creates `C:\cuttle-x`.
+touches another cuttle installation. Exceptions, each undone before you
+finish: A24 installs cuttle into `%LOCALAPPDATA%\Programs\cuttle` and adds
+that folder to your user `Path`, and A22 uses cuttle's default folder
+`%LOCALAPPDATA%\cuttle` and a scheduled task; both are skipped when cuttle
+is already installed for your account, and A24 part 2 removes all of it
+with the guide's commands. A20 changes the system proxy setting, A21
+adds a firewall rule, and A23 creates `C:\cuttle-x`, which
+[Cleanup](#cleanup) undoes.
 
 **Privacy.** Report pass, fail, or skip for each step, with short notes.
 Never include MAC addresses, IP addresses, user or computer names, network
@@ -260,6 +265,34 @@ Expected: the status lists the listener `127.0.0.1:18128` as `bound`, the
 admin listener `127.0.0.1:18129` as `listening`, and `open files  n/a`.
 The socket file lists you, SYSTEM, and Administrators, marked `(I)`.
 Record any other entry. Checks: W12, D7, V3, H13.
+
+Optional, a selection in the classic console window (QuickEdit). This
+part needs cuttle's log in a classic console window, one with its own
+title bar and no tabs: Windows 10 opens PowerShell that way, and
+Windows 11 does when its default terminal app is Windows Console Host.
+If Window 1 is a Windows Terminal tab, press Ctrl+C in it, press
+Windows+R, run `conhost.exe powershell.exe`, and in the window that
+opens run the block from [Conventions](#before-you-start) and
+`cuttle serve`; that window is Window 1 from now on. If no window opens,
+skip this part.
+
+1. In Window 1, drag the mouse over a few characters of cuttle's log so
+   that they stay highlighted, and press no key there. If nothing
+   highlights, QuickEdit is off; record that and skip to the end.
+2. In Window 2:
+
+   ```powershell
+   Measure-Command { curl.exe -s -o NUL -m 60 -w "%{http_code}`n" -x http://127.0.0.1:18128 http://example.com/ | Out-Host } | Select-Object TotalMilliseconds
+   ```
+
+3. If no status code has appeared after 10 seconds, click the title bar
+   of Window 1 and press Esc.
+
+cuttle writes a request's decision line when the request ends, so the
+guide expects this plain-HTTP request to wait until Esc. Record whether
+the code appeared before Esc, whether it appeared after Esc, and the
+printed time. Press Esc in Window 1 if text is still highlighted.
+Checks: the guide's troubleshooting note on the console selection.
 
 ### A10 — Traffic through cuttle (required)
 
@@ -497,14 +530,99 @@ address to `sources` and to `-RemoteAddress`, run the same `curl` there,
 and record the result. Restore the configuration's listeners afterwards.
 Checks: W12, D11.
 
-### A22 — Start at logon with a scheduled task (required if possible)
+### A24 — Install and remove with the guide's commands (required)
 
-Skip this step if `Test-Path "$env:LOCALAPPDATA\cuttle"` prints `True`:
-cuttle data of your own is there. Stop every cuttle from the earlier
-steps. Open Window 5 **without** the block:
+This step follows the Install and Remove sections of the
+[Windows guide](WINDOWS.md) as a user would. Part 1 comes before A22,
+which uses what it installs, and part 2 after A22. Its number follows
+A23 so that the earlier steps keep theirs.
+
+Stop every cuttle from the earlier steps: run `cuttle stop` in a window
+with the block. Then open Window 5 **without** the block and run:
 
 ```powershell
-$exe = "$env:USERPROFILE\cuttle-check\bin\cuttle.exe"
+Test-Path "$env:LOCALAPPDATA\cuttle"; Test-Path "$env:LOCALAPPDATA\Programs\cuttle"
+Get-ScheduledTask -TaskName cuttle -ErrorAction SilentlyContinue
+Get-Command cuttle -ErrorAction SilentlyContinue
+```
+
+If a line says `True` or names a task or a command, cuttle is already
+installed for your account: skip A24 and A22, and say so in the report.
+
+**Part 1 — install.** In Window 5, keep the user `Path` as it is now. It
+stays on your screen and in the check folder, and is never reported:
+
+```powershell
+$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment")
+$before = [string]$key.GetValue("Path", "", "DoNotExpandEnvironmentNames")
+$key.Close()
+[System.IO.File]::WriteAllText("$env:USERPROFILE\cuttle-check\path-before.txt", $before)
+```
+
+Then, in Window 5:
+
+1. Run the block of the guide's "Download and check" without its two
+   `curl.exe` lines, with `$v` set to the version you were sent: the zip
+   and `SHA256SUMS` are in Downloads already. Expected: `SHA-256 OK:`
+   with the hash from A3.
+2. Run the block of "Unpack and add to the PATH". Expected: no error,
+   and `cuttle X.Y.Z (go1.27.4)` at the end.
+3. Check the user `Path`:
+
+   ```powershell
+   $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment")
+   $after = [string]$key.GetValue("Path", "", "DoNotExpandEnvironmentNames")
+   $kind = $key.GetValueKind("Path")
+   $key.Close()
+   $before; $after
+   $old = @($before -split ";" | Where-Object { $_ })
+   "type REG_EXPAND_SZ: " + $(if ($kind -eq "ExpandString") { "yes" } else { "no" })
+   "entries kept: " + $(if ($after -eq ((@($old) + "$env:LOCALAPPDATA\Programs\cuttle") -join ";")) { "yes" } else { "no" })
+   ```
+
+   Expected: both `yes`. On screen, the second value is the first with
+   the cuttle folder added at the end, and an entry written with `%`
+   signs, such as `%USERPROFILE%\…`, still has them. Copy only the two
+   `yes` or `no` lines into the report, never a `Path` value.
+4. Open a new PowerShell window from the Start menu, without the block,
+   run `Get-Command cuttle -ErrorAction SilentlyContinue`, and close the
+   window. Record whether it found cuttle; the guide expects it only
+   after the next sign-in.
+
+Continue with A22.
+
+**Part 2 — remove**, after A22, or right after part 1 when A22 cannot
+run. Open a new window without the block, and run the first block of
+the guide's [Remove](WINDOWS.md#remove) section. An error from
+`cuttle stop` or `Unregister-ScheduledTask` is fine when there is
+nothing to stop or remove. Then:
+
+```powershell
+Test-Path "$env:LOCALAPPDATA\Programs\cuttle"; Test-Path "$env:LOCALAPPDATA\cuttle"
+Get-ScheduledTask -TaskName cuttle -ErrorAction SilentlyContinue
+$before = [System.IO.File]::ReadAllText("$env:USERPROFILE\cuttle-check\path-before.txt")
+$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment")
+$final = [string]$key.GetValue("Path", "", "DoNotExpandEnvironmentNames")
+$kind = $key.GetValueKind("Path")
+$key.Close()
+$before; $final
+"type REG_EXPAND_SZ: " + $(if ($kind -eq "ExpandString") { "yes" } else { "no" })
+"entries kept: " + $(if ($final -eq ((@($before -split ";" | Where-Object { $_ })) -join ";")) { "yes" } else { "no" })
+```
+
+Expected: `False` twice, no task, and both `yes`: the `Path` has its
+entries from before part 1 again, without the cuttle folder. Record the
+two lines and whether the folders and the task are gone. Checks: the
+guide's Install and Remove sections, design 0011 D11.
+
+### A22 — Start at logon with a scheduled task (required if possible)
+
+This step uses the `cuttle.exe` that A24 part 1 installed, as the
+guide's logon task does; skip it when A24 was skipped. In Window 5,
+after A24 part 1:
+
+```powershell
+$exe = "$env:LOCALAPPDATA\Programs\cuttle\cuttle.exe"
 & $exe init
 notepad "$env:LOCALAPPDATA\cuttle\config.toml"   # change the two ports as in A9
 & $exe check; $LASTEXITCODE
@@ -527,36 +645,59 @@ Expected: `0`; `Register-ScheduledTask` succeeds for a standard account
 `IgnoreNew`, `3`, `PT1M`.
 
 Then, in every new window for this step, first run
-`$exe = "$env:USERPROFILE\cuttle-check\bin\cuttle.exe"`, without the
+`$exe = "$env:LOCALAPPDATA\Programs\cuttle\cuttle.exe"`, without the
 block:
 
 1. Sign out and sign in. Expected: a console window with cuttle's log
    lines opens. In a new window, `& $exe status; $LASTEXITCODE` shows
-   paths under `AppData\Local\cuttle` and prints `0`.
+   paths under `AppData\Local\cuttle` and prints `0`. There, also run
+   `Get-Command cuttle -ErrorAction SilentlyContinue` and record whether
+   it found cuttle (expected: yes, after the sign-in), without copying
+   its path.
 2. On a laptop, unplug the power for two minutes, then run
    `& $exe status` again. Expected: `0`.
 3. Run `Stop-Process -Name cuttle -Force`, wait two minutes, and run
    `& $exe status`. Record whether cuttle runs again (V7).
-4. Run `& $exe stop`, wait two minutes, and run `& $exe status`.
+4. Restart after an invalid configuration (V7). Run `& $exe stop`; an
+   error is fine if cuttle is not running. Then:
+
+   ```powershell
+   $cfg = "$env:LOCALAPPDATA\cuttle\config.toml"
+   Add-Content $cfg "`ncheck_invalid = 1"
+   & $exe check; $LASTEXITCODE
+   Start-ScheduledTask -TaskName cuttle
+   ```
+
+   Expected: `cuttle check` reports `check_invalid` as an unknown key and
+   prints `1`. Wait four minutes, then:
+
+   ```powershell
+   @(Select-String -Path "$env:LOCALAPPDATA\cuttle\cuttle.log" -Pattern "check_invalid").Count
+   (Get-ScheduledTaskInfo -TaskName cuttle).LastTaskResult
+   ```
+
+   Record both numbers. Each start that fails on the configuration logs
+   one line with `check_invalid`, so `1` means that Task Scheduler did
+   not start cuttle again, and `4` that it restarted it three times.
+   Then open the configuration in Notepad, delete the line
+   `check_invalid = 1`, save, run `& $exe check; $LASTEXITCODE` (expect
+   `0`), and run `Start-ScheduledTask -TaskName cuttle`.
+5. Run `& $exe stop`, wait two minutes, and run `& $exe status`.
    Expected: `stopped (pid N)`, then a status error: cuttle stays
    stopped. Run `Start-ScheduledTask -TaskName cuttle`; it runs again.
-5. Open Task Scheduler (`taskschd.msc`), select the task `cuttle`, and
+6. Open Task Scheduler (`taskschd.msc`), select the task `cuttle`, and
    choose End. Then run
    `Get-Content "$env:LOCALAPPDATA\cuttle\cuttle.log" -Tail 3`. Expected:
    no `msg=stopped` line, because End terminates without a shutdown.
-6. Optional, the window-less variant (V8): run
+7. Optional, the window-less variant (V8): run
    `& $exe stop` and `Unregister-ScheduledTask -TaskName "cuttle" -Confirm:$false`,
    then the block at the start of this step again from `$user = …` to
    `Register-ScheduledTask`, with `-LogonType S4U` in place of
    `-LogonType Interactive`. Record any error. Sign out and sign in. Record whether a window opens
    (expected: none), whether `& $exe status` prints `0`, and whether it
    warns that the service's paths differ. Then run `& $exe stop`.
-7. Remove the task and the data:
-
-   ```powershell
-   Unregister-ScheduledTask -TaskName "cuttle" -Confirm:$false
-   Remove-Item -Recurse -Force "$env:LOCALAPPDATA\cuttle"
-   ```
+8. Continue with A24 part 2, which removes the task, the data, and the
+   installed cuttle with the guide's commands.
 
 Checks: W11, V7, V8, D8, D11.
 
@@ -592,6 +733,9 @@ Checks: W7, W8, V3.
 
 ### Cleanup
 
+If A24 part 1 ran but part 2 did not, run part 2 first: it reads
+`path-before.txt` from the check folder, which the block below removes.
+
 In a new window, run the block from [Conventions](#before-you-start)
 first, so that `cuttle stop` reaches the check folder's instance:
 
@@ -605,7 +749,7 @@ Remove-Item -Recurse -Force C:\cuttle-x -ErrorAction SilentlyContinue
 
 Also: turn the manual proxy setup off if A20 turned it on; in an admin
 PowerShell, run `Remove-NetFirewallRule -DisplayName "cuttle check listener"`
-if A21 added it; and remove `%LOCALAPPDATA%\cuttle` only if A22 created it.
+if A21 added it.
 
 ## Part B — before interface selection
 
@@ -674,6 +818,7 @@ Zip tested: <zip name> <SHA-256 printed in A3>
 | A2   |                           |       |
 | ...  |                           |       |
 | A23  |                           |       |
+| A24  |                           |       |
 | B1   |                           |       |
 | B2   |                           |       |
 ```
@@ -700,3 +845,5 @@ project records the results in its
 | W14 | A8 |
 | W15 | B2 |
 | W16 | Not a tester step: the Windows CI job of design 0011 D14 |
+| None: the guide's install and removal (design 0011 D11) | A24 |
+| None: the guide's note on a console selection | A9, optional part |

@@ -952,11 +952,29 @@ Move resolved items to Closed with their resolving commit or evidence.
     fetches do not go through cuttle; research 0004 §12 infers that with
     the system proxy pointing at cuttle they arrive as plain `http://`
     requests. Settle the wording with the research.
+  - AQ-R1 (from the TASK-0037 re-check, minor, before the first Windows
+    release): 0011 D11's Remove section still says that the `cuttle`
+    directories of non-default `XDG_*` values remain, which contradicts
+    the guide's new Remove block.
+  - AQ-R2 (minor, before the first Windows release): checklist A24's
+    pre-check does not look for `XDG_*` variables set for the account;
+    with one set, A22 step 4 edits a file that `serve` never reads and A24
+    part 2 leaves A22's files. Add `Get-ChildItem Env:XDG_*` to the
+    pre-check and skip A24 and A22 when it lists one.
+  - AQ-R3 (nits, before the first Windows release): the guide's variable
+    Remove block should use `-LiteralPath` and skip non-absolute values;
+    A22 step 4's expected text can quote `rule[1].check_invalid: unknown
+    key`; the QuickEdit part of A9 and the guide's note should use a local
+    target such as `http://127.0.0.1:9/` (a buffered 502) rather than a
+    site that happens to answer chunked; A24 part 2 should say where to
+    continue; the guide's line 75 note now applies to A24 too; 0011 D13
+    step 4 and D15 should say the user also sends the guide's link at the
+    tag.
 - Next action: orchestrator — include the open items (V5, V8, V11, V12, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AG-R3, AI-R1–AI-R3, AJ-R2, AJ-R4–AJ-R6, AK-R2
   (the `makePrivate` half), AK-R3–AK-R5, AL-R1–AL-R3, AM-R2, AN-R4,
-  AO-R1–AO-R2, and AP-R1–AP-R2) in the
+  AO-R1–AO-R2, AP-R1–AP-R2, and AQ-R1–AQ-R3) in the
   briefs of the stages they affect; the producer closes each item with
   the commit that settles it. TASK-0038 settled AN-R1–AN-R3;
   TASK-0036 settled AJ-R3 and AM-R1;
