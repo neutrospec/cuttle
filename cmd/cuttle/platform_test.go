@@ -269,3 +269,59 @@ func TestServeWindowsPlatform(t *testing.T) {
 		t.Errorf("admin login page: %d\n%s", resp.StatusCode, body)
 	}
 }
+
+// TestUsagePlatform checks the usage texts of design 0011 D9 (OI-0006
+// AN-R1): on darwin the command list is usage itself, and cuttle
+// interfaces names lo0 and utun; on Windows the command list marks
+// interfaces macOS only and status lists no interfaces, every other line
+// staying the same, and the usage of cuttle interfaces says macOS only and
+// names no BSD interface.
+func TestUsagePlatform(t *testing.T) {
+	none := func(string) (string, bool) { return "", false }
+	for i := 0; i < len(usageNoInterfaces); i += 2 {
+		if n := strings.Count(usage, usageNoInterfaces[i]); n != 1 {
+			t.Errorf("usage has %d copies of\n%s", n, usageNoInterfaces[i])
+		}
+	}
+	if code, out, _ := runCLIFor(sysx.Darwin, none, "help"); code != exitOK || out != usage {
+		t.Errorf("darwin help: exit %d\n%s", code, out)
+	}
+	code, out, _ := runCLIFor(sysx.Windows, none, "help")
+	want := "  interfaces [--json] [--all] [--watch] [--config PATH]\n" +
+		"                                            macOS only: list the system interfaces\n" +
+		"                                            and how they match the [[interface]]\n" +
+		"                                            definitions\n"
+	status := "  status [--json]                           show the running service's listeners,\n" +
+		"                                            upstreams, counters, and tunnels\n"
+	if code != exitOK || !strings.Contains(out, want) || !strings.Contains(out, status) || strings.Contains(out, "upstreams, interfaces") {
+		t.Errorf("Windows help: exit %d\n%s", code, out)
+	}
+	// Only those two entries differ.
+	if got := strings.Replace(strings.Replace(out, want, "", 1), status, "", 1); got != strings.NewReplacer(usageNoInterfaces[0], "", usageNoInterfaces[2], "").Replace(usage) {
+		t.Errorf("Windows help differs elsewhere:\n%s", out)
+	}
+	for _, args := range [][]string{{}, {"nosuch"}, {"version", "extra"}} {
+		_, _, errOut := runCLIFor(sysx.Windows, none, args...)
+		if !strings.Contains(errOut, want) {
+			t.Errorf("Windows %v: stderr\n%s", args, errOut)
+		}
+	}
+
+	for _, c := range []struct {
+		p          sysx.Platform
+		head, all  string
+		otherHead  string
+		otherWords string
+	}{
+		{sysx.Darwin, "Usage of cuttle interfaces:\n", "list every interface, lo0 and utun included", "macOS only", "loopback and tunnels"},
+		{sysx.Windows, "Usage of cuttle interfaces (macOS only):\n", "list every interface, loopback and tunnels included", "Usage of cuttle interfaces:\n", "lo0"},
+	} {
+		for _, args := range [][]string{{"interfaces", "-h"}, {"interfaces", "--bogus"}} {
+			code, out, errOut := runCLIWithin(t, c.p, none, args...)
+			if code != exitUsage || out != "" || !strings.Contains(errOut, c.head) || !strings.Contains(errOut, c.all) ||
+				strings.Contains(errOut, c.otherHead) || strings.Contains(errOut, c.otherWords) {
+				t.Errorf("%s %v: exit %d, stdout %q, stderr\n%s", c.p.GOOS, args, code, out, errOut)
+			}
+		}
+	}
+}

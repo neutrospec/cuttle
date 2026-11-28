@@ -111,9 +111,6 @@ type toast struct {
 	Lines [][]seg
 }
 
-// restartCommand restarts cuttle under brew services (design 0009 D2).
-const restartCommand = "brew services restart cuttle"
-
 // bannerIcon names the icon of a banner or toast kind.
 func bannerIcon(kind string) string {
 	switch kind {
@@ -215,7 +212,7 @@ func (s *Server) shellBanners(st *control.Status, page, token string) []banner {
 		out = append(out, b)
 	}
 	if keys := st.Config.RestartRequired; len(keys) > 0 {
-		out = append(out, banner{Kind: "warn", Title: restartTitle(keys), Lines: [][]seg{restartLine()}})
+		out = append(out, banner{Kind: "warn", Title: restartTitle(keys), Lines: [][]seg{s.restartLine()}})
 	}
 	return out
 }
@@ -237,9 +234,10 @@ func restartTitle(keys []string) []seg {
 	return append(out, seg{Text: " changes apply at the next start."})
 }
 
-// restartLine says how to restart (design 0009 D2).
-func restartLine() []seg {
-	return rich("Restart with `" + restartCommand + "` to use the new values.")
+// restartLine says how to restart on the server's platform (design 0009
+// D2, 0011 D9).
+func (s *Server) restartLine() []seg {
+	return rich(s.words.restart)
 }
 
 // when formats a time for the shell: the time of day for today, the date

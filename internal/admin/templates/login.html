@@ -5,7 +5,7 @@
 {{if .Disabled}}<p class="lead">Admin sign-in is disabled because no usable password file exists.
 Set a password from a terminal on {{hostNoun}}:</p>
 <pre class="code">cuttle admin passwd</pre>
-<p class="hint">The password file must have mode 0600 and belong to the user that runs
+<p class="hint">The password file must {{passwordRule}} and belong to the user that runs
 cuttle. Then reload this page.</p>
 {{else}}{{if .Message}}<div class="banner error" role="alert">{{template "icon" "alert"}}<div class="b-body"><strong>{{.Message}}</strong></div></div>
 {{end}}<form method="post" action="/login" class="fields">

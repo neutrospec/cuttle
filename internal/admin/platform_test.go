@@ -2,6 +2,7 @@ package admin
 
 import (
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -167,4 +168,104 @@ func TestAdminWindowsPlatform(t *testing.T) {
 			}
 		}
 	})
+}
+
+// platformTexts are the texts of TestAdminPlatformWording on one
+// platform.
+type platformTexts struct {
+	// restart follows the restart-only keys in a save's toast; the shell
+	// banner shows it on its own line.
+	restart, review, rule, connect, liveHead string
+}
+
+var (
+	macOSTexts = platformTexts{
+		restart:  "Restart with <code>brew services restart cuttle</code> to use the new values.",
+		review:   "Nothing is written until you apply the review. Command-Enter reviews.",
+		rule:     "The password file must have mode 0600 and belong to the user that runs\ncuttle.",
+		connect:  "Name lookup and connect, all addresses and interfaces together; 100ms to 10m.",
+		liveHead: `<th>Source</th><th>Interface</th><th class="n">Age</th>`,
+	}
+	windowsTexts = platformTexts{
+		restart:  "Restart cuttle (<code>cuttle stop</code>, then start it again) to use the new values.",
+		review:   "Nothing is written until you apply the review. Ctrl-Enter reviews.",
+		rule:     "The password file must have an owner-only access list and belong to the user that runs\ncuttle.",
+		connect:  "Name lookup and connect, all addresses together; 100ms to 10m.",
+		liveHead: `<th>Source</th><th class="n">Age</th>`,
+	}
+)
+
+// TestAdminPlatformWording checks the texts that differ by platform beyond
+// HostNoun (design 0011 D9, OI-0006 AN-R1): the restart line of the shell
+// banner and of a save's toast, the review shortcut of the Proxy, Remote
+// clients, General, and Advanced forms, the password file's rule on the
+// disabled sign-in page, the Live page's Interface column, and the
+// Connect hint. Each platform shows its own form and never the other's,
+// and on Windows no page shows a macOS form.
+func TestAdminPlatformWording(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		p           sysx.Platform
+		want, other platformTexts
+	}{{"windows", sysx.Windows, windowsTexts, macOSTexts}, {"darwin", sysx.Darwin, macOSTexts, windowsTexts}} {
+		t.Run(c.name, func(t *testing.T) {
+			p := newPipelineOn(t, c.p)
+			check := func(what, body, want, other string) {
+				t.Helper()
+				if !strings.Contains(body, want) || strings.Contains(body, other) {
+					t.Errorf("%s: want %q and not %q:\n%s", what, want, other, body)
+				}
+			}
+			for _, path := range []string{"/proxy", "/remote", "/general", "/settings"} {
+				check(path+": review shortcut", p.get(path), c.want.review, c.other.review)
+			}
+			check("/proxy: Connect hint", p.get("/proxy"), c.want.connect, c.other.connect)
+			live := p.get("/live")
+			check("/live: columns", live, c.want.liveHead, c.other.liveHead)
+			if n := strings.Count(live, `data-label="Interface"`); (n == 5) != c.p.InterfaceSelection || (n != 0 && n != 5) {
+				t.Errorf("/live: %d Interface cells for 5 tunnels", n)
+			}
+
+			p.f.be.mu.Lock()
+			p.f.be.restart = []string{"proxy.listen"}
+			p.f.be.mu.Unlock()
+			for _, path := range []string{"/", "/live", "/settings", "/proxy"} {
+				check(path+": restart banner", p.get(path), "<span>"+c.want.restart+"</span>", c.other.restart)
+			}
+			if c.p == sysx.Windows {
+				// No page shows a macOS form, banners included.
+				for _, path := range []string{"/", "/domains", "/live", "/rules", "/rules/new", "/rules/loopback", "/upstreams",
+					"/upstreams/new", "/upstreams/gateway", "/proxy", "/remote", "/general", "/account", "/settings"} {
+					body := p.get(path)
+					for _, m := range []string{"brew services", "Command-Enter", "mode 0600", `data-label="Interface"`, "<th>Interface</th>",
+						"interfaces together"} {
+						if strings.Contains(body, m) {
+							t.Errorf("%s has %q", path, m)
+						}
+					}
+				}
+			}
+			p.f.be.mu.Lock()
+			p.f.be.restart = nil
+			p.f.be.mu.Unlock()
+
+			// The toast of a settings form save, shown after the redirect,
+			// and of an Advanced save, with a restart-only key.
+			p.save("/proxy", "listen", "127.0.0.1:41730")
+			check("proxy save: toast", p.get("/proxy"), "<code>proxy.listen</code> changes apply at the next start. "+c.want.restart, c.other.restart)
+			text := strings.Replace(p.file(), `"127.0.0.1:41730"`, `"127.0.0.1:41731"`, 1)
+			form := with(p.editorForm(), "text", text)
+			res, body := p.post("/settings", form)
+			if res.StatusCode != http.StatusOK {
+				t.Fatalf("Advanced save: %d:\n%s", res.StatusCode, body)
+			}
+			check("Advanced save: toast", body, "<code>proxy.listen</code> changes apply at the next start. "+c.want.restart, c.other.restart)
+
+			// The sign-in page without a usable password file.
+			if err := os.Remove(p.f.pwPath); err != nil {
+				t.Fatal(err)
+			}
+			check("/login: password rule", bodyOf(t, p.f.browser().get("/login")), c.want.rule, c.other.rule)
+		})
+	}
 }

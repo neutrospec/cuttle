@@ -9,6 +9,7 @@ import (
 	"os"
 	"runtime"
 	"runtime/debug"
+	"strings"
 
 	"github.com/neutrospec/cuttle/internal/sysx"
 )
@@ -89,6 +90,35 @@ commands:
   version                                   print the version
 `
 
+// usageNoInterfaces pairs each entry of usage that names interfaces with
+// its form where the platform has no interface selection: status shows no
+// interfaces there, and interfaces is marked macOS only (design 0011 D9,
+// OI-0006 AN-R1).
+var usageNoInterfaces = []string{
+	`  status [--json]                           show the running service's listeners,
+                                            upstreams, interfaces, counters, and
+                                            tunnels
+`, `  status [--json]                           show the running service's listeners,
+                                            upstreams, counters, and tunnels
+`,
+	`  interfaces [--json] [--all] [--watch] [--config PATH]
+                                            list the system interfaces and how they
+                                            match the [[interface]] definitions
+`, `  interfaces [--json] [--all] [--watch] [--config PATH]
+                                            macOS only: list the system interfaces
+                                            and how they match the [[interface]]
+                                            definitions
+`,
+}
+
+// usageFor returns platform p's command list.
+func usageFor(p sysx.Platform) string {
+	if p.InterfaceSelection {
+		return usage
+	}
+	return strings.NewReplacer(usageNoInterfaces...).Replace(usage)
+}
+
 func main() {
 	os.Exit(run(os.Args[1:], os.LookupEnv, os.Stdout, os.Stderr))
 }
@@ -105,7 +135,7 @@ func run(args []string, lookup env, stdout, stderr io.Writer) int {
 // the operating-system calls stay the host's.
 func runFor(p sysx.Platform, args []string, lookup env, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprint(stderr, usage)
+		fmt.Fprint(stderr, usageFor(p))
 		return exitUsage
 	}
 	cmd, rest := args[0], args[1:]
@@ -130,7 +160,7 @@ func runFor(p sysx.Platform, args []string, lookup env, stdout, stderr io.Writer
 		return cmdInterfaces(p, rest, lookup, stdout, stderr)
 	case "version", "--version", "-version":
 		if len(rest) != 0 {
-			fmt.Fprint(stderr, usage)
+			fmt.Fprint(stderr, usageFor(p))
 			return exitUsage
 		}
 		fmt.Fprintf(stdout, "cuttle %s (%s)\n", version, runtime.Version())
@@ -138,10 +168,10 @@ func runFor(p sysx.Platform, args []string, lookup env, stdout, stderr io.Writer
 	case "admin":
 		return cmdAdmin(rest, lookup, os.Stdin, stdout, stderr)
 	case "help", "-h", "--help":
-		fmt.Fprint(stdout, usage)
+		fmt.Fprint(stdout, usageFor(p))
 		return exitOK
 	}
-	fmt.Fprintf(stderr, "cuttle: unknown command %q\n\n%s", cmd, usage)
+	fmt.Fprintf(stderr, "cuttle: unknown command %q\n\n%s", cmd, usageFor(p))
 	return exitUsage
 }
 

@@ -23,6 +23,10 @@ func TestPlatform(t *testing.T) {
 	if Host() != hostFor(runtime.GOOS) {
 		t.Errorf("Host() = %+v on %s", Host(), runtime.GOOS)
 	}
+	// OrHost reads only the zero Platform as the host's (OI-0006 AN-R2).
+	if (Platform{}).OrHost() != Host() || Darwin.OrHost() != Darwin || Windows.OrHost() != Windows {
+		t.Errorf("OrHost: zero %+v, Darwin %+v, Windows %+v", (Platform{}).OrHost(), Darwin.OrHost(), Windows.OrHost())
+	}
 }
 
 // fakeInfo is a file's status with a chosen mode.

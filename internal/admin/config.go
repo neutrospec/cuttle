@@ -895,7 +895,7 @@ func (s *Server) save(text []byte, expect, op string) saveResult {
 // gives an error toast that stays and keeps the sync warning (OI-0006
 // Z-R8); restart-only keys and an unsynced directory give a warn toast
 // that stays; otherwise an ok toast that closes by itself.
-func saveToast(res saveResult, first []seg, more int, listed bool) toast {
+func (s *Server) saveToast(res saveResult, first []seg, more int, listed bool) toast {
 	unsynced := plain("The file holds the new text, but the directory could not be synced, so a power loss soon after the save could undo it.")
 	if !res.reloaded {
 		t := toast{Kind: "error", Title: "Saved, but the reload refused the file; the running configuration is unchanged."}
@@ -928,7 +928,7 @@ func saveToast(res saveResult, first []seg, more int, listed bool) toast {
 			t.Title = "Saved and reloaded. Restart required."
 		}
 		t.Kind = "warn"
-		t.Lines = append(t.Lines, append(append(restartTitle(keys), seg{Text: " "}), restartLine()...))
+		t.Lines = append(t.Lines, append(append(restartTitle(keys), seg{Text: " "}), s.restartLine()...))
 	}
 	if n := len(res.reload.Warnings); n > 0 {
 		if t.Title == "Saved and reloaded." {
@@ -1037,7 +1037,7 @@ func (s *Server) postApply(w http.ResponseWriter, r *http.Request, _ string, v s
 		ret = "/" + kind + "s"
 	}
 	path, _, _ := strings.Cut(ret, "?")
-	s.sessions.setFlash(v.csrf, saveToast(res, first, more, path == "/settings"))
+	s.sessions.setFlash(v.csrf, s.saveToast(res, first, more, path == "/settings"))
 	http.Redirect(w, r, ret, http.StatusSeeOther)
 }
 
@@ -1070,7 +1070,7 @@ func (s *Server) postReload(w http.ResponseWriter, r *http.Request, _ string, v 
 	res, reloaded := s.backend.Reload()
 	s.settingsMu.Unlock()
 	s.log.Info("admin reload", "ok", reloaded)
-	t := saveToast(saveResult{reload: res, reloaded: reloaded}, nil, 0, false)
+	t := s.saveToast(saveResult{reload: res, reloaded: reloaded}, nil, 0, false)
 	switch t.Title {
 	case "Saved, but the reload refused the file; the running configuration is unchanged.":
 		t.Title = "The reload refused the file; the running configuration is unchanged."

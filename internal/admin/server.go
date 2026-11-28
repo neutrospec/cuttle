@@ -103,8 +103,10 @@ type Options struct {
 	// means time.Local.
 	Location *time.Location
 	// Platform is the platform whose validation and wording the pages
-	// use: without interface selection the interface pages, lists, and
-	// filter give way to a notice, and HostNoun names the machine
+	// use: without interface selection the interface pages, lists,
+	// filter, and Live column give way to a notice or are left out,
+	// HostNoun names the machine, and the restart line, the review
+	// shortcut, and the password file's rule take the platform's form
 	// (design 0011 D9). The zero value means sysx.Host().
 	Platform sysx.Platform
 }
@@ -122,8 +124,9 @@ type Server struct {
 	base    *template.Template
 	pages   map[string]*template.Template
 	backend Backend
-	// platform is Options.Platform.
+	// platform is Options.Platform, and words its texts beyond HostNoun.
 	platform sysx.Platform
+	words    wording
 
 	sessions sessions
 
@@ -166,11 +169,9 @@ func New(opt Options) *Server {
 		backend:   opt.Backend,
 		ops:       map[string]*formOp{},
 		checkFile: sysx.CheckFile,
-		platform:  opt.Platform,
+		platform:  opt.Platform.OrHost(),
 	}
-	if s.platform == (sysx.Platform{}) {
-		s.platform = sysx.Host()
-	}
+	s.words = wordingFor(s.platform)
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
 	}

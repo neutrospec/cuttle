@@ -5,7 +5,8 @@ and 3).
 
 **Windows** — [0011 D9][d11-9] (M5.4, TASK-0036) removes the interface
 parts of these pages on Windows, as D2 and D3.6 say, and the pages name
-the machine with `this PC` where they say `this Mac` on macOS.
+the machine with `this PC` where they say `this Mac` on macOS. TASK-0038
+gives the remaining macOS texts their Windows forms, as D2 says.
 
 ## Context
 
@@ -129,7 +130,13 @@ no Interfaces section, whose two timings travel unchanged in hidden
 inputs so that a save keeps them; and a rule or upstream form keeps its
 interface choice in a hidden input, so that no form save writes an
 interface key. The sign-in page, the forms, and their hints say `this PC`
-where macOS says `this Mac`.
+where macOS says `this Mac`. The Live page has no Interface column, and
+the Connect hint says "all addresses together" without interfaces. The
+restart line of the banner and the toast reads "Restart cuttle (`cuttle
+stop`, then start it again) to use the new values.", the forms' footers
+name Ctrl-Enter where macOS names Command-Enter, and the disabled sign-in
+page asks for an owner-only access list where macOS asks for mode 0600
+(TASK-0038).
 
 Shell parts, on every session page:
 

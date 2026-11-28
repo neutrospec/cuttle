@@ -66,7 +66,7 @@ var logLevels = []string{"debug", "info", "warn", "error"}
 func init() {
 	for k, v := range map[string]fieldInfo{
 		"proxy.save/listen":                      {Hint: "IP:port literals, one per line. A listener that is not a loopback address also needs remote sources.", Placeholder: "127.0.0.1:3128, the default", Restart: true, Mono: true},
-		"proxy.save/connect_timeout":             {Hint: "Name lookup and connect, all addresses and interfaces together; 100ms to 10m.", Placeholder: "10s, the default", Mono: true},
+		"proxy.save/connect_timeout":             {Hint: connectTimeoutHint, Placeholder: "10s, the default", Mono: true},
 		"proxy.save/response_timeout":            {Hint: "The response head of a plain-HTTP request; 100ms to 10m.", Placeholder: "60s, the default", Mono: true},
 		"proxy.save/idle_timeout":                {Hint: "How long a tunnel may stay idle. 0s keeps idle tunnels open.", Placeholder: "1h, the default", Mono: true},
 		"proxy.save/max_connections":             {Hint: "Client connections at once, 16 to 65536.", Placeholder: "1024, the default", Mono: true, Numeric: true},

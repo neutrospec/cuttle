@@ -36,8 +36,17 @@ const interfacesUnavailable = "interface selection is not available on Windows; 
 // exit 2, and then fails without reading anything (design 0011 D9).
 func cmdInterfaces(p sysx.Platform, args []string, lookup env, stdout, stderr io.Writer) int {
 	fl := newFlags("interfaces", stderr)
+	allUsage := "list every interface, lo0 and utun included"
+	if !p.InterfaceSelection {
+		// No BSD names where only macOS has the command (design 0011 D9).
+		allUsage = "list every interface, loopback and tunnels included"
+		fl.Usage = func() {
+			fmt.Fprintf(fl.Output(), "Usage of %s (macOS only):\n", fl.Name())
+			fl.PrintDefaults()
+		}
+	}
 	asJSON := fl.Bool("json", false, "print JSON")
-	all := fl.Bool("all", false, "list every interface, lo0 and utun included")
+	all := fl.Bool("all", false, allUsage)
 	watch := fl.Bool("watch", false, "print a line for each change until interrupted")
 	cfgFlag := fl.String("config", "", "configuration file `PATH`")
 	if fl.Parse(args) != nil || fl.NArg() != 0 {

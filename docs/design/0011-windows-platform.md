@@ -588,6 +588,23 @@ every platform the drain of [0006 D6][d6-6].
   PC` on Windows. The starter's interface comment block is marked
   `(macOS only)`. "BSD name" and `lo0` appear only on interface pages and
   in `device` messages, which Windows never shows.
+- **Platform texts** (TASK-0038, [OI-0006](../OPEN_ISSUES.md) AN-R1).
+  The admin UI and the CLI take these from the `Platform` they are given;
+  on macOS each stays as it was:
+
+  | Text | macOS | Windows |
+  | --- | --- | --- |
+  | Restart line of the restart banner and a save's toast | Restart with `brew services restart cuttle` to use the new values. | Restart cuttle (`cuttle stop`, then start it again) to use the new values. |
+  | Review shortcut of the settings forms and Advanced | Command-Enter reviews. | Ctrl-Enter reviews. |
+  | Password file rule on the disabled sign-in page | must have mode 0600 | must have an owner-only access list |
+  | Live page | an Interface column | no Interface column |
+  | Connect hint | all addresses and interfaces together | all addresses together |
+  | `cuttle` usage, `status` and `interfaces` | upstreams, interfaces, counters, and tunnels; list the system interfaces … | upstreams, counters, and tunnels; macOS only: list the system interfaces … |
+  | `cuttle interfaces` usage | `Usage of cuttle interfaces:`; lo0 and utun included | `Usage of cuttle interfaces (macOS only):`; loopback and tunnels included |
+
+  The script takes Command-Enter and Control-Enter on both platforms. The
+  restart line fits both ways of running cuttle in D11, a console and
+  the logon task.
 - Design 0010's `resolved_cidrs` and `allow_remote_private` are portable
   and work on Windows when their stages land; `bind_private` gets the
   error above.
@@ -1380,6 +1397,9 @@ type Platform struct {
 
 var Darwin, Windows Platform // fixed values for tests
 func Host() Platform         // the running platform
+// OrHost is Host() for the zero Platform, which config and admin read as
+// the running platform (TASK-0038, OI-0006 AN-R2).
+func (p Platform) OrHost() Platform
 
 func Umask077()                       // darwin: syscall.Umask(0o077); windows: nothing
 var NoFollow, NonBlock int            // open flags for the .bak check (D5), constant per OS
@@ -1483,7 +1503,8 @@ func ResolveFor(lookupEnv func(string) (string, bool), p sysx.Platform) (Paths, 
 
 // ParseFor, LoadFor, and DocOfFor validate with platform p's decision;
 // Parse, Load, and DocOf use sysx.Host() (D9). Landed in M5.4
-// (TASK-0036), with the D9 message as InterfacesUnavailable.
+// (TASK-0036), with the D9 message as InterfacesUnavailable. The zero
+// Platform is sysx.Host() here too since TASK-0038.
 const InterfacesUnavailable = "is not available on Windows: interface selection works only on macOS"
 func ParseFor(data []byte, file string, p sysx.Platform) (*Config, *Report)
 func LoadFor(path string, p sysx.Platform) (*Config, *Report, error)
@@ -1517,6 +1538,8 @@ func (c *Client) Stop(ctx context.Context) (pid int, err error)
 // cmd/cuttle
 
 func drainBudget(goos string, cause stopCause) budget // D8
+// Landed in M5.3 (TASK-0035): causeTerminate, causeInterrupt, and
+// causeStopRequest; budget{exchanges, handlers, stats}.
 // Landed in M5.4 (TASK-0036): run with platform p's validation, starter
 // file, and interface commands, for tests on macOS; and the interface
 // source that serve gives the proxy, nil where p has no interface
@@ -1528,10 +1551,9 @@ func interfaceSourceFor(p sysx.Platform, injected iface.Source, log *slog.Logger
 
 // Options.Platform is the platform whose validation and wording the
 // pages use; the zero value means sysx.Host() (D9). The templates read it
-// through hostNoun, host, and interfaceSelection.
+// through hostNoun, host, and interfaceSelection, and since TASK-0038
+// through reviewKey and passwordRule.
 type Options struct{ Platform sysx.Platform /* … */ }
-// Landed in M5.3 (TASK-0035): causeTerminate, causeInterrupt, and
-// causeStopRequest; budget{exchanges, handlers, stats}.
 
 // internal/proxy, M5.3 (TASK-0035)
 

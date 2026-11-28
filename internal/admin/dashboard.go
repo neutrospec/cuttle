@@ -14,7 +14,6 @@ import (
 	"github.com/neutrospec/cuttle/internal/control"
 	"github.com/neutrospec/cuttle/internal/policy"
 	"github.com/neutrospec/cuttle/internal/stats"
-	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // Dashboard limits (design 0005 D9).
@@ -69,19 +68,17 @@ func (s *Server) funcs() template.FuncMap {
 		"hostOf":    hostOfTarget,
 		"longList":  longList,
 		// hostNoun names the machine, "this Mac" or "this PC", and host
-		// puts it in place of "this Mac" in a text such as a field's hint;
+		// gives a text such as a field's hint the platform's wording;
 		// interfaceSelection reports whether the interface pages, lists,
-		// and filter show (design 0011 D9).
+		// filter, and Live column show; reviewKey and passwordRule are
+		// the platform's review shortcut and password file rule (design
+		// 0011 D9).
 		"hostNoun":           func() string { return s.platform.HostNoun },
 		"host":               s.hostText,
 		"interfaceSelection": func() bool { return s.platform.InterfaceSelection },
+		"reviewKey":          func() string { return s.words.reviewKey },
+		"passwordRule":       func() string { return s.words.passwordRule },
 	}
-}
-
-// hostText returns text with the platform's HostNoun in place of "this
-// Mac" (design 0011 D9).
-func (s *Server) hostText(text string) string {
-	return strings.ReplaceAll(text, sysx.Darwin.HostNoun, s.platform.HostNoun)
 }
 
 // longListAt is the number of entries above which a list input shows its

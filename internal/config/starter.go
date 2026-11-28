@@ -91,9 +91,9 @@ func StarterFor(p sysx.Platform) ([]byte, error) {
 func StarterTemplate() string { return StarterTemplateFor(sysx.Host()) }
 
 // StarterTemplateFor returns platform p's template with NAME in place of
-// the instance name.
+// the instance name; the zero Platform is sysx.Host(), as in ParseFor.
 func StarterTemplateFor(p sysx.Platform) string {
-	return strings.ReplaceAll(starterTemplate, sysx.Darwin.HostNoun, p.HostNoun)
+	return strings.ReplaceAll(starterTemplate, sysx.Darwin.HostNoun, p.OrHost().HostNoun)
 }
 
 // EnsureStarter writes the starter configuration of the platform cuttle

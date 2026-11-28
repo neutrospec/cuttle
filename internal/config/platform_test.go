@@ -309,7 +309,9 @@ func TestConfigInterfacesUnavailable(t *testing.T) {
 }
 
 // TestConfigInterfacesUnavailableHost checks that Parse, Load, and DocOf
-// use the platform cuttle runs on.
+// use the platform cuttle runs on, and that ParseFor, LoadFor, DocOfFor,
+// and StarterTemplateFor read the zero Platform as that platform, as
+// admin.Options does (OI-0006 AN-R2).
 func TestConfigInterfacesUnavailableHost(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "u.toml")
 	if err := os.WriteFile(path, []byte(unavailableSample), 0o600); err != nil {
@@ -319,7 +321,13 @@ func TestConfigInterfacesUnavailableHost(t *testing.T) {
 	_, r := Parse([]byte(unavailableSample), path)
 	_, lr, _ := Load(path)
 	_, _, dr := DocOf([]byte(unavailableSample), path)
-	for i, got := range []*Report{r, lr, dr} {
+	_, zr := ParseFor([]byte(unavailableSample), path, sysx.Platform{})
+	_, zlr, _ := LoadFor(path, sysx.Platform{})
+	_, _, zdr := DocOfFor([]byte(unavailableSample), path, sysx.Platform{})
+	if got, want := StarterTemplateFor(sysx.Platform{}), StarterTemplateFor(sysx.Host()); got != want {
+		t.Errorf("StarterTemplateFor of the zero Platform:\n%s\nwant\n%s", got, want)
+	}
+	for i, got := range []*Report{r, lr, dr, zr, zlr, zdr} {
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("entry point %s: %+v, want %+v", strconv.Itoa(i), got, want)
 		}

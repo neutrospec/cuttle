@@ -94,7 +94,7 @@ func Parse(data []byte, file string) (*Config, *Report) { return ParseFor(data, 
 
 // ParseFor is Parse with platform p's validation: where p has no interface
 // selection, every key that selects interfaces is an error (design 0011
-// D9).
+// D9). The zero Platform is sysx.Host(), as in admin.Options.
 func ParseFor(data []byte, file string, p sysx.Platform) (*Config, *Report) {
 	cfg, _, r := parse(data, file, p)
 	return cfg, r
@@ -102,6 +102,7 @@ func ParseFor(data []byte, file string, p sysx.Platform) (*Config, *Report) {
 
 // parse is ParseFor that also returns the decoded TOML, for DocOf.
 func parse(data []byte, file string, p sysx.Platform) (*Config, map[string]any, *Report) {
+	p = p.OrHost()
 	r := &Report{}
 	var raw map[string]any
 	if _, err := toml.Decode(string(data), &raw); err != nil {

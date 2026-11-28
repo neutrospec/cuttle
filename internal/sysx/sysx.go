@@ -33,6 +33,16 @@ var (
 // Host returns the platform cuttle runs on.
 func Host() Platform { return hostFor(runtime.GOOS) }
 
+// OrHost returns p, or Host() for the zero Platform: the validation of
+// internal/config and the pages of internal/admin read a zero Platform as
+// the platform cuttle runs on (OI-0006 AN-R2).
+func (p Platform) OrHost() Platform {
+	if p == (Platform{}) {
+		return Host()
+	}
+	return p
+}
+
 // hostFor maps a GOOS to its platform. cuttle builds only for darwin and
 // windows, so every other value is darwin's.
 func hostFor(goos string) Platform {

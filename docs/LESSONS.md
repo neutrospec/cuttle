@@ -561,3 +561,23 @@ removes entries. Append new entries at the end, oldest first.
 - What to do instead: call any command with a watch or follow mode
   through a helper that bounds it, such as 10 s, and fails the test with
   its own message when the bound expires.
+
+### 2026-11-28 — implementer — byte-identity snapshots of the admin pages
+
+- Task: TASK-0038, proving that the macOS admin pages stay byte-identical
+  by rendering every page through the test fixture before and after the
+  change and diffing the two directories.
+- Attempts: 3 baseline captures, recorded because each diff first showed
+  a false difference.
+- What failed: the pages show file times from the wall clock, not the
+  fixture's clock: the Advanced page's `<dt>Saved</dt><dd>…</dd>` and
+  the Account page's `Changed on … at HH:MM`. Normalizing only the CSRF
+  and login tokens and the temporary paths left a one-minute difference
+  in `page_account.html`, and the baseline had to be captured again.
+- What to do instead: render the baseline twice and diff the two runs
+  before the change, and normalize everything that differs, here with
+  `(<dt>Saved</dt><dd>)[^<]+(</dd>)` and
+  `(<span class="muted">Changed )[^<]+(</span>)`. Capture the baseline
+  from a plain export of the base commit, `git archive <base> | tar -x -C
+  <scratch>/base`, with the harness test copied in, rather than stashing
+  the work tree; never commit the harness.

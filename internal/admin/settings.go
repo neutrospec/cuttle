@@ -215,5 +215,5 @@ func (s *Server) postSettings(w http.ResponseWriter, r *http.Request, _ string, 
 		s.renderSettings(w, r, http.StatusUnprocessableEntity, v, d)
 		return
 	}
-	s.renderSettings(w, r, http.StatusOK, v, d, saveToast(res, nil, 0, true))
+	s.renderSettings(w, r, http.StatusOK, v, d, s.saveToast(res, nil, 0, true))
 }

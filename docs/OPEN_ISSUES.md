@@ -914,24 +914,44 @@ Move resolved items to Closed with their resolving commit or evidence.
     Interface column, the Connect hint's "interfaces", and the usage text
     of `cuttle interfaces` ("lo0 and utun"). Fix them in code before the
     first Windows release (M5.6); the guide (M5.5) describes restarting.
+    Settled in TASK-0038: each text takes its Windows form from the
+    `Platform`, as design 0011 D9's platform texts table lists, and the
+    `cuttle` usage's `status` entry no longer lists interfaces there;
+    `TestAdminPlatformWording` and `TestUsagePlatform` check both forms,
+    and the macOS pages and usage stay byte-identical.
   - AN-R2 (nit): a zero `sysx.Platform` means "no interface selection" in
     `config.ParseFor` but `sysx.Host()` in `admin.Options`; default zero to
-    `Host()` in config as well, or document the difference.
+    `Host()` in config as well, or document the difference. Settled in
+    TASK-0038: `sysx.Platform.OrHost` reads the zero Platform as
+    `Host()`, and `ParseFor`, `LoadFor`, `DocOfFor`, `StarterTemplateFor`,
+    and `admin.New` use it; no caller passed a zero Platform to config.
   - AN-R3 (nit, docs): the M5.3 note in design 0011's Interfaces block now
     sits under the `internal/admin, M5.4` heading; move it after
-    `drainBudget` under `cmd/cuttle`.
+    `drainBudget` under `cmd/cuttle`. Settled in TASK-0038.
   - AN-R4 (note for M5.7): `Parse`, `Load`, `DocOf`, `prepareServe`, and
     `admin.New` with a zero Platform use the host platform, so on the
     Windows runners every test that expects darwin interface validation
     gets the D9 refusal; pin those tests to `sysx.Darwin` or skip them on
-    Windows.
+    Windows. Since TASK-0038 (AN-R2) `ParseFor`, `LoadFor`, and
+    `DocOfFor` with a zero Platform do the same.
+  - AO-R1 (from the TASK-0038 review, nit): the Windows key name should be
+    "Ctrl+Enter", as Windows UI text and 0011 write "Ctrl+C"
+    (`internal/admin/wording.go`, the D9 platform texts table).
+  - AO-R2 (nit, the rest of AN-R2): a zero `sysx.Platform` still means "no
+    interface selection" in `usageFor`, `cmdInterfaces`,
+    `interfaceSourceFor`, and the admin fixture `withExampleOn`, and darwin
+    in `sysx.CheckPathFor`/`CheckFileFor`, `netx.errnoTable`, and
+    `paths.flavorFor`; production passes `Host()` everywhere. With AN-R4
+    in M5.7: either every `…For(p)` uses `OrHost`, or the zero Platform is
+    documented as valid only in config and admin.
 - Next action: orchestrator — include the open items (V5, V8, V11, V12, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AG-R3, AI-R1–AI-R3, AJ-R2, AJ-R4–AJ-R6, AK-R2
-  (the `makePrivate` half), AK-R3–AK-R5, AL-R1–AL-R3, AM-R2, and
-  AN-R1–AN-R4) in the
+  (the `makePrivate` half), AK-R3–AK-R5, AL-R1–AL-R3, AM-R2, AN-R4,
+  and AO-R1–AO-R2) in the
   briefs of the stages they affect; the producer closes each item with
-  the commit that settles it. TASK-0036 settled AJ-R3 and AM-R1;
+  the commit that settles it. TASK-0038 settled AN-R1–AN-R3;
+  TASK-0036 settled AJ-R3 and AM-R1;
   TASK-0035 settled AJ-R1, AK-R1, Q-R8, and
   the `openPrivate` half of AK-R2; TASK-0034 settled AF-R1 and
   AF-R5–AF-R8; TASK-0033 settled AI-R4 and Q-R1; TASK-0031 settled G1,
