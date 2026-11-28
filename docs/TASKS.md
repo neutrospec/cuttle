@@ -61,13 +61,15 @@ A closed task becomes one line under Closed:
 - Status: implement
 - Iteration: 1/3
 - Workers: designer, isolated worktree branch
-- Base: the commit that opens this entry
-- Candidate: none
-- Evidence: none
-- Findings: none
-- Next action: designer — generalize the deployment description in 0010
-  and prepare a rebuild of the unpushed history that carries only the
-  generalized text; the orchestrator moves `main` before the next push
+- Base: `3b1980f`
+- Candidate: `428d219` (tree `c1ed74d`) for the 0010 text; a rebuild
+  script with a verified rebuilt chain on a local branch
+- Evidence: the script's checks pass on the chain up to `3b1980f`
+- Findings: none; the orchestrator asked to start the rebuild earlier so
+  that an older tracking line also loses a measurement claim
+- Next action: designer — extend the rebuild and rerun it on the current
+  `main`; then a fresh review; the orchestrator moves `main` before the
+  next push
 
 ## Closed
 
