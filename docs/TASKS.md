@@ -44,16 +44,16 @@ A closed task becomes one line under Closed:
 ### TASK-0039 — M5.7 Windows CI
 
 - Milestone: M5.7
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: implementer, isolated worktree branch
-- Base: the commit that opens this entry
-- Candidate: none
-- Evidence: none
-- Findings: none; AN-R4, AO-R2, AK-R4, and the `makePrivate` half of
-  AK-R2 apply to this stage
-- Next action: implementer — add `windows-test.yml` and make the tests
-  portable or skip them with a reason; H18 is evidence after a push
+- Workers: implementer, isolated worktree branch; fresh reviewer
+- Base: `8d20f76`
+- Candidate: `e1e2d4a` (tree `9ec1bea`) on the implementer's branch
+- Evidence: T0 (now linking the Windows test binaries) and T1 pass @
+  `9ec1bea`; `actionlint` passes; H18 waits for an approved push
+- Findings: none yet; AN-R4, AO-R1, AO-R2, AK-R4, and the `makePrivate`
+  half of AK-R2 settled by the candidate
+- Next action: reviewer — review `e1e2d4a` against design 0011 D14
 
 ### TASK-0040 — M5.6 release tooling
 
