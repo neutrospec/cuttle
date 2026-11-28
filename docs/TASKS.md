@@ -60,14 +60,16 @@ A closed task becomes one line under Closed:
 ### TASK-0035 — M5.3 stop request and shutdown
 
 - Milestone: M5.3
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: implementer, isolated worktree branch
-- Base: the commit that opens this entry
-- Candidate: none
-- Evidence: none
-- Findings: none; AJ-R1 and AK-R1 apply to this stage
-- Next action: implementer — build M5.3 of design 0011 with H7–H10
+- Workers: implementer, isolated worktree branch; fresh reviewer
+- Base: `610deb2`
+- Candidate: `e3d334a` (tree `c1e48ac`) on the implementer's branch
+- Evidence: T0 and T1 pass @ `c1e48ac`; 23 of 24 mutation proofs caught,
+  the survivor a fixed handler wait in serve
+- Findings: none yet; AJ-R1, AK-R1, the `openPrivate` half of AK-R2, and
+  Q-R8 settled by the candidate
+- Next action: reviewer — review `e3d334a` against design 0011 M5.3
 
 ## Closed
 
