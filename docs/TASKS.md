@@ -41,20 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0029 — 0010 stage A: `resolved_cidrs`
-
-- Milestone: none
-- Status: review
-- Iteration: 1/3
-- Workers: implementer, isolated worktree branch; fresh reviewer
-- Base: `36f719b`
-- Candidate: `02ff7b4` (tree `ff55892`) on the implementer's branch
-- Evidence: T0, T1, and `scripts/admin-check` pass @ `ff55892`; 11
-  mutation proofs caught
-- Findings: P1 fixed in `02ff7b4`; no route clash for a rule named
-  `lookup` (`TestRuleNamedLookup`)
-- Next action: reviewer — review `02ff7b4` against design 0010 stage A
-
 ### TASK-0030 — Generalize the 0010 deployment description and rebuild unpushed history
 
 - Milestone: none
@@ -71,6 +57,32 @@ A closed task becomes one line under Closed:
   `main`; then a fresh review; the orchestrator moves `main` before the
   next push
 
+### TASK-0031 — 0010 stage C: `allow_remote_private`
+
+- Milestone: none
+- Status: implement
+- Iteration: 1/3
+- Workers: implementer, isolated worktree branch
+- Base: the commit that opens this entry
+- Candidate: none
+- Evidence: none
+- Findings: none; AF-R4, AH-R1, and AH-R2 apply to this stage
+- Next action: implementer — build stage C of design 0010 with G1–G4,
+  G6, and G7
+
+### TASK-0032 — M5.1 Windows build and seams
+
+- Milestone: M5.1
+- Status: implement
+- Iteration: 1/3
+- Workers: implementer, isolated worktree branch
+- Base: the commit that opens this entry
+- Candidate: none
+- Evidence: none
+- Findings: none; AG-R1, AG-R2, and AG-R4 apply to this stage
+- Next action: implementer — build M5.1 of design 0011 with H1–H3 and
+  H20, in parallel with TASK-0031
+
 ## Closed
 
 The history was rewritten on 2026-11-25 (TASK-0003) to remove local
@@ -79,6 +91,10 @@ landing merge `7e791a4`, all except the TASK-0002 branch commits `918cdfd`,
 `ca4d3a4`, and `a493a4a`, name pre-rewrite trees. The tree IDs below are the
 rewritten ones.
 
+- TASK-0029 — 0010 stage A: `resolved_cidrs` — landed `1224f6c`
+  (squashed), gates: T0 T1 T2 @ `ff55892`, T0 on the landed tree
+  `1fc2505`, which differs only in documentation landed meanwhile and in
+  tracking records; iteration 1 of 3; follow-ups AH-R1–AH-R3 in OI-0006
 - TASK-0028 — Windows support: research 0004 and design 0011 — landed
   `1e6a8b7` (squashed), gates: none @ `cfa1a32` (landed tree differs only
   in tracking records); iteration 3 of 3; the user decided GitHub release
