@@ -54,6 +54,18 @@ A closed task becomes one line under Closed:
 - Next action: implementer — build stage D of design 0010 with R9 and
   R14–R16, with the Windows route stub that M5.1 left to it
 
+### TASK-0035 — M5.3 stop request and shutdown
+
+- Milestone: M5.3
+- Status: implement
+- Iteration: 1/3
+- Workers: implementer, isolated worktree branch
+- Base: the commit that opens this entry
+- Candidate: none
+- Evidence: none
+- Findings: none; AJ-R1 and AK-R1 apply to this stage
+- Next action: implementer — build M5.3 of design 0011 with H7–H10
+
 ## Closed
 
 The history was rewritten on 2026-11-25 (TASK-0003) to remove local
