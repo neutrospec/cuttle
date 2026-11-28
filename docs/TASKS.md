@@ -54,6 +54,20 @@ A closed task becomes one line under Closed:
   checklist step, and two glossary entries
 - Next action: reviewer — review `612611d` against design 0011 D8–D13
 
+### TASK-0039 — M5.7 Windows CI
+
+- Milestone: M5.7
+- Status: implement
+- Iteration: 1/3
+- Workers: implementer, isolated worktree branch
+- Base: the commit that opens this entry
+- Candidate: none
+- Evidence: none
+- Findings: none; AN-R4, AO-R2, AK-R4, and the `makePrivate` half of
+  AK-R2 apply to this stage
+- Next action: implementer — add `windows-test.yml` and make the tests
+  portable or skip them with a reason; H18 is evidence after a push
+
 ## Closed
 
 The history was rewritten on 2026-11-25 (TASK-0003) to remove local
