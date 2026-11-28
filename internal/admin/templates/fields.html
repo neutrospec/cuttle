@@ -22,8 +22,13 @@
 {{define "list-field"}}<div class="field{{if .Invalid}} invalid{{end}}" id="field-{{.Name}}">{{template "field-label" .}}
 <textarea id="{{.ID}}" name="{{.Name}}" class="input list" rows="3" data-list{{with .Bad}} data-bad="{{.}}"{{end}}{{if .Placeholder}} placeholder="{{.Placeholder}}"{{end}} spellcheck="false" autocomplete="off" autocapitalize="off"{{with .Described}} aria-describedby="{{.}}"{{end}}{{if .Invalid}} aria-invalid="true"{{end}}>
 {{.Value}}</textarea>
-{{template "field-hint" .}}{{template "field-msgs" .}}</div>
+{{template "list-count" .Value}}{{template "field-hint" .}}{{template "field-msgs" .}}</div>
 {{end}}
+
+{{/* list-count is the count and first entries of a list input that is
+   too long for chips (design 0010 D12); the script keeps it up to date
+   and edits such a list as its text area. */}}
+{{define "list-count"}}{{with longList .}}<p class="hint list-count" data-list-count>{{.}}</p>{{end}}{{end}}
 
 {{define "check-field"}}<div class="field{{if .Invalid}} invalid{{end}}" id="field-{{.Name}}"><label class="check"><input type="checkbox" id="{{.ID}}" name="{{.Name}}" value="true"{{if .Checked}} checked{{end}}{{with .Described}} aria-describedby="{{.}}"{{end}}><span>{{.Label}}</span>{{if .Hint}}<span class="hint" id="{{.HintID}}">{{.Hint}}</span>{{end}}</label>
 {{template "field-msgs" .}}</div>

@@ -423,3 +423,19 @@ removes entries. Append new entries at the end, oldest first.
   markup with a small script run as `python3 -I <script> <file>`, and
   search the text. For Chromium and Go sources on googlesource.com, append
   `?format=TEXT` to the URL and decode with `base64 -d`.
+
+### 2026-11-28 — implementer — text of adjacent elements in page checks
+
+- Task: TASK-0029, asserting Test a URL results in `TestAdminTestURLResolved`
+  and in the W26 Chrome flow.
+- Attempts: 2 failures of the same kind.
+- What failed: the admin tests' `textOf` drops inline tags without
+  adding a space, so `<code>10.20.0.5</code><span class="badge
+  ok">matched</span>` read as `10.20.0.5matched`; in Chrome,
+  `textContent` joins a `<dt>` and its `<dd>` the same way, so the check
+  for `"Lookup looked up:"` failed on `Lookuplooked up:` although the page
+  was right.
+- What to do instead: put a space in the template between inline
+  elements that a reader sees as separate words, and in browser checks
+  match the text of one element (`dd`) or a phrase that lies inside one
+  element, never one that spans a `dt` and its `dd`.

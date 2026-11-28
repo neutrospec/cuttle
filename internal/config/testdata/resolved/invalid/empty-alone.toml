@@ -1,0 +1,10 @@
+# want: 7 rule[1]: has none of hosts, domains, cidrs, resolved_cidrs, or ports
+# want: 9 rule[1].resolved_cidrs: empty list
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[rule]]
+name = "office"
+resolved_cidrs = []
+action = "direct"

@@ -218,27 +218,81 @@ func (h *handlerCount) wait(timeout time.Duration) int {
 var sourceClasses = [...]policy.SourceClass{policy.SourceLocal, policy.SourceRemote}
 
 // snapshot is an immutable policy snapshot with a direct transport per
-// client class and interface list in force, so a pooled connection is only
-// reused for the same snapshot, class, list, host, and port, under the
-// policy that allowed its dial (design 0002 D5, 0008 D12). Without the
-// class split, a connection dialed for a local client, for example to a
-// private address through allow_private, would carry a remote client's
-// request to the same host and port; without the list split, a connection
-// pooled on one interface would serve a request pinned to another. The
-// upstream table holds one runtime state per configured upstream; a reload
-// keeps the state of an upstream whose settings are unchanged (design
-// 0003 D8, 0004 D6).
+// client class, interface list in force, and deciding rule, so a pooled
+// connection is only reused for the same snapshot, class, list, deciding
+// rule, host, and port, under the policy that allowed its dial (design
+// 0002 D5, 0008 D12, 0010 D5). Without the class split, a connection
+// dialed for a local client, for example to a private address through
+// allow_private, would carry a remote client's request to the same host
+// and port; without the list split, a connection pooled on one interface
+// would serve a request pinned to another; and without the rule split, a
+// connection that an address rule allowed would serve a request that
+// another rule decided after the name's answer changed. The upstream
+// table holds one runtime state per configured upstream; a reload keeps
+// the state of an upstream whose settings are unchanged (design 0003 D8,
+// 0004 D6).
 type snapshot struct {
 	cfg    *config.Config
 	policy *policy.Policy
 	dialer *netx.Dialer
-	// direct and rp are keyed by listKey of the list in force: "" for no
-	// list, the default list, and each rule's list.
-	direct    map[string]*directTransports
+	// direct holds the direct transports by deciding rule and list in
+	// force, created when a key is first used.
+	direct    *directPool
 	upstreams map[string]*upstream
 }
 
-// directTransports are the direct transports of one interface list.
+// directPool is the direct transports of a snapshot; mu guards m and
+// retired, which is set once the snapshot is replaced or the proxy shuts
+// down.
+type directPool struct {
+	mu      sync.Mutex
+	m       map[directKey]*directTransports
+	retired bool
+}
+
+// directKey selects the direct transports of one deciding rule and list
+// in force (design 0010 D5).
+type directKey struct {
+	// rule is the 1-based position of the deciding rule, or 0 for the
+	// default.
+	rule int
+	list string // listKey of the list in force
+}
+
+// directFor returns the direct transports for a direct decision, creating
+// them on first use.
+func (s *snapshot) directFor(p *Proxy, d policy.Decision) *directTransports {
+	k := directKey{rule: d.RuleIndex, list: listKey(d.Interfaces)}
+	s.direct.mu.Lock()
+	defer s.direct.mu.Unlock()
+	dt := s.direct.m[k]
+	if dt == nil {
+		dt = p.newDirectTransports(s, k, d.Interfaces)
+		if s.direct.retired {
+			// A request still decided under a replaced snapshot keeps no
+			// connection for later ones.
+			for _, t := range dt.tr {
+				t.DisableKeepAlives = true
+			}
+		}
+		s.direct.m[k] = dt
+	}
+	return dt
+}
+
+// directList returns the direct transports created so far.
+func (s *snapshot) directList() []*directTransports {
+	s.direct.mu.Lock()
+	defer s.direct.mu.Unlock()
+	out := make([]*directTransports, 0, len(s.direct.m))
+	for _, dt := range s.direct.m {
+		out = append(out, dt)
+	}
+	return out
+}
+
+// directTransports are the direct transports of one deciding rule and
+// interface list.
 type directTransports struct {
 	list []string
 	tr   [len(sourceClasses)]*http.Transport
@@ -429,7 +483,7 @@ func (p *Proxy) newSnapshot(cfg *config.Config, ups map[string]*upstream) *snaps
 		cfg:       cfg,
 		policy:    policy.New(cfg.PolicySettings()),
 		upstreams: ups,
-		direct:    map[string]*directTransports{},
+		direct:    &directPool{m: map[directKey]*directTransports{}},
 		dialer: &netx.Dialer{
 			Network:        p.deps.Network,
 			SelfAddrs:      p.deps.SelfAddrs,
@@ -439,20 +493,12 @@ func (p *Proxy) newSnapshot(cfg *config.Config, ups map[string]*upstream) *snaps
 			Interfaces:     p.ifm,
 		},
 	}
-	lists := [][]string{nil, cfg.Proxy.Interfaces}
-	for _, r := range cfg.Rules {
-		lists = append(lists, r.Interfaces)
-	}
-	for _, list := range lists {
-		if s.direct[listKey(list)] == nil {
-			s.direct[listKey(list)] = p.newDirectTransports(s, list)
-		}
-	}
 	return s
 }
 
-// newDirectTransports builds the direct transports of one interface list.
-func (p *Proxy) newDirectTransports(s *snapshot, list []string) *directTransports {
+// newDirectTransports builds the direct transports of one deciding rule
+// and interface list.
+func (p *Proxy) newDirectTransports(s *snapshot, key directKey, list []string) *directTransports {
 	cfg := s.cfg
 	dt := &directTransports{list: list}
 	for _, class := range sourceClasses {
@@ -463,12 +509,13 @@ func (p *Proxy) newDirectTransports(s *snapshot, list []string) *directTransport
 				if ex == nil {
 					return nil, errors.New("proxy: dial without a decision")
 				}
-				if ex.d.Source != class {
+				if ex.d.Source != class || ex.d.RuleIndex != key.rule || listKey(ex.d.Interfaces) != key.list {
 					// Never reached: forward picks the transport by the
-					// exchange's class. Fail closed if that ever changes.
-					return nil, fmt.Errorf("proxy: %s dial on the %s transport", ex.d.Source, class)
+					// exchange's class, deciding rule, and list. Fail
+					// closed if that ever changes.
+					return nil, fmt.Errorf("proxy: %s dial of rule %d on the %s transport of rule %d", ex.d.Source, ex.d.RuleIndex, class, key.rule)
 				}
-				c, info, err := s.dialer.Dial(ctx, ex.d)
+				c, info, err := s.dialer.Dial(ctx, ex.d, ex.lookupStart)
 				if err != nil {
 					return nil, err
 				}
@@ -495,9 +542,13 @@ func (p *Proxy) newDirectTransports(s *snapshot, list []string) *directTransport
 }
 
 // closeIdleDirect closes the idle pooled connections of every direct
-// transport.
+// transport and retires the snapshot's pool, so that a transport it
+// creates later keeps no connection.
 func (s *snapshot) closeIdleDirect() {
-	for _, dt := range s.direct {
+	s.direct.mu.Lock()
+	s.direct.retired = true
+	s.direct.mu.Unlock()
+	for _, dt := range s.directList() {
 		for _, t := range dt.tr {
 			t.CloseIdleConnections()
 		}
@@ -522,7 +573,7 @@ func (p *Proxy) reconnect(name string) {
 	if s == nil {
 		return
 	}
-	for _, dt := range s.direct {
+	for _, dt := range s.directList() {
 		if slices.Contains(dt.list, name) {
 			for _, t := range dt.tr {
 				t.CloseIdleConnections()

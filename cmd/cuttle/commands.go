@@ -1,14 +1,17 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/neutrospec/cuttle/internal/config"
+	"github.com/neutrospec/cuttle/internal/netx"
 	"github.com/neutrospec/cuttle/internal/paths"
 	"github.com/neutrospec/cuttle/internal/policy"
 )
@@ -87,16 +90,50 @@ func cmdCheck(args []string, lookup env, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
+// addrFlags collects the repeatable --address flag of cuttle explain.
+type addrFlags []netip.Addr
+
+func (a *addrFlags) String() string { return "" }
+
+func (a *addrFlags) Set(s string) error {
+	addr, err := netip.ParseAddr(s)
+	if err != nil {
+		return fmt.Errorf("%q is not an IP address", s)
+	}
+	*a = append(*a, addr)
+	return nil
+}
+
+const explainUsage = "usage: cuttle explain [--config PATH] [--remote] [--address IP]... [--resolve] TARGET"
+
+// explainNetwork is the Network of cuttle explain --resolve: the system
+// resolver, which cuttle serve uses too. Tests replace it, so that they
+// use no real DNS (design 0007 D3).
+var explainNetwork netx.Network = netx.System{}
+
 func cmdExplain(args []string, lookup env, stdout, stderr io.Writer) int {
 	fl := newFlags("explain", stderr)
 	cfgFlag := fl.String("config", "", "configuration file `PATH`")
 	remote := fl.Bool("remote", false, "explain for a remote client")
+	var addrs addrFlags
+	fl.Var(&addrs, "address", "an address of the target, `IP`, given without DNS; repeatable")
+	resolve := fl.Bool("resolve", false, "look the target up once through the system resolver; never connects")
 	if fl.Parse(args) != nil || fl.NArg() != 1 {
-		fmt.Fprintln(stderr, "usage: cuttle explain [--config PATH] [--remote] TARGET")
+		fmt.Fprintln(stderr, explainUsage)
 		return exitUsage
 	}
-	if _, _, err := config.ParseTarget(fl.Arg(0)); err != nil {
+	t, _, err := config.ParseTarget(fl.Arg(0))
+	if err != nil {
 		fmt.Fprintf(stderr, "cuttle: %v\n", err)
+		return exitUsage
+	}
+	// The addresses of a name, given or looked up (design 0010 D9).
+	switch {
+	case len(addrs) > 0 && *resolve:
+		fmt.Fprintln(stderr, "cuttle: --address and --resolve exclude each other")
+		return exitUsage
+	case (len(addrs) > 0 || *resolve) && t.IsIP():
+		fmt.Fprintln(stderr, "cuttle: --address and --resolve apply to a name, not to an IP-literal target")
 		return exitUsage
 	}
 	path, err := configPath(*cfgFlag, lookup)
@@ -119,14 +156,29 @@ func cmdExplain(args []string, lookup env, stdout, stderr io.Writer) int {
 	if *remote {
 		src = policy.SourceRemote
 	}
-	// The same explanation as the admin's Test a URL (design 0009 D8).
-	e, err := config.Explain(cfg, fl.Arg(0), src)
+	// The same explanation as the admin's Test a URL (design 0009 D8). The
+	// lookup of --resolve goes through the Network that cuttle serve uses,
+	// bounded by proxy.connect_timeout (design 0010 D9).
+	var e config.Explanation
+	if *resolve {
+		ctx, cancel := context.WithTimeout(context.Background(), cfg.Proxy.ConnectTimeout)
+		defer cancel()
+		e, err = config.ExplainLookup(ctx, cfg, fl.Arg(0), src, explainNetwork.LookupNetIP)
+	} else {
+		e, err = config.Explain(cfg, fl.Arg(0), src, addrs)
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "cuttle: %v\n", err)
 		return exitUsage
 	}
 	w := tabwriter.NewWriter(stdout, 0, 8, 2, ' ', 0)
 	fmt.Fprintf(w, "target\t%s\n", e.TargetText())
+	if l := e.LookupText(); l != "" {
+		if e.NoMatch {
+			l += " (--resolve or --address)"
+		}
+		fmt.Fprintf(w, "lookup\t%s\n", l)
+	}
 	fmt.Fprintf(w, "rule\t%s\n", e.RuleText())
 	fmt.Fprintf(w, "action\t%s\n", e.ActionText())
 	fmt.Fprintf(w, "interfaces\t%s\n", e.InterfacesText())

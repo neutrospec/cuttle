@@ -117,7 +117,7 @@ func TestExplain(t *testing.T) {
 			"remote-default (proxy.remote.default)", "direct", "eth-a (proxy.interfaces); public addresses only",
 			"checked after resolution; allows public addresses", 0}},
 	} {
-		e, err := Explain(c.cfg, c.target, c.source)
+		e, err := Explain(c.cfg, c.target, c.source, nil)
 		if err != nil {
 			t.Errorf("%s: %v", c.name, err)
 			continue
@@ -129,7 +129,7 @@ func TestExplain(t *testing.T) {
 	}
 	// The forms that cuttle explain refuses, a bare host among them.
 	for _, bad := range []string{"example.com", "ftp://example.com/", "", "https://", "a b:443", "[::1]"} {
-		if _, err := Explain(cfg, bad, policy.SourceLocal); err == nil {
+		if _, err := Explain(cfg, bad, policy.SourceLocal, nil); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
 	}

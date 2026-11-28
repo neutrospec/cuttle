@@ -95,7 +95,7 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
 | `cuttle serve [--config PATH]` | Run the proxy, admin UI, and control socket in the foreground |
 | `cuttle init [--config PATH]` | Write the starter configuration if none exists ([0004 D5][d4-5]) and print its path |
 | `cuttle check [--config PATH]` | Validate the configuration and print errors and warnings |
-| `cuttle explain [--config PATH] [--remote] TARGET` | Show how the configuration routes `TARGET` |
+| `cuttle explain [--config PATH] [--remote] [--address IP]... [--resolve] TARGET` | Show how the configuration routes `TARGET`; `--address` gives a name's addresses, `--resolve` looks it up once ([0010 D9][d10-9]) |
 | `cuttle reload` | Ask the running service to reload ([0004 D6][d4-6]) |
 | `cuttle status [--json]` | Show the running service's listeners, upstreams, interfaces, counters, tunnels, and paths |
 | `cuttle paths [--json]` | Print resolved paths (D1) |
@@ -137,6 +137,37 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
   action      direct
   interfaces  system routing
   address     refused: unusable address, 502 destination_ip_prohibited
+  ```
+
+  A name that reaches a rule with `resolved_cidrs` gets a `lookup` line
+  after `target` ([0010 D9][d10-9]). Without addresses it names the first
+  rule that needs a lookup, and the `rule` line gives the decision that
+  applies when no address matches. `--address IP`, repeatable, supplies
+  addresses without DNS, and `--resolve` makes one lookup through the
+  system resolver, the `Network` that `cuttle serve` uses, bounded by
+  `proxy.connect_timeout`, and never connects; the `rule` line then names
+  the matched address and prefix, and the `address` line the dial set
+  with each address's verdict. The two flags exclude each other, and
+  either with an IP-literal target is a usage error (exit status 2). The
+  lookup of `--resolve` is not a decision: it is not counted and logs
+  nothing.
+
+  ```text
+  $ cuttle explain https://app.example.net/
+  target      app.example.net:443 (connect, local client)
+  lookup      needed at rule pac-direct (#5); not performed (--resolve or --address)
+  rule        default (proxy.default), when no address is in a resolved_cidrs prefix
+  action      direct
+  interfaces  uplink (proxy.interfaces); public addresses only
+  address     checked after resolution; allows public addresses
+
+  $ cuttle explain --address 10.20.0.5 --address 2001:db8::5 https://app.example.net/
+  target      app.example.net:443 (connect, local client)
+  lookup      given: 10.20.0.5, 2001:db8::5
+  rule        pac-direct (#5), 10.20.0.5 in 10.20.0.0/16
+  action      direct (allow_private)
+  interfaces  office-eth, office-wifi (rule pac-direct); public addresses only
+  address     dial 10.20.0.5: allowed, private address
   ```
 
 ### D4. Control socket
@@ -193,7 +224,9 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
 
 - `paths` equals the output of `cuttle paths --json` for the service's
   environment (D1). `counters` holds every live counter by its key, such
-  as `bytes_total{action="direct",direction="up"}` ([0002 D7][d2-7]).
+  as `bytes_total{action="direct",direction="up"}` or
+  `decision_lookups_total{result="ok"}` ([0002 D7][d2-7]), and `cuttle
+  status` lists them all.
 - An upstream's `down_s` is the time since the first failure of the
   current outage while it is `down` or `probing`, and 0 when it is `up`;
   `failed_fast` counts the requests answered at once during the current
@@ -720,7 +753,7 @@ The tap never receives `vX.Y.Z` tags; they belong to `neutrospec/cuttle`.
 | P4 | `cuttle status` and `cuttle reload` work over the socket; a second `cuttle serve` exits with status 1; a stale socket is replaced; a 0755 socket directory leaves the service running without a control socket and logs a warning. | T1 `TestControlSocket` |
 | P5 | The built binary, sent `SIGTERM` with an open tunnel and an in-flight 2 s plain-HTTP response, completes the response, closes the tunnel, and exits 0 within 8 s; a second signal exits at once. | T1 `TestServeSIGTERM` |
 | P6 | With a test threshold of 64 KiB, rotation keeps exactly five rotated files. | T1 `TestLogRotation` |
-| P7 | `cuttle explain` prints the D3 fields for direct, upstream, block, and `--remote` targets, and `cuttle check` exits 0, 1, or 2 as specified. | T1 `TestExplainCommand`, `TestCheckCommand` |
+| P7 | `cuttle explain` prints the D3 fields for direct, upstream, block, and `--remote` targets, the `lookup` line, `--address`, and `--resolve` of [0010 D9][d10-9], and exits 2 for their misuse; `cuttle check` exits 0, 1, or 2 as specified. | T1 `TestExplainCommand`, `TestCheckCommand` |
 | P8 | `brew install --build-from-source neutrospec/tap/cuttle`, `brew test cuttle`, and `brew audit --strict neutrospec/tap/cuttle` pass. | T2 at M3 |
 | P9 | `brew services start cuttle` writes `~/Library/LaunchAgents/sh.brew.cuttle.plist` with `KeepAlive`, `ExitTimeOut` 15, `ProcessType` `Interactive`, and the log paths; the service serves on `127.0.0.1:3128`; `cuttle status` reaches it and its paths equal `cuttle paths`. | T2 at M3 |
 | P10 | `brew services stop cuttle` logs `stopped` within 15 s without `SIGKILL`; `restart` works; after `kill -9` launchd relaunches it; with an invalid configuration it is relaunched with errors in the log and serves once the file is fixed. | T2 at M3 |
@@ -751,6 +784,7 @@ The tap never receives `vX.Y.Z` tags; they belong to `neutrospec/cuttle`.
 - **A PID file.** launchd tracks the process; the control socket guards
   against a second instance.
 
+[d10-9]: 0010-resolved-address-rules-and-remote-private-reach.md#d9-explain-and-test-a-url
 [d2-5]: 0002-proxy-core-and-routing.md#d5-actions-and-forwarding
 [d2-7]: 0002-proxy-core-and-routing.md#d7-byte-accounting-and-live-counters
 [d2-8]: 0002-proxy-core-and-routing.md#d8-decision-log

@@ -121,6 +121,7 @@ func (d *Doc) Encode() []byte {
 			e.strs("hosts", x.Hosts)
 			e.strs("domains", x.Domains)
 			e.strs("cidrs", x.CIDRs)
+			e.strs("resolved_cidrs", x.ResolvedCIDRs)
 			e.ints("ports", x.Ports)
 			if x.Action != "" {
 				e.str("action", x.Action)

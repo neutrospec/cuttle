@@ -1,0 +1,33 @@
+# warn: 17 rule[2].resolved_cidrs[1]: "10.20.4.0/24" is inside "10.20.0.0/16" of rule "office", which matches first, so it can never match
+# warn: 17 rule[2].resolved_cidrs[2]: "203.0.113.0/24" repeats rule "office", which matches first, so it can never match
+# warn: 16 rule[2].cidrs[1]: "10.20.6.0/24" is inside resolved_cidrs "10.20.0.0/16" of rule "office", which matches first, so it can never match
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[rule]]
+name = "office"
+resolved_cidrs = ["10.20.0.0/16", "203.0.113.0/24"]
+action = "direct"
+allow_private = true
+
+[[rule]]
+name = "later"
+cidrs = ["10.20.6.0/24"]
+resolved_cidrs = ["10.20.4.0/24", "203.0.113.0/24", "198.51.100.0/24"]
+ports = [443]
+action = "block"
+
+# The earlier rule's ports do not cover this rule's, so nothing here is
+# shadowed.
+[[rule]]
+name = "port-only"
+resolved_cidrs = ["198.51.100.0/24"]
+ports = [8443]
+action = "block"
+
+[[rule]]
+name = "not-covered"
+resolved_cidrs = ["198.51.100.0/25"]
+ports = [443, 8080]
+action = "block"

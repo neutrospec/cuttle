@@ -1,0 +1,11 @@
+# warn: 8 rule[1].cidrs[1]: "10.20.5.0/24" is inside resolved_cidrs "10.20.0.0/16" of this rule, so it changes nothing
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[rule]]
+name = "office"
+cidrs = ["10.20.5.0/24", "10.21.0.0/16"]
+resolved_cidrs = ["10.20.0.0/16"]
+action = "direct"
+allow_private = true

@@ -1,0 +1,12 @@
+# warn: 11 rule[1].resolved_cidrs[1]: "10.20.0.0/16" is private and this rule lacks allow_private, so names that resolve there are refused for this rule; IP literals in it are dialed
+# warn: 11 rule[1].resolved_cidrs[3]: "64:ff9b::a14:0/112" is private and this rule lacks allow_private
+# warn: 11 rule[1].resolved_cidrs[4]: "127.0.0.0/8" is loopback and this rule lacks allow_loopback, so names that resolve there are refused for this rule, and so are IP literals in it
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[rule]]
+name = "office"
+hosts = ["app.example.com"]
+resolved_cidrs = ["10.20.0.0/16", "203.0.113.0/24", "64:ff9b::a14:0/112", "127.0.0.0/8"]
+action = "direct"

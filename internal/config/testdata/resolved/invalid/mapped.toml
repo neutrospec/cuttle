@@ -1,0 +1,10 @@
+# want: 8 rule[1].resolved_cidrs[1]: "::ffff:10.20.0.0/112" is an IPv4-mapped prefix, which never matches
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[rule]]
+name = "office"
+resolved_cidrs = ["::ffff:10.20.0.0/112"]
+action = "direct"
+allow_private = true

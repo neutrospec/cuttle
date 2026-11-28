@@ -1,0 +1,10 @@
+# want: 9 rule[1].resolved_cidrs: empty list; list at least one entry or remove the key
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[rule]]
+name = "office"
+hosts = ["app.example.com"]
+resolved_cidrs = []
+action = "direct"

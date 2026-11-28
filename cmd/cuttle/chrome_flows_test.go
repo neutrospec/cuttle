@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -277,6 +278,68 @@ func formFlows(t *testing.T, chrome *testenv.Chrome, p *testenv.ChromePage, base
 	}
 	clean("route without the script")
 	chrome.Call(p.Session, "Emulation.setScriptExecutionDisabled", map[string]any{"value": false}, nil)
+
+	pastedPrefixFlow(t, p, base, eval, wait, click, text, apply, doc, shoot)
+}
+
+// pastedPrefixFlow is the W26 flow of design 0010 R11: a pasted list of
+// 601 prefixes turns the list input into its text area with the count
+// and first entries, saves as one list, and keeps its count line when the
+// editor opens again; then Test a URL's "Look up" resolves localhost once
+// through the instance, fills "Resolves to", and marks the rule that
+// matched by address. The rule blocks port 8080 only, so no request of
+// Chrome's reaches its address condition and makes a lookup.
+func pastedPrefixFlow(t *testing.T, p *testenv.ChromePage, base string, eval func(string, any), wait func(string, string),
+	click func(string), text func(string) string, apply func(string) string, doc func() *config.Doc, shoot func(string)) {
+	t.Helper()
+	list := []string{"127.0.0.0/8"}
+	for i := range 600 {
+		list = append(list, fmt.Sprintf("10.%d.%d.0/24", 100+i/256, i%256))
+	}
+	p.Navigate(base + "/rules/new")
+	eval(`(() => { const n = document.getElementById("f-name"); n.value = "pasted"; n.dispatchEvent(new Event("input", {bubbles: true}));
+		const i = document.getElementById("f-resolved_cidrs-entry"); i.focus();
+		const dt = new DataTransfer(); dt.setData("text/plain", `+jsString(strings.Join(list, ", "))+`);
+		i.dispatchEvent(new ClipboardEvent("paste", {clipboardData: dt, bubbles: true, cancelable: true}));
+		const pe = document.getElementById("f-ports-entry"); pe.focus(); pe.value = "8080";
+		pe.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true, cancelable: true}));
+		document.querySelector('.rule-form input[name="action"][value="block"]').click(); return true })()`, nil)
+	wait("the long list", `!document.getElementById("f-resolved_cidrs").hidden && !document.querySelector("#f-resolved_cidrs + .tokens")`)
+	if got := text("#f-resolved_cidrs ~ [data-list-count]"); got != "601 entries: 127.0.0.0/8, 10.100.0.0/24, 10.100.1.0/24, …" {
+		t.Errorf("long list count: %q", got)
+	}
+	shoot("flow-pasted-prefixes")
+	click(`.rule-form [data-primary]`)
+	apply("pasted prefixes")
+	if r, i := doc().Rule("pasted"); i != 0 || len(r.ResolvedCIDRs.V) != len(list) || r.ResolvedCIDRs.V[600] != list[600] ||
+		len(r.Ports.V) != 1 || r.Ports.V[0] != 8080 || r.Action != "block" {
+		t.Errorf("pasted rule at %d: %d prefixes, ports %v, action %s", i, len(r.ResolvedCIDRs.V), r.Ports.V, r.Action)
+	}
+	p.Navigate(base + "/rules/pasted")
+	var counts int
+	eval(`document.querySelectorAll("#f-resolved_cidrs ~ [data-list-count]").length`, &counts)
+	if got := text("#f-resolved_cidrs ~ [data-list-count]"); counts != 1 || !strings.HasPrefix(got, "601 entries: 127.0.0.0/8") {
+		t.Errorf("editor of the pasted rule: %d count lines, %q", counts, got)
+	}
+
+	// Look up: one lookup of localhost through the instance; the addresses
+	// fill Resolves to, and the chain marks the rule.
+	p.Navigate(base + "/rules")
+	eval(`(() => { const i = document.getElementById("test-url"); i.value = "http://localhost:8080/"; return true })()`, nil)
+	click(`#rules-test-form [data-lookup]`)
+	wait("the lookup", `document.querySelector("#rules-test .result") && document.getElementById("test-addrs").value.includes("127.0.0.1")`)
+	if got := text("#rules-test .result"); !strings.Contains(got, "by address: 127.0.0.1 in 127.0.0.0/8") || !strings.Contains(got, "looked up: ") {
+		t.Errorf("look up result: %q", got)
+	}
+	wait("the chain marks", `document.querySelector('.rule[data-name="pasted"].matched')`)
+	shoot("flow-look-up")
+	// Resolves to, typed: a test without a lookup.
+	eval(`(() => { const a = document.getElementById("test-addrs"); a.value = "10.101.30.9";
+		a.dispatchEvent(new Event("input", {bubbles: true})); return true })()`, nil)
+	wait("the test with given addresses", `(document.querySelector("#rules-test .result") || {}).textContent.includes("10.101.30.9 in 10.101.30.0/24")`)
+	if got := text("#rules-test .result"); !strings.Contains(got, "given: 10.101.30.9") {
+		t.Errorf("resolves to result: %q", got)
+	}
 }
 
 // navigateState loads u and reads the page.

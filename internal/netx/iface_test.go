@@ -181,7 +181,7 @@ func TestDialPlan(t *testing.T) {
 			"up.example:443":    "",
 		} {
 			a, _ := authority.ParseConnect(target)
-			if got := strings.Join(pol.Decide(a, policy.KindConnect, policy.SourceLocal).Interfaces, ","); got != want {
+			if got := strings.Join(pol.Decide(a, policy.KindConnect, policy.SourceLocal, nil).Interfaces, ","); got != want {
 				t.Errorf("%s: list %q, want %q", target, got, want)
 			}
 		}
@@ -225,7 +225,7 @@ func TestDialPlan(t *testing.T) {
 		})
 		n := newBnet()
 		dl := &Dialer{Network: n, Timeout: time.Second, AttemptTimeout: 100 * time.Millisecond, Interfaces: m}
-		_, _, err := dl.Dial(context.Background(), decision(t, "203.0.113.10:443", all...))
+		_, _, err := dl.Dial(context.Background(), decision(t, "203.0.113.10:443", all...), time.Time{})
 		var de *DialError
 		if !errors.As(err, &de) || de.Type != ErrUnavailable || len(n.log()) != 0 {
 			t.Fatalf("all offline: %v, dials %v", err, n.log())
@@ -245,7 +245,7 @@ func TestDialPlan(t *testing.T) {
 			Interfaces: m, SelfAddrs: func() []netip.Addr { return []netip.Addr{netip.MustParseAddr("192.0.2.50")} }}
 		d := decision(t, "mixed.example:443", all...)
 		d.AllowPrivate = true
-		c, info, err := dl.Dial(context.Background(), d)
+		c, info, err := dl.Dial(context.Background(), d, time.Time{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -258,7 +258,7 @@ func TestDialPlan(t *testing.T) {
 		}
 		// A self literal is dialed unbound and names no interface.
 		n.reset()
-		c, info, err = dl.Dial(context.Background(), decision(t, "192.0.2.50:443", all...))
+		c, info, err = dl.Dial(context.Background(), decision(t, "192.0.2.50:443", all...), time.Time{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -303,7 +303,7 @@ func TestFailover(t *testing.T) {
 	all := []string{"eth-a", "eth-b", "wifi"}
 	dial := func(n *bnet, m *iface.Monitor, target string, list ...string) (Info, error) {
 		dl := &Dialer{Network: n, Timeout: 2 * time.Second, Stagger: 50 * time.Millisecond, AttemptTimeout: 300 * time.Millisecond, Interfaces: m}
-		c, info, err := dl.Dial(context.Background(), decision(t, target, list...))
+		c, info, err := dl.Dial(context.Background(), decision(t, target, list...), time.Time{})
 		if c != nil {
 			c.Close()
 		}
@@ -380,7 +380,7 @@ func TestFailover(t *testing.T) {
 			dl := &Dialer{Network: n, Timeout: 2 * time.Second, AttemptTimeout: 300 * time.Millisecond, Interfaces: testMonitor(t, nil)}
 			d := decision(t, "lan.example:443", all...)
 			d.AllowPrivate = true
-			c, info, err := dl.Dial(context.Background(), d)
+			c, info, err := dl.Dial(context.Background(), d, time.Time{})
 			if err != nil {
 				t.Fatalf("%v: %v", e, err)
 			}
@@ -420,7 +420,7 @@ func TestFailover(t *testing.T) {
 		d := decision(t, "lan.example:443", all...)
 		d.AllowPrivate = true
 		start := time.Now()
-		c, info, err := dl.Dial(context.Background(), d)
+		c, info, err := dl.Dial(context.Background(), d, time.Time{})
 		if err != nil {
 			t.Fatalf("a silent group 0 held the public addresses for the whole budget: %v after %v", err, time.Since(start))
 		}
@@ -443,7 +443,7 @@ func TestFailover(t *testing.T) {
 		}
 		dl := &Dialer{Network: n, Timeout: 900 * time.Millisecond, AttemptTimeout: 200 * time.Millisecond, Interfaces: testMonitor(t, nil)}
 		start := time.Now()
-		_, _, err := dl.Dial(context.Background(), decision(t, "203.0.113.10:443", all...))
+		_, _, err := dl.Dial(context.Background(), decision(t, "203.0.113.10:443", all...), time.Time{})
 		el := time.Since(start)
 		var de *DialError
 		if !errors.As(err, &de) || de.Type != ErrTimeout {
@@ -471,7 +471,7 @@ func TestFailover(t *testing.T) {
 		n.reset()
 		dl.Timeout = 150 * time.Millisecond
 		start = time.Now()
-		_, _, err = dl.Dial(context.Background(), decision(t, "203.0.113.10:443", all...))
+		_, _, err = dl.Dial(context.Background(), decision(t, "203.0.113.10:443", all...), time.Time{})
 		if !errors.As(err, &de) || de.Type != ErrTimeout || len(n.log()) != 1 {
 			t.Fatalf("short budget: %v dials %v", err, n.log())
 		}

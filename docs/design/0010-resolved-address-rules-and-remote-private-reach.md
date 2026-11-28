@@ -687,9 +687,9 @@ optional input, and never resolves a name itself.
   direct route the dial set and the address verdict for each address of
   it, by class. `self` stays unknown to a check that reads only the file
   ([0009 D8][d9-8]). For a `bind_private` rule it says that private
-  addresses are bound only when a default route alone covers them: the
-  route is known only at dial time, so neither `cuttle explain` nor
-  Test a URL queries it.
+  addresses are bound only when a default route alone covers them or no
+  route does (`RouteDefault` or `RouteNone`, D6): the route is known only
+  at dial time, so neither `cuttle explain` nor Test a URL queries it.
 - **`cuttle explain`** ([0006 D3][d6-3]) gains `--address IP`, repeatable,
   which supplies addresses without DNS, and `--resolve`, which makes one
   lookup through the system resolver, the same `Network` that
@@ -703,14 +703,14 @@ optional input, and never resolves a name itself.
   rule        default (proxy.default), when no address is in a resolved_cidrs prefix
   action      direct
   interfaces  uplink (proxy.interfaces); public addresses only
-  address     after resolution: public allowed; loopback, self, private, unusable refused
+  address     checked after resolution; allows public addresses
 
   $ cuttle explain --address 10.20.0.5 --address 2001:db8::5 https://app.example.net/
   target      app.example.net:443 (connect, local client)
   lookup      given: 10.20.0.5, 2001:db8::5
   rule        pac-direct (#5), 10.20.0.5 in 10.20.0.0/16
   action      direct (allow_private, bind_private)
-  interfaces  office-eth, office-wifi (rule pac-direct); public addresses, and private ones only a default route covers
+  interfaces  office-eth, office-wifi (rule pac-direct); public addresses, and private ones that only a default route or no route covers
   address     dial 10.20.0.5: allowed, private address
   ```
 
@@ -1217,9 +1217,9 @@ Resolved-address rules:
 | R7 | An upstream rule with `resolved_cidrs`: a name in range reaches the recording upstream with the client's raw target, one local lookup, and zero direct dials; a name matched by an earlier name rule makes no lookup. | `TestResolvedUpstreamRoute` |
 | R8 | A plain-HTTP connection pooled under an address rule with `allow_private` is not reused, after the name's answer changes, by a request to the same host and port that the default decides under the same interface list. | `TestResolvedPools` |
 | R9 | Under a rule with `interfaces = ["eth-a", "eth-b"]` (cases a–e) or `["eth-a", "wifi"]` (case f): (a) without `bind_private`, a matched private address is dialed unbound and no route query is made; with `bind_private`: (b) an address whose most specific route is the default route is dialed bound to `eth-a`, fails over to `eth-b` on `ENETUNREACH`, and logs `skipped=eth-a:unreachable`; (c) an address with a more specific route through an interface that no definition matches, as a `utun` would be, is dialed unbound with no bound dial; (d) a failed route query gives the same unbound dial; (e) with `eth-a` `link_down` and its specific route withdrawn, so that the query returns the default route, the address is bound to `eth-b` and connects, while with neither interface online it gets `503 no_interface` and no dial; (f) an on-link address whose specific route is through `wifi` is dialed unbound, with no `eth-a` dial, and `interface_state{interface="eth-a",state="demoted"}` stays 0. A `self` address stays unbound in every case. | `TestBindPrivate` |
-| R10 | `config.Explain` without addresses names the first rule that needs a lookup and the no-match decision; with addresses it names the matched address, prefix, dial set, and verdicts, and for a `bind_private` rule says that private addresses are bound only when a default route alone covers them, with no route query; with an injected lookup it resolves once. `cuttle explain --address` prints the D9 lines; `--address` or `--resolve` with an IP-literal target, or both together, exit 2. Test a URL renders "Resolves to" results on `GET` with zero lookups, and the "Look up" post resolves once through the instance's `Network`. | T0 `TestExplainResolved`; T1 `TestExplainCommand`, `TestAdminTestURLResolved` |
+| R10 | `config.Explain` without addresses names the first rule that needs a lookup and the no-match decision; with addresses it names the matched address, prefix, dial set, and verdicts; with an injected lookup it resolves once. The `bind_private` clause moved to R14, which stage D checks (OI-0006 AF-R2). `cuttle explain --address` prints the D9 lines; `--address` or `--resolve` with an IP-literal target, or both together, exit 2. Test a URL renders "Resolves to" results on `GET` with zero lookups, and the "Look up" post resolves once through the instance's `Network`. | T0 `TestExplainResolved`; T1 `TestExplainCommand`, `TestAdminTestURLResolved` |
 | R11 | The rule editor round-trips `resolved_cidrs` through review and save in canonical order; a paste of 600 prefixes saves as one list and the input shows its count; the rules chain shows "resolves to" chips; `TestFormCoverage` lists the key. | T0 `TestFormCoverage`; T1 `TestAdminRuleResolved`; T2 `scripts/admin-check` with the W26 flow extended by a pasted prefix list |
-| R14 | `bind_private` on a non-`direct` rule and on a rule without its own `interfaces` fail with their key path and line, and the [0008 D6][d8-6] list warning is absent for a rule with `bind_private`. The rule editor round-trips the key, enabled only with "Only these interfaces", and the chain shows the "bind private" badge; `TestFormCoverage` lists the key. | T0 `TestConfigBindPrivate`, `TestFormCoverage`; T1 `TestAdminBindPrivate`; T2 `scripts/admin-check` |
+| R14 | `bind_private` on a non-`direct` rule and on a rule without its own `interfaces` fail with their key path and line, and the [0008 D6][d8-6] list warning is absent for a rule with `bind_private`. `config.Explain` for a `bind_private` rule says that private addresses are bound only when a default route alone covers them or no route does, with no route query (from R10). The rule editor round-trips the key, enabled only with "Only these interfaces", and the chain shows the "bind private" badge; `TestFormCoverage` lists the key. | T0 `TestConfigBindPrivate`, `TestExplainBindPrivate`, `TestFormCoverage`; T1 `TestAdminBindPrivate`; T2 `scripts/admin-check` |
 | R15 | The darwin reply decoder of OS-9 classifies canned `RTM_GET` replies: the IPv4 and IPv6 default routes, with an absent and with a zero mask, as `RouteDefault`; an on-link clone (`RTF_HOST`, `RTF_LLINFO`, `RTF_WASCLONED`, a link-layer gateway) as `RouteSpecific`; a gateway clone (`RTF_HOST`, `RTF_GATEWAY`, `RTF_WASCLONED`, `RTF_IFSCOPE`, no mask) as `RouteDefault` when the canned default reply has the same gateway and `rtm_index`, and as `RouteSpecific` when either differs or the default query returns `ESRCH`; a network route with a mask as `RouteSpecific`; `ESRCH` as `RouteNone`; and a truncated reply as an error. On darwin, a real query for `127.0.0.1` returns `RouteSpecific` with `lo0`'s index and sends no packet. | T0 `TestRouteReply` (darwin); T1 `TestRoutesSystem` (darwin) |
 | R16 | A configuration with `bind_private` makes `proxy.New` fail when `Deps.Routes` is nil, and a reload that adds `bind_private` to a proxy built without `Routes` is refused, the running configuration stays, and the cause appears in `last_reload_error`, as [0008 I13][d8-ac] does for interface definitions. | `TestReloadBindPrivate` |
 | R12 | Decision lines carry `lookup` and `resolved` between `skipped` and `outcome` only when they apply, and lines of a configuration without address rules are unchanged. | T0 `TestDecisionLogResolved` |

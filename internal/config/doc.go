@@ -107,6 +107,7 @@ type DocRule struct {
 	Hosts         Opt[[]string]
 	Domains       Opt[[]string]
 	CIDRs         Opt[[]string]
+	ResolvedCIDRs Opt[[]string]
 	Ports         Opt[[]int64]
 	Action        string
 	AllowLoopback Opt[bool]
@@ -187,6 +188,7 @@ func docOf(raw map[string]any) *Doc {
 			Hosts:         optStrings(m, "hosts"),
 			Domains:       optStrings(m, "domains"),
 			CIDRs:         optStrings(m, "cidrs"),
+			ResolvedCIDRs: optStrings(m, "resolved_cidrs"),
 			Ports:         optInts(m, "ports"),
 			AllowLoopback: optBool(m, "allow_loopback"),
 			AllowPrivate:  optBool(m, "allow_private"),
@@ -292,6 +294,7 @@ func (r DocRule) clone() DocRule {
 	r.Hosts = cloneList(r.Hosts)
 	r.Domains = cloneList(r.Domains)
 	r.CIDRs = cloneList(r.CIDRs)
+	r.ResolvedCIDRs = cloneList(r.ResolvedCIDRs)
 	r.Ports = cloneList(r.Ports)
 	r.Interfaces = cloneList(r.Interfaces)
 	return r

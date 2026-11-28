@@ -7,6 +7,7 @@ package admin
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"errors"
 	"html/template"
@@ -68,6 +69,9 @@ type Backend interface {
 	// iface.Source, as cuttle interfaces does; it never runs another
 	// program (design 0009 D3.6, 0008 D15).
 	Interfaces() ([]iface.Link, error)
+	// Lookup resolves a name once through the instance's own Network, for
+	// "Look up" of Test a URL; it never connects (design 0010 D9).
+	Lookup(ctx context.Context, host string) ([]netip.Addr, error)
 }
 
 // securityHeaders go on every response (design 0005 D5).

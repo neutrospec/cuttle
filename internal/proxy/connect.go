@@ -20,7 +20,7 @@ const connectEstablished = "HTTP/1.1 200 Connection established\r\n\r\n"
 // connectDirect dials the target, writes the exact 200, and relays bytes,
 // starting with any bytes the client pipelined after its head.
 func (p *Proxy) connectDirect(w http.ResponseWriter, r *http.Request, ex *exchange) {
-	server, info, err := ex.snap.dialer.Dial(r.Context(), ex.d)
+	server, info, err := ex.snap.dialer.Dial(r.Context(), ex.d, ex.lookupStart)
 	if err != nil {
 		p.dialFailure(w, ex, err)
 		return

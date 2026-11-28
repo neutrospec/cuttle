@@ -80,8 +80,9 @@ action = "block"
 [[rule]]
 name = "lan"
 note = "NAS and printers"
-hosts = ["nas.lan"]
+hosts = ["nas.home.arpa"]
 cidrs = ["192.168.0.0/16", "fd00::/8"]
+resolved_cidrs = ["10.20.0.0/16", "2001:db8::/32"]
 ports = [80, 443, 8443]
 action = "direct"
 allow_loopback = false

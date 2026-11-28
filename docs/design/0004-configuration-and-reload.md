@@ -124,6 +124,7 @@ Local clients have no port policy.
 | `hosts` | array of names | `[]` | Exact names ([0002 D4][d2-4]) |
 | `domains` | array of names | `[]` | Names and their subdomains |
 | `cidrs` | array of CIDR | `[]` | IP-literal targets |
+| `resolved_cidrs` | array of CIDR | `[]` | Address condition: names whose looked-up addresses fall inside, and IP-literal targets inside; a name that reaches it is looked up once ([0010 D2][d10-2]) |
 | `ports` | array of integers | `[]` | Port condition; empty means any port |
 | `action` | action | required | `direct`, `block`, or `upstream:<name>` |
 | `allow_loopback` | boolean | `false` | `direct` only: local clients may reach loopback addresses, and names that resolve to this Mac's own addresses ([0003 D11][d3-11]) |
@@ -131,8 +132,12 @@ Local clients have no port policy.
 | `interfaces` | array of interface names | none | `direct` only: this rule's interface list, which replaces `proxy.interfaces` ([0008 D6][d8-6]) |
 | `note` | string | none | One line for the operator, at most 120 characters ([0009 D6][d9-6]) |
 
-All rule keys apply on reload. [0010](0010-resolved-address-rules-and-remote-private-reach.md), proposed in TASK-0027,
-adds `resolved_cidrs`, `allow_remote_private`, and `bind_private`.
+All rule keys apply on reload. [0010](0010-resolved-address-rules-and-remote-private-reach.md) also proposes
+`allow_remote_private` and `bind_private`, which later stages add.
+
+`resolved_cidrs` (added by TASK-0029) is refused as an unknown key by every
+binary released before it, so the release notes of the first version with
+it say so for operators who downgrade, as for `note`.
 
 `note` (added by TASK-0018, [0009 D6][d9-6]) is at most 120 characters,
 counted as Unicode code points, with no control character (U+0000 to
@@ -180,16 +185,17 @@ Errors:
   UI's page that adds one is `/rules/new`, `/upstreams/new`, or
   `/interfaces/new`, so an entity of that name would have no editor
   ([0009 D7][d9-7]).
-- A rule with none of `hosts`, `domains`, `cidrs`, or `ports`, judged by
-  the entries the lists hold, and any of these keys set to an empty list,
-  which would otherwise widen the rule. A catch-all belongs in `default`.
+- A rule with none of `hosts`, `domains`, `cidrs`, `resolved_cidrs`, or
+  `ports`, judged by the entries the lists hold, and any of these keys set
+  to an empty list, which would otherwise widen the rule. A catch-all
+  belongs in `default`.
 - A pattern that is not a lowercase ASCII name in the D3 syntax of
   [0002][d2-3], such as `*.example.com`, `.example.com`, a U-label, or an IP
   address in `hosts` or `domains`. The message suggests the correct field
   or the A-label form.
 - An invalid CIDR, or a CIDR with host bits set.
 - An IPv4-mapped CIDR, such as `::ffff:10.8.0.1/128` or `::ffff:0:0/96`, in
-  `proxy.remote.sources` or a rule's `cidrs`. Peers and targets are
+  `proxy.remote.sources` or a rule's `cidrs` or `resolved_cidrs`. Peers and targets are
   compared in plain IPv4 form, so it would never match. The message
   suggests the IPv4 prefix, such as `10.8.0.1/32`, and an IP address given
   where a CIDR belongs gets the same plain form in its suggestion.
@@ -222,7 +228,22 @@ Warnings, printed by `cuttle check` and the settings page:
 
 - A later rule repeats a pattern of an earlier rule whose port condition
   covers the later rule's ports, because it has no `ports` or a superset.
-  That entry of the later rule can never match.
+  That entry of the later rule can never match. For prefixes the check is
+  containment, not only equality: a `cidrs` entry inside an earlier
+  rule's `cidrs` or `resolved_cidrs` entry, and a `resolved_cidrs` entry
+  inside an earlier rule's `resolved_cidrs` entry ([0010 D11][d10-11]).
+- A rule after a rule whose only condition is `ports` that cover the later
+  rule's ports can never match.
+- Within one rule, a `resolved_cidrs` entry equal to or inside another
+  entry of the list, and a `cidrs` entry inside a `resolved_cidrs` entry,
+  change nothing. These warnings and the repeats above are capped at 20 per
+  rule and key, followed by one line `… and N more`.
+- On a `direct` rule, a `resolved_cidrs` entry that is entirely
+  `unusable`, entirely `private` without `allow_private`, or entirely
+  `loopback` without `allow_loopback`, whose names the dial refuses; and in
+  any rule a `resolved_cidrs` entry that matches every address of a
+  family, such as `0.0.0.0/0` or `::/0`, or holds every NAT64 address,
+  such as `64:ff9b::/96` ([0010 D11][d10-11]).
 - `proxy.remote.sources` contains `0.0.0.0/0` or `::/0`, which admits every
   address that can reach a non-loopback listener.
 - An upstream that no action uses.
@@ -403,6 +424,8 @@ The target always exists, holding the old or the new content.
   `curl http://localhost:3000` fail and gave local clients less reach than
   no proxy; ports are limited for remote clients only.
 
+[d10-2]: 0010-resolved-address-rules-and-remote-private-reach.md#d2-address-conditions-resolved_cidrs
+[d10-11]: 0010-resolved-address-rules-and-remote-private-reach.md#d11-validation
 [d2-3]: 0002-proxy-core-and-routing.md#d3-authority-normalization
 [d2-4]: 0002-proxy-core-and-routing.md#d4-rules-and-evaluation-order
 [d2-5]: 0002-proxy-core-and-routing.md#d5-actions-and-forwarding

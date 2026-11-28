@@ -380,6 +380,11 @@ func runningDoc(c *config.Config) *config.Doc {
 			cidrs = append(cidrs, p.String())
 		}
 		dr.CIDRs = list(cidrs)
+		var resolved []string
+		for _, p := range r.Resolved.Prefixes() {
+			resolved = append(resolved, p.String())
+		}
+		dr.ResolvedCIDRs = list(resolved)
 		if len(r.Ports) > 0 {
 			ports := make([]int64, len(r.Ports))
 			for i, p := range r.Ports {

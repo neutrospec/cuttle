@@ -1,0 +1,9 @@
+# warn: 8 rule[1].resolved_cidrs[2]: "169.254.0.0/16" is unusable, so names that resolve there are always refused
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[rule]]
+name = "office"
+resolved_cidrs = ["203.0.113.0/24", "169.254.0.0/16"]
+action = "direct"

@@ -66,7 +66,24 @@ func (s *Server) funcs() template.FuncMap {
 		},
 		"routeHref": routeHref,
 		"hostOf":    hostOfTarget,
+		"longList":  longList,
 	}
+}
+
+// longListAt is the number of entries above which a list input shows its
+// count and first entries and edits as its text area, without chips
+// (design 0010 D12).
+const longListAt = 50
+
+// longList returns the count line of a list input with more than
+// longListAt entries, such as "600 entries: 10.20.0.0/16, 172.16.4.0/24,
+// 198.51.100.0/24, …", and "" for a shorter list.
+func longList(value string) string {
+	l := splitList(value)
+	if len(l) <= longListAt {
+		return ""
+	}
+	return formatNum(int64(len(l))) + " entries: " + strings.Join(l[:3], ", ") + ", …"
 }
 
 // formatBytes prints a byte count in binary units with one decimal.

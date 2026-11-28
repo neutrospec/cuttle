@@ -1,4 +1,4 @@
-# want: 5 rule[1]: has none of hosts, domains, cidrs, or ports
+# want: 5 rule[1]: has none of hosts, domains, cidrs, resolved_cidrs, or ports
 name = "cuttle-test"
 [proxy]
 default = "direct"

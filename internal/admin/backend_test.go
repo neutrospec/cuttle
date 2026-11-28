@@ -1,6 +1,8 @@
 package admin
 
 import (
+	"context"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"github.com/neutrospec/cuttle/internal/control"
 	"github.com/neutrospec/cuttle/internal/iface"
 	"github.com/neutrospec/cuttle/internal/stats"
+	"github.com/neutrospec/cuttle/internal/testenv"
 )
 
 // fakeConfig is a valid configuration for the fake backend.
@@ -62,6 +65,9 @@ type fakeBackend struct {
 	linksErr error
 	// linkReads counts the reads of the interface table.
 	linkReads int
+	// net is the instance's Network, which answers Lookup and records
+	// each lookup (design 0010 D9).
+	net *testenv.Net
 }
 
 func newFakeBackend(t *testing.T) *fakeBackend {
@@ -70,7 +76,7 @@ func newFakeBackend(t *testing.T) *fakeBackend {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	b := &fakeBackend{t: t, path: filepath.Join(dir, "config.toml")}
+	b := &fakeBackend{t: t, path: filepath.Join(dir, "config.toml"), net: testenv.NewNet()}
 	if err := os.WriteFile(b.path, []byte(fakeConfig), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -152,6 +158,11 @@ func (b *fakeBackend) reloadCount() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.reloads
+}
+
+// Lookup resolves through the instance's test network.
+func (b *fakeBackend) Lookup(ctx context.Context, host string) ([]netip.Addr, error) {
+	return b.net.LookupNetIP(ctx, host)
 }
 
 // Interfaces returns the injected interface table.

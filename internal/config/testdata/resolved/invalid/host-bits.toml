@@ -1,0 +1,10 @@
+# want: 8 rule[1].resolved_cidrs[1]: CIDR "10.20.0.5/16" has host bits set; use "10.20.0.0/16"
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[rule]]
+name = "office"
+resolved_cidrs = ["10.20.0.5/16"]
+action = "direct"
+allow_private = true

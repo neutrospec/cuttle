@@ -21,6 +21,10 @@ const (
 	OutcomesTotal            = "outcomes_total"
 	BytesTotal               = "bytes_total"
 	UpstreamOutcomesTotal    = "upstream_outcomes_total"
+	// DecisionLookupsTotal counts decision lookups by result: ok,
+	// not_found, no_address, timeout, error, or canceled (design 0010
+	// D10).
+	DecisionLookupsTotal = "decision_lookups_total"
 	// UpstreamState is a gauge per upstream and state: 1 for the current
 	// state, 0 for the others (design 0003 D8).
 	UpstreamState = "upstream_state"

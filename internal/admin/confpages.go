@@ -2,10 +2,12 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"html/template"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,6 +32,7 @@ func (s *Server) addConfigPages(handle func(string, http.HandlerFunc)) {
 	s.addUpstreamOps()
 	s.addRouteOp()
 	handle("GET /rules", s.authed(0, s.getRules))
+	handle("POST /rules/lookup", s.authed(maxFormBytes, s.getRules))
 	handle("GET /rules/{name}", s.authed(0, s.getRule))
 	handle("GET /upstreams", s.authed(0, s.getUpstreams))
 	handle("GET /upstreams/{name}", s.authed(0, s.getUpstream))
@@ -218,6 +221,21 @@ func domainsHref(key, value string) string {
 type testView struct {
 	Input  string
 	Remote bool
+	// Addrs is the "Resolves to" input: addresses the operator gives, or
+	// that "Look up" found, so that a later test uses them without a
+	// lookup (design 0010 D9).
+	Addrs string
+	// Lookup is the lookup line: where a lookup is needed and that it was
+	// not made, the addresses given or looked up, or the lookup's
+	// failure. Resolved lists the addresses with the one that matched
+	// the deciding rule's address condition marked, and LookedUp reports
+	// that "Look up" made the lookup.
+	Lookup   string
+	Resolved []resolvedAddr
+	LookedUp bool
+	// in is what the explanation decided with, for the editor's own
+	// test of the draft rule.
+	in testQuery
 	// Err says why the target was refused, Fix that the draft has errors,
 	// and Note how a bare host was read.
 	Err  string
@@ -253,6 +271,91 @@ type testUpstream struct {
 	State               upState
 }
 
+// resolvedAddr is one address of the target with its mark.
+type resolvedAddr struct {
+	Addr    string
+	Matched bool
+}
+
+// testQuery is the operator's input of Test a URL beside the target: the
+// client class, the "Resolves to" addresses, and whether "Look up" asked
+// for one lookup through the running instance's Network. A GET never
+// sets lookup (design 0010 D9).
+type testQuery struct {
+	remote bool
+	addrs  string
+	lookup bool
+	// ctx bounds the lookup; it is the request's context.
+	ctx context.Context
+	// looked, found, and failure hold the lookup's result once made, so
+	// that the editor's own test reuses it.
+	looked  bool
+	found   []netip.Addr
+	failure error
+}
+
+// postedTest reads the test fields of a posted form: the client class,
+// the "Resolves to" addresses, and whether "Look up" asked for a lookup,
+// with ?lookup=1 on the post (design 0010 D9).
+func postedTest(r *http.Request) testQuery {
+	return testQuery{remote: r.PostForm.Get("source") == "remote", addrs: r.PostForm.Get("addrs"),
+		lookup: r.Method == http.MethodPost && r.URL.Query().Get("lookup") == "1", ctx: r.Context()}
+}
+
+// maxResolvesTo bounds the addresses of "Resolves to".
+const maxResolvesTo = 64
+
+// parseResolvesTo reads the "Resolves to" input: IP addresses separated by
+// spaces, commas, or new lines.
+func parseResolvesTo(text string) ([]netip.Addr, error) {
+	var out []netip.Addr
+	for _, f := range splitList(text) {
+		a, err := netip.ParseAddr(strings.Trim(f, "[]"))
+		if err != nil {
+			return nil, errors.New("Resolves to: " + strconv.Quote(f) + " is not an IP address")
+		}
+		out = append(out, a)
+	}
+	if len(out) > maxResolvesTo {
+		return nil, errors.New("Resolves to: give at most " + strconv.Itoa(maxResolvesTo) + " addresses")
+	}
+	return out, nil
+}
+
+// lookupHint says how to give a test its addresses.
+const lookupHint = "; give addresses in Resolves to, or press Look up"
+
+// explain explains target for the page with the query's addresses: the
+// "Resolves to" addresses, or one lookup through the instance's Network
+// bounded by proxy.connect_timeout (design 0010 D9).
+func (s *Server) explain(cfg *config.Config, target string, src policy.SourceClass, q *testQuery) (config.Explanation, error) {
+	if q.lookup {
+		ctx := q.ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		ctx, cancel := context.WithTimeout(ctx, cfg.Proxy.ConnectTimeout)
+		defer cancel()
+		e, err := config.ExplainLookup(ctx, cfg, target, src, func(ctx context.Context, host string) ([]netip.Addr, error) {
+			addrs, err := s.backend.Lookup(ctx, host)
+			q.looked, q.found, q.failure = true, addrs, err
+			return addrs, err
+		})
+		q.lookup = false // one lookup per request, also for the editor's own test
+		return e, err
+	}
+	if q.looked {
+		return config.ExplainLookup(context.Background(), cfg, target, src, func(context.Context, string) ([]netip.Addr, error) {
+			return q.found, q.failure
+		})
+	}
+	addrs, err := parseResolvesTo(q.addrs)
+	if err != nil {
+		return config.Explanation{}, err
+	}
+	return config.Explain(cfg, target, src, addrs)
+}
+
 // testInput reads the operator's input of Test a URL: what `cuttle
 // explain` accepts, and a bare host or IP address, which is read as
 // https://<host> with a note that says so (design 0009 D8).
@@ -276,20 +379,33 @@ func testInput(in string) (target, note string) {
 	return in, ""
 }
 
-// explainView explains input against cfg for the page.
-func (s *Server) explainView(cfg *config.Config, input string, remote bool, st control.Status) *testView {
-	tv := &testView{Input: input, Remote: remote}
+// explainView explains input against cfg for the page, with the
+// addresses of q.
+func (s *Server) explainView(cfg *config.Config, input string, q testQuery, st control.Status) *testView {
+	tv := &testView{Input: input, Remote: q.remote, Addrs: q.addrs}
 	target, note := testInput(input)
 	src := policy.SourceLocal
-	if remote {
+	if q.remote {
 		src = policy.SourceRemote
 	}
-	e, err := config.Explain(cfg, target, src)
+	e, err := s.explain(cfg, target, src, &q)
+	tv.in = q
 	if err != nil {
 		tv.Err = err.Error()
 		return tv
 	}
 	tv.Note = note
+	tv.LookedUp = e.LookedUp
+	if tv.Lookup = e.LookupText(); e.NoMatch {
+		tv.Lookup += lookupHint
+	}
+	for _, a := range e.Addresses {
+		tv.Resolved = append(tv.Resolved, resolvedAddr{Addr: a.String(), Matched: slices.Contains(e.Decision.Matched, a)})
+	}
+	if e.LookedUp && e.LookupFailure == nil {
+		// The next test uses these addresses without a lookup.
+		tv.Addrs = joinAddrList(e.Addresses)
+	}
 	kind := "tunnel"
 	if e.Kind == policy.KindHTTP {
 		kind = "plain HTTP"
@@ -319,6 +435,13 @@ func (s *Server) explainView(cfg *config.Config, input string, remote bool, st c
 		tv.Head = append(tv.Head, rich("`remote-direct` blocks it without `proxy.remote.allow_direct`")...)
 	default:
 		tv.Head = []seg{{Text: "Rule " + strconv.Itoa(e.RuleIndex) + ", "}, {Text: e.Rule, Code: true}}
+		if e.MatchedAddr.IsValid() {
+			tv.Head = append(tv.Head, seg{Text: ", by address: "}, seg{Text: e.MatchedAddr.String(), Code: true},
+				seg{Text: " in "}, seg{Text: e.MatchedPrefix.String(), Code: true})
+		}
+	}
+	if e.NoMatch {
+		tv.Head = append(tv.Head, seg{Text: ", when no address is in a "}, seg{Text: "resolved_cidrs", Code: true}, seg{Text: " prefix"})
 	}
 	switch e.Action {
 	case policy.ActionUpstream:
@@ -340,24 +463,30 @@ func (s *Server) explainView(cfg *config.Config, input string, remote bool, st c
 		tv.Direct = strings.Join(flags, ", ")
 		tv.Interfaces = e.InterfacesText()
 		tv.Address = e.AddressText()
-		tv.Refused = e.Address != nil && e.Address.Literal && !e.Address.Allowed
+		tv.Refused = e.Address.Refused()
 	case policy.ActionBlock:
 		tv.Answer = "403, no lookup and no connection"
+		if e.LookupAt > 0 {
+			// A name reaches an address rule before the block (design
+			// 0010 D2).
+			tv.Answer = "403 after one lookup, and no connection"
+		}
 	}
 	return tv
 }
 
 // ruleTestView is the editor's test (design 0009 D3.4): the chain's
 // decision on the candidate and whether the draft rule, the rule at
-// index entity of the candidate, matches the target by itself.
-func (s *Server) ruleTestView(d *draft, input string, remote bool) *testView {
+// index entity of the candidate, matches the target by itself, with the
+// same addresses (design 0010 D9).
+func (s *Server) ruleTestView(d *draft, input string, q testQuery) *testView {
 	if strings.TrimSpace(input) == "" {
 		return nil
 	}
 	if d.candCfg == nil || d.entity < 1 || d.entity > len(d.candCfg.Rules) {
-		return &testView{Input: input, Remote: remote, Fix: true, Editor: true}
+		return &testView{Input: input, Remote: q.remote, Addrs: q.addrs, Fix: true, Editor: true}
 	}
-	tv := s.explainView(d.candCfg, input, remote, s.backend.Status())
+	tv := s.explainView(d.candCfg, input, q, s.backend.Status())
 	tv.Editor = true
 	if tv.Err != "" {
 		return tv
@@ -365,7 +494,15 @@ func (s *Server) ruleTestView(d *draft, input string, remote bool) *testView {
 	target, _ := testInput(input)
 	t, kind, _ := config.ParseTarget(target)
 	draft := d.candCfg.Rules[d.entity-1]
-	alone := policy.New(policy.Settings{Rules: []policy.Rule{draft}}).Decide(t, kind, policy.SourceLocal)
+	var lookup policy.Lookup
+	switch in := tv.in; {
+	case in.looked:
+		lookup = func() ([]netip.Addr, error) { return in.found, in.failure }
+	case strings.TrimSpace(in.addrs) != "":
+		addrs, _ := parseResolvesTo(in.addrs)
+		lookup = func() ([]netip.Addr, error) { return addrs, nil }
+	}
+	alone := policy.New(policy.Settings{Rules: []policy.Rule{draft}}).Decide(t, kind, policy.SourceLocal, lookup)
 	tv.Self = alone.RuleIndex == 1
 	if tv.Self && tv.MatchPos > 0 && tv.MatchPos < d.entity {
 		tv.Shadow = []seg{{Text: "Rule " + strconv.Itoa(tv.MatchPos) + ", "}, {Text: tv.MatchName, Code: true}, {Text: ", matches first."}}
@@ -388,4 +525,13 @@ func (s *Server) ifListChoice(f *form, d *config.Doc, unset, unsetLabel, empty s
 	}
 	v.Errors, v.Warnings = nil, nil
 	return v
+}
+
+// joinAddrList writes addresses as the "Resolves to" input takes them.
+func joinAddrList(list []netip.Addr) string {
+	out := make([]string, len(list))
+	for i, a := range list {
+		out[i] = a.String()
+	}
+	return strings.Join(out, " ")
 }

@@ -175,6 +175,14 @@ numbers, applies it through the same review, and restores the previous
 version. The pages are rendered on the server; one same-origin script
 adds dialogs and other conveniences, and every page works without it.
 
+A rule can also match names by their looked-up addresses with
+`resolved_cidrs`, as the `dnsResolve` conditions of a proxy auto-config
+file do; a name that reaches such a rule is looked up once, and a direct
+route dials only the addresses that matched
+([design 0010](docs/design/0010-resolved-address-rules-and-remote-private-reach.md),
+stage A). `cuttle explain --address` and `--resolve`, and "Resolves to"
+and "Look up" in Test a URL, show how such a name routes.
+
 Only the Host values `127.0.0.1:<port>` and `localhost:<port>` are
 served. `cuttle status` shows whether the admin listener is listening,
 unavailable with the bind error, or disabled. Sessions live in memory

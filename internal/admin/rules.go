@@ -37,6 +37,7 @@ var ruleFormFields = []formField{
 	{Name: "domains", Key: "domains", Label: "Domains", Kind: fieldList},
 	{Name: "hosts", Key: "hosts", Label: "Hosts", Kind: fieldList},
 	{Name: "cidrs", Key: "cidrs", Label: "CIDRs", Kind: fieldList},
+	{Name: "resolved_cidrs", Key: "resolved_cidrs", Label: "Resolved CIDRs", Kind: fieldList},
 	{Name: "ports", Key: "ports", Label: "Ports", Kind: fieldPorts},
 	{Name: "action", Key: "action", Label: "Route", Kind: fieldChoice, Options: []choiceOption{
 		{Value: "direct", Fields: []string{"allow_loopback", "allow_private"}},
@@ -89,7 +90,8 @@ func ruleValues(r config.DocRule) map[string]string {
 	}
 	return map[string]string{
 		"name": r.Name, "note": r.Note.V, "domains": strings.Join(r.Domains.V, "\n"), "hosts": strings.Join(r.Hosts.V, "\n"),
-		"cidrs": strings.Join(r.CIDRs.V, "\n"), "ports": optInts(r.Ports), "action": route.Action, "upstream": route.Upstream,
+		"cidrs": strings.Join(r.CIDRs.V, "\n"), "resolved_cidrs": strings.Join(r.ResolvedCIDRs.V, "\n"),
+		"ports": optInts(r.Ports), "action": route.Action, "upstream": route.Upstream,
 		"allow_loopback": optBool(r.AllowLoopback), "allow_private": optBool(r.AllowPrivate),
 		"ifaces": ifaces, "ifaces_list": strings.Join(r.Interfaces.V, "\n"), "position": "",
 	}
@@ -122,6 +124,7 @@ func editRuleForm(r config.DocRule, f *form, d *config.Doc) config.DocRule {
 	r.Domains = f.List("domains", r.Domains)
 	r.Hosts = f.List("hosts", r.Hosts)
 	r.CIDRs = f.List("cidrs", r.CIDRs)
+	r.ResolvedCIDRs = f.List("resolved_cidrs", r.ResolvedCIDRs)
 	r.Ports = f.Ports("ports", r.Ports)
 	if opt, changed := f.Choice("action"); changed {
 		r.AllowLoopback, r.AllowPrivate = config.Opt[bool]{}, config.Opt[bool]{}
@@ -224,8 +227,12 @@ func (s *Server) addRuleOps() {
 		},
 		Test: func(s *Server, w http.ResponseWriter, r *http.Request, v session, d *draft) {
 			view := s.ruleEditView(r.Context(), d.doc, d.form)
-			view.TestInput, view.Remote = r.PostForm.Get("test"), r.PostForm.Get("source") == "remote"
-			view.Test = s.ruleTestView(d, view.TestInput, view.Remote)
+			q := postedTest(r)
+			view.TestInput, view.Remote, view.TestAddrs = r.PostForm.Get("test"), q.remote, q.addrs
+			view.Test = s.ruleTestView(d, view.TestInput, q)
+			if view.Test != nil {
+				view.TestAddrs = view.Test.Addrs
+			}
 			page := pageData{Title: "Rule", Token: v.csrf, Page: "rules", Data: &formPage{Form: d.form, View: view}}
 			if wantsFragment(r) {
 				s.renderFragment(w, http.StatusOK, "rule", "rule-test", page)
@@ -274,9 +281,11 @@ func (s *Server) addRuleOps() {
 			return s.rulesView(context.Background(), st, d, "", nil)
 		},
 		Test: func(s *Server, w http.ResponseWriter, r *http.Request, v session, d *draft) {
-			view := &rulesView{TestInput: r.PostForm.Get("test"), Remote: r.PostForm.Get("source") == "remote"}
+			q := postedTest(r)
+			view := &rulesView{TestInput: r.PostForm.Get("test"), Remote: q.remote, TestAddrs: q.addrs}
 			if d.candCfg != nil && strings.TrimSpace(view.TestInput) != "" {
-				view.Test = s.explainView(d.candCfg, view.TestInput, view.Remote, s.backend.Status())
+				view.Test = s.explainView(d.candCfg, view.TestInput, q, s.backend.Status())
+				view.TestAddrs = view.Test.Addrs
 			}
 			s.renderFragment(w, http.StatusOK, "rules", "rules-test", pageData{Title: "Rules", Token: v.csrf, Page: "rules",
 				Data: &formPage{Form: d.form, View: view}})
@@ -355,7 +364,7 @@ func (s *Server) ruleDeleteNotices(d *draft) []reviewNotice {
 		text = plain("This rule decided " + reqs + " (" + formatBytes(tot.Bytes()) + ") in the last 24 hours. ")
 	}
 	if target, pattern := patternTarget(r); target != "" {
-		if e, err := config.Explain(d.candCfg, target, policy.SourceLocal); err == nil {
+		if e, err := config.Explain(d.candCfg, target, policy.SourceLocal, nil); err == nil {
 			text = append(text, seg{Text: "After the delete, requests for "}, seg{Text: pattern, Code: true}, seg{Text: " take "})
 			if e.RuleIndex > 0 {
 				text = append(text, seg{Text: "rule " + strconv.Itoa(e.RuleIndex) + ", "}, seg{Text: e.Rule, Code: true})
@@ -389,6 +398,13 @@ func patternTarget(r config.DocRule) (target, pattern string) {
 			return "", ""
 		}
 		return addrPort(p.Addr(), port), r.CIDRs.V[0]
+	case len(r.ResolvedCIDRs.V) > 0:
+		// An IP literal in the prefix, which is its own resolved address.
+		p, err := netip.ParsePrefix(r.ResolvedCIDRs.V[0])
+		if err != nil {
+			return "", ""
+		}
+		return addrPort(p.Addr(), port), r.ResolvedCIDRs.V[0]
 	}
 	return "", ""
 }
@@ -417,14 +433,18 @@ type rulesView struct {
 	Test      *testView
 	TestInput string
 	Remote    bool
+	// TestAddrs is the "Resolves to" input (design 0010 D9).
+	TestAddrs string
 }
 
 // ruleRow is one rule of the chain.
 type ruleRow struct {
-	Pos, Total      int
-	Name, Note      string
-	Route           routeView
-	Patterns        []string
+	Pos, Total int
+	Name, Note string
+	Route      routeView
+	// Patterns are the first patterns as chips; resolved prefixes come
+	// after CIDRs and are marked "resolves to" (design 0010 D12).
+	Patterns        []chipView
 	More            int
 	Flags           []string
 	Warnings        []string
@@ -436,6 +456,12 @@ type ruleRow struct {
 	Mark   string
 	Delete *form
 	Href   string
+}
+
+// chipView is one pattern chip of the chain.
+type chipView struct {
+	Text     string
+	Resolved bool
 }
 
 // defaultRow is the end of the chain: the routes for local and remote
@@ -459,8 +485,11 @@ func (s *Server) rulesView(ctx context.Context, st confState, doc *config.Doc, q
 	for i, r := range doc.Rules {
 		row := ruleRow{Pos: i + 1, Total: len(doc.Rules), Name: r.Name, Note: r.Note.V, Route: routeOf(r.Action),
 			Warnings: warn[r.Name], Href: "/rules/" + r.Name}
-		pats := slices.Concat(r.Hosts.V, r.Domains.V, r.CIDRs.V)
-		row.Patterns = pats[:min(4, len(pats))]
+		pats := slices.Concat(r.Hosts.V, r.Domains.V, r.CIDRs.V, r.ResolvedCIDRs.V)
+		named := len(pats) - len(r.ResolvedCIDRs.V)
+		for k, pat := range pats[:min(4, len(pats))] {
+			row.Patterns = append(row.Patterns, chipView{Text: pat, Resolved: k >= named})
+		}
 		row.More = len(pats) - len(row.Patterns)
 		if len(r.Ports.V) > 0 {
 			row.Flags = append(row.Flags, "ports "+strings.ReplaceAll(optInts(r.Ports), "\n", ", "))
@@ -519,10 +548,16 @@ func (s *Server) rulesView(ctx context.Context, st confState, doc *config.Doc, q
 }
 
 // getRules serves the rules page (design 0009 D3.3), with ?q= as the
-// filter and ?test= and source= for Test a URL; a script request gets
-// only the test result.
+// filter and ?test=, source=, and addrs= for Test a URL; a script request
+// gets only the test result. POST /rules/lookup, the "Look up" of Test a
+// URL, serves the same page with one lookup of the target through the
+// instance's Network (design 0010 D9); its form carries the session's
+// CSRF token, which a GET never does.
 func (s *Server) getRules(w http.ResponseWriter, r *http.Request, _ string, v session) {
 	q := r.URL.Query()
+	if r.Method == http.MethodPost {
+		q = r.PostForm
+	}
 	st := s.confState()
 	var fm *form
 	if !st.readOnly {
@@ -530,13 +565,21 @@ func (s *Server) getRules(w http.ResponseWriter, r *http.Request, _ string, v se
 		vals, _ := op.Render(st.doc, "")
 		fm = newFormFrom(op, vals, "", st.file.Digest, "/rules")
 	}
-	input, remote := q.Get("test"), q.Get("source") == "remote"
+	// A GET never resolves: "Resolves to" gives the addresses, and only
+	// the "Look up" post makes a lookup (design 0010 D9).
+	input := q.Get("test")
+	tq := testQuery{remote: q.Get("source") == "remote", addrs: q.Get("addrs")}
+	if r.Method == http.MethodPost {
+		tq = postedTest(r)
+		tq.lookup = true
+	}
 	var tv *testView
 	if strings.TrimSpace(input) != "" {
-		tv = s.explainView(st.cfg, input, remote, s.backend.Status())
+		tv = s.explainView(st.cfg, input, tq, s.backend.Status())
+		tq.addrs = tv.Addrs
 	}
 	view := s.rulesView(r.Context(), st, st.doc, q.Get("q"), tv)
-	view.TestInput, view.Remote = input, remote
+	view.TestInput, view.Remote, view.TestAddrs = input, tq.remote, tq.addrs
 	page := pageData{Title: "Rules", Token: v.csrf, Page: "rules", Data: &formPage{Form: fm, View: view}}
 	if wantsFragment(r) {
 		s.renderFragment(w, http.StatusOK, "rules", "rules-test", page)
@@ -564,6 +607,7 @@ type ruleEditView struct {
 	Test           *testView
 	TestInput      string
 	Remote         bool
+	TestAddrs      string
 	Traffic        *ruleTraffic
 	TrafficLine    string
 	Delete         *form

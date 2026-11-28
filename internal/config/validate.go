@@ -160,9 +160,10 @@ type validator struct {
 }
 
 // patternIdx holds the written indexes of a rule's accepted hosts,
-// domains, and cidrs, parallel to the policy.Rule lists.
+// domains, cidrs, and resolved_cidrs, parallel to the policy.Rule lists
+// and to Resolved.Prefixes.
 type patternIdx struct {
-	hosts, domains, cidrs []int
+	hosts, domains, cidrs, resolved []int
 }
 
 // listenPath names the proxy.listen element of accepted listener i.
@@ -677,7 +678,8 @@ func (v *validator) rules(raw map[string]any, c *Config, upstreams map[string]bo
 	for _, te := range v.tables(raw, "rule") {
 		rm := te.m
 		base := elem("rule", te.i)
-		v.known(rm, base, "name", "note", "hosts", "domains", "cidrs", "ports", "action", "allow_loopback", "allow_private", "interfaces")
+		v.known(rm, base, "name", "note", "hosts", "domains", "cidrs", "resolved_cidrs", "ports", "action", "allow_loopback", "allow_private",
+			"interfaces")
 		v.note(rm, base)
 		r := policy.Rule{Name: "rule-" + strconv.Itoa(te.i+1)}
 		var at patternIdx
@@ -701,7 +703,7 @@ func (v *validator) rules(raw map[string]any, c *Config, upstreams map[string]bo
 
 		// An explicitly empty list would silently widen the rule, possibly to
 		// every destination with allow_loopback or allow_private.
-		for _, key := range []string{"hosts", "domains", "cidrs", "ports"} {
+		for _, key := range []string{"hosts", "domains", "cidrs", "resolved_cidrs", "ports"} {
 			if a, ok := rm[key].([]any); ok && len(a) == 0 {
 				v.errf(sub(base, key), "empty list; list at least one entry or remove the key")
 			}
@@ -733,12 +735,22 @@ func (v *validator) rules(raw map[string]any, c *Config, upstreams map[string]bo
 				at.cidrs = append(at.cidrs, e.i)
 			}
 		}
+		// The address condition takes the errors of cidrs (design 0010
+		// D11).
+		if _, has := rm["resolved_cidrs"]; has {
+			var list []netip.Prefix
+			for _, e := range v.cidrs(rm, base, "resolved_cidrs") {
+				list = append(list, e.p)
+				at.resolved = append(at.resolved, e.i)
+			}
+			r.Resolved = policy.CompileRanges(list)
+		}
 		if ports, ok := v.ports(rm, base, "ports"); ok {
 			r.Ports = ports
 		}
 		// Decided on the parsed lists, not on which keys are present.
-		if len(r.Hosts) == 0 && len(r.Domains) == 0 && len(r.CIDRs) == 0 && len(r.Ports) == 0 {
-			v.errf(base, "rule %q has none of hosts, domains, cidrs, or ports, so it would match every destination; a catch-all belongs in proxy.default", r.Name)
+		if len(r.Hosts) == 0 && len(r.Domains) == 0 && len(r.CIDRs) == 0 && r.Resolved.Len() == 0 && len(r.Ports) == 0 {
+			v.errf(base, "rule %q has none of hosts, domains, cidrs, resolved_cidrs, or ports, so it would match every destination; a catch-all belongs in proxy.default", r.Name)
 		}
 		if rt, ok := v.route(rm, base, "action", upstreams); ok {
 			r.Route = rt
@@ -830,37 +842,7 @@ func (v *validator) crossChecks(c *Config) {
 		}
 	}
 
-	// Patterns that a previous rule already catches on every port this rule
-	// names.
-	for j := range c.Rules {
-		later := &c.Rules[j]
-		at := v.ruleElems[j]
-		path := func(key string, k int) string { return elem(sub(elem("rule", v.ruleIdx[j]), key), k) }
-		for i := 0; i < j; i++ {
-			earlier := &c.Rules[i]
-			covers := len(earlier.Ports) == 0 ||
-				(len(later.Ports) > 0 && !slices.ContainsFunc(later.Ports, func(p uint16) bool { return !slices.Contains(earlier.Ports, p) }))
-			if !covers {
-				continue
-			}
-			for k, h := range later.Hosts {
-				if slices.Contains(earlier.Hosts, h) {
-					v.warnf(path("hosts", at.hosts[k]), "%q repeats rule %q, which matches first, so it can never match", h, earlier.Name)
-				}
-			}
-			for k, d := range later.Domains {
-				if slices.Contains(earlier.Domains, d) {
-					v.warnf(path("domains", at.domains[k]), "%q repeats rule %q, which matches first, so it can never match", d, earlier.Name)
-				}
-			}
-			for k, p := range later.CIDRs {
-				if slices.Contains(earlier.CIDRs, p) {
-					v.warnf(path("cidrs", at.cidrs[k]), "%q repeats rule %q, which matches first, so it can never match", p.String(), earlier.Name)
-				}
-			}
-		}
-	}
-
+	v.ruleWarnings(c)
 	v.interfaceWarnings(c)
 
 	// Upstreams that no action uses.
@@ -874,6 +856,172 @@ func (v *validator) crossChecks(c *Config) {
 		if u.Name != "" && !used[u.Name] {
 			v.warnf(sub(elem("upstream", v.upstreamIdx[i]), "name"), "upstream %q is not used by any action", u.Name)
 		}
+	}
+}
+
+// maxPatternWarnings caps the containment and shadowing warnings of one
+// rule and key (design 0010 D11).
+const maxPatternWarnings = 20
+
+// inside reports whether prefix p lies inside q, equal included.
+func inside(p, q netip.Prefix) bool { return q.Bits() <= p.Bits() && q.Contains(p.Addr()) }
+
+// covers reports whether earlier's port condition covers every port that
+// later's names, so that earlier is tried first for each of them.
+func covers(earlier, later *policy.Rule) bool {
+	return len(earlier.Ports) == 0 ||
+		(len(later.Ports) > 0 && !slices.ContainsFunc(later.Ports, func(p uint16) bool { return !slices.Contains(earlier.Ports, p) }))
+}
+
+// portsOnly reports a rule whose only condition is ports.
+func portsOnly(r *policy.Rule) bool {
+	return len(r.Hosts) == 0 && len(r.Domains) == 0 && len(r.CIDRs) == 0 && r.Resolved.Len() == 0
+}
+
+// ruleWarnings reports, for each rule, the warnings about its patterns
+// (design 0004 D4, 0010 D11): entries that change nothing within the rule,
+// a rule that an earlier ports-only rule makes unreachable, entries that an
+// earlier rule covering its ports already catches, resolved_cidrs entries
+// that the dial refuses, and catch-alls by address. Containment and
+// shadowing warnings are capped per rule and key.
+func (v *validator) ruleWarnings(c *Config) {
+	for j := range c.Rules {
+		later := &c.Rules[j]
+		at := v.ruleElems[j]
+		base := elem("rule", v.ruleIdx[j])
+		path := func(key string, k int) string { return elem(sub(base, key), k) }
+		count := map[string]int{}
+		capped := func(key string, k int, format string, args ...any) {
+			if count[key]++; count[key] <= maxPatternWarnings {
+				v.warnf(path(key, k), format, args...)
+			}
+		}
+		resolved := later.Resolved.Prefixes()
+
+		// Entries that change nothing within the rule.
+		for k, p := range resolved {
+			for m, q := range resolved {
+				switch {
+				case m < k && p == q:
+					capped("resolved_cidrs", at.resolved[k], "%q repeats an earlier entry of this rule, so it changes nothing", p.String())
+				case p != q && inside(p, q):
+					capped("resolved_cidrs", at.resolved[k], "%q is inside %q of this rule, so it changes nothing", p.String(), q.String())
+				default:
+					continue
+				}
+				break
+			}
+		}
+		for k, p := range later.CIDRs {
+			for _, q := range resolved {
+				if inside(p, q) {
+					capped("cidrs", at.cidrs[k], "%q is inside resolved_cidrs %q of this rule, so it changes nothing", p.String(), q.String())
+					break
+				}
+			}
+		}
+
+		// A rule after a rule whose only condition is ports covering its
+		// own ports can never be reached.
+		for i := 0; i < j; i++ {
+			if earlier := &c.Rules[i]; portsOnly(earlier) && covers(earlier, later) {
+				v.warnf(base, "rule %q can never match: rule %q has only a port condition, which covers this rule's ports, so it matches first",
+					later.Name, earlier.Name)
+				break
+			}
+		}
+
+		// Patterns that an earlier rule already catches on every port this
+		// rule names.
+		for i := 0; i < j; i++ {
+			earlier := &c.Rules[i]
+			if !covers(earlier, later) {
+				continue
+			}
+			earlierResolved := earlier.Resolved.Prefixes()
+			for k, h := range later.Hosts {
+				if slices.Contains(earlier.Hosts, h) {
+					capped("hosts", at.hosts[k], "%q repeats rule %q, which matches first, so it can never match", h, earlier.Name)
+				}
+			}
+			for k, d := range later.Domains {
+				if slices.Contains(earlier.Domains, d) {
+					capped("domains", at.domains[k], "%q repeats rule %q, which matches first, so it can never match", d, earlier.Name)
+				}
+			}
+			for k, p := range later.CIDRs {
+				if slices.Contains(earlier.CIDRs, p) {
+					capped("cidrs", at.cidrs[k], "%q repeats rule %q, which matches first, so it can never match", p.String(), earlier.Name)
+					continue
+				}
+				if q, ok := firstHolder(p, earlier.CIDRs); ok {
+					capped("cidrs", at.cidrs[k], "%q is inside %q of rule %q, which matches first, so it can never match", p.String(), q.String(), earlier.Name)
+				} else if q, ok := firstHolder(p, earlierResolved); ok {
+					capped("cidrs", at.cidrs[k], "%q is inside resolved_cidrs %q of rule %q, which matches first, so it can never match",
+						p.String(), q.String(), earlier.Name)
+				}
+			}
+			for k, p := range resolved {
+				if slices.Contains(earlierResolved, p) {
+					capped("resolved_cidrs", at.resolved[k], "%q repeats rule %q, which matches first, so it can never match", p.String(), earlier.Name)
+				} else if q, ok := firstHolder(p, earlierResolved); ok {
+					capped("resolved_cidrs", at.resolved[k], "%q is inside %q of rule %q, which matches first, so it can never match",
+						p.String(), q.String(), earlier.Name)
+				}
+			}
+		}
+		for _, key := range []string{"hosts", "domains", "cidrs", "resolved_cidrs"} {
+			if n := count[key] - maxPatternWarnings; n > 0 {
+				v.warnf(sub(base, key), "… and %d more", n)
+			}
+		}
+
+		for k, p := range resolved {
+			v.resolvedEntryWarnings(later, p, path("resolved_cidrs", at.resolved[k]))
+		}
+	}
+}
+
+// firstHolder returns the first prefix of list that holds p.
+func firstHolder(p netip.Prefix, list []netip.Prefix) (netip.Prefix, bool) {
+	for _, q := range list {
+		if inside(p, q) {
+			return q, true
+		}
+	}
+	return netip.Prefix{}, false
+}
+
+// resolvedEntryWarnings reports a resolved_cidrs entry that the dial of a
+// direct rule refuses, and an entry that catches every address of a
+// family (design 0010 D11).
+func (v *validator) resolvedEntryWarnings(r *policy.Rule, p netip.Prefix, path string) {
+	switch {
+	case p.Bits() == 0:
+		family := "IPv4"
+		if p.Addr().Is6() {
+			family = "IPv6"
+		}
+		v.warnf(path, "%q matches every %s address, so every request that reaches this rule is looked up, and every name with such an address matches",
+			p.String(), family)
+	case p.Addr().Is6() && inside(netip.MustParsePrefix("64:ff9b::/96"), p):
+		v.warnf(path, "%q holds every NAT64 address, which embeds any IPv4 address, so every request that reaches this rule is looked up, "+
+			"and every name with such an address matches", p.String())
+	}
+	if r.Route.Action != policy.ActionDirect {
+		return
+	}
+	class, ok := netx.PrefixClass(p)
+	switch {
+	case !ok:
+	case class == netx.ClassUnusable:
+		v.warnf(path, "%q is unusable, so names that resolve there are always refused", p.String())
+	case class == netx.ClassPrivate && !r.AllowPrivate:
+		v.warnf(path, "%q is private and this rule lacks allow_private, so names that resolve there are refused for this rule; IP literals in it are dialed",
+			p.String())
+	case class == netx.ClassLoopback && !r.AllowLoopback:
+		v.warnf(path, "%q is loopback and this rule lacks allow_loopback, so names that resolve there are refused for this rule, and so are IP literals in it",
+			p.String())
 	}
 }
 

@@ -348,6 +348,87 @@ action = "block"
 			t.Errorf("%v: exit %d", args, r.Code)
 		}
 	}
+
+	// Address rules (design 0010 D9, R10): without addresses the lookup
+	// line names the rule that needs one; --address decides without DNS;
+	// --resolve looks the name up once; misuse exits 2.
+	os.WriteFile(sb.ConfigPath(), []byte(`name = "cuttle-gateway"
+
+[proxy]
+default = "direct"
+
+[[rule]]
+name = "pac-proxy"
+domains = ["partner.example"]
+action = "block"
+
+[[rule]]
+name = "pac-direct"
+resolved_cidrs = ["10.20.0.0/16", "127.0.0.0/8"]
+action = "direct"
+allow_private = true
+allow_loopback = true
+`), 0o600)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"https://app.example.net/"},
+			"target      app.example.net:443 (connect, local client)\nlookup      needed at rule pac-direct (#2); not performed (--resolve or --address)\n" +
+				"rule        default (proxy.default), when no address is in a resolved_cidrs prefix\naction      direct\ninterfaces  system routing\n" +
+				"address     checked after resolution; allows public addresses\n"},
+		{[]string{"--address", "10.20.0.5", "--address", "2001:db8::5", "https://app.example.net/"},
+			"target      app.example.net:443 (connect, local client)\nlookup      given: 10.20.0.5, 2001:db8::5\n" +
+				"rule        pac-direct (#2), 10.20.0.5 in 10.20.0.0/16\naction      direct (allow_loopback, allow_private)\ninterfaces  system routing\n" +
+				"address     dial 10.20.0.5: allowed, private address\n"},
+		{[]string{"--address", "198.18.0.9", "app.example.net:443"},
+			"target      app.example.net:443 (connect, local client)\nlookup      given: 198.18.0.9\nrule        default (proxy.default)\n" +
+				"action      direct\ninterfaces  system routing\naddress     dial 198.18.0.9: allowed, public address\n"},
+		// A name matched by name before any address rule needs no lookup.
+		{[]string{"https://www.partner.example/"},
+			"target      www.partner.example:443 (connect, local client)\nrule        pac-proxy (#1)\naction      block (403)\ninterfaces  system routing\n"},
+	} {
+		r := sb.Run(10*time.Second, append([]string{"explain"}, c.args...)...)
+		if r.Code != 0 || r.Stdout != c.want {
+			t.Errorf("explain %v: exit %d\n%s\nwant\n%s%s", c.args, r.Code, r.Stdout, c.want, r.Stderr)
+		}
+	}
+	// --resolve makes one lookup through the Network that cuttle serve
+	// uses, here the test network, and never connects.
+	n := testenv.NewNet()
+	n.Map("app.example.net", "198.18.0.9", "10.20.0.5")
+	saved := explainNetwork
+	explainNetwork = n
+	defer func() { explainNetwork = saved }()
+	noEnv := func(string) (string, bool) { return "", false }
+	code, out, errOut := runCLI(noEnv, "explain", "--config", sb.ConfigPath(), "--resolve", "https://app.example.net/")
+	if want := "target      app.example.net:443 (connect, local client)\nlookup      looked up: 198.18.0.9, 10.20.0.5\n" +
+		"rule        pac-direct (#2), 10.20.0.5 in 10.20.0.0/16\naction      direct (allow_loopback, allow_private)\n" +
+		"interfaces  system routing\naddress     dial 10.20.0.5: allowed, private address\n"; code != 0 || out != want {
+		t.Errorf("--resolve: exit %d\n%s\nwant\n%s%s", code, out, want, errOut)
+	}
+	code, out, _ = runCLI(noEnv, "explain", "--config", sb.ConfigPath(), "--resolve", "gone.example.net:443")
+	if code != 0 || !strings.Contains(out, "lookup      looked up: failed, no such host\n") || !strings.Contains(out, "address     lookup failed, 502 dns_error\n") {
+		t.Errorf("--resolve of an unknown name: exit %d\n%s", code, out)
+	}
+	if got := strings.Join(n.Lookups(), ","); got != "app.example.net,gone.example.net" || len(n.Dials()) != 0 {
+		t.Errorf("lookups %s, dials %v: want one lookup per run and no connection", got, n.Dials())
+	}
+	r := sb.Run(10*time.Second, "explain", "--resolve", "--remote", "10.20.0.5:443")
+	if r.Code != 2 {
+		t.Errorf("--resolve with a literal: exit %d", r.Code)
+	}
+	for _, args := range [][]string{
+		{"explain", "--address", "10.20.0.5", "https://10.20.0.5/"},
+		{"explain", "--resolve", "10.20.0.5:443"},
+		{"explain", "--resolve", "https://[2001:db8::1]/"},
+		{"explain", "--address", "10.20.0.5", "--resolve", "app.example.net:443"},
+		{"explain", "--address", "not-an-ip", "app.example.net:443"},
+	} {
+		if r := sb.Run(10*time.Second, args...); r.Code != 2 {
+			t.Errorf("%v: exit %d\n%s%s", args, r.Code, r.Stdout, r.Stderr)
+		}
+	}
 }
 
 // startServe writes a configuration on chosen ports from the starter and

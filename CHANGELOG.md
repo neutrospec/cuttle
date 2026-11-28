@@ -4,6 +4,36 @@ Notable changes to cuttle. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Address conditions: a rule's `resolved_cidrs` matches names whose
+  looked-up addresses fall inside its prefixes, and IP literals inside
+  them, so a proxy auto-config file's `dnsResolve` conditions can be
+  written as rules
+  ([design 0010](docs/design/0010-resolved-address-rules-and-remote-private-reach.md)).
+  A name that reaches such a rule is looked up once; the address that
+  decided the route is the address that is dialed, and a direct dial uses
+  only the addresses that matched. `cuttle check` warns about prefixes
+  that change nothing, can never match, or that the dial refuses.
+- `cuttle explain --address IP` decides with given addresses, and
+  `cuttle explain --resolve` looks the name up once; a `lookup` line says
+  where a lookup is needed. Test a URL in the admin UI has "Resolves to"
+  and "Look up" for the same.
+- Decision lines carry `lookup` and `resolved` when a decision made a
+  lookup or matched by address, and `decision_lookups_total` counts the
+  lookups by result.
+- `cuttle check` also warns about a `cidrs` entry inside an earlier
+  rule's prefix, not only an equal one, and about a rule after a rule
+  whose only condition is `ports`.
+
+### Upgrading
+
+- Releases before this one refuse a file that contains a
+  `resolved_cidrs` key, as an unknown key. Before downgrading, remove
+  every `resolved_cidrs` line from the configuration.
+
 ## [0.2.0] - 2026-11-26
 
 The whole configuration can now be edited in the admin UI, without

@@ -7,7 +7,9 @@
 <div class="res-head">{{template "route" .Route}}<span>{{template "rich" .Head}}</span></div>
 <dl class="res-dl">
 <dt>Target</dt><dd><code>{{.Target}}</code> <span class="nb">({{.Kind}})</span></dd>
-{{with .Upstream}}<dt>Upstream</dt><dd class="dd-row"><code>{{.Address}}</code> <span class="badge">disclosure {{.Disclosure}}</span>{{with .State.State}} <span class="state {{.}}">{{$.Upstream.State.Text}}</span>{{end}}</dd>
+{{with .Lookup}}<dt>Lookup</dt><dd>{{.}}</dd>
+{{end}}{{with .Resolved}}<dt>Resolves to</dt><dd class="dd-row">{{range .}}<code class="addr{{if .Matched}} matched{{end}}">{{.Addr}}</code>{{if .Matched}} <span class="badge ok">matched</span>{{end}} {{end}}</dd>
+{{end}}{{with .Upstream}}<dt>Upstream</dt><dd class="dd-row"><code>{{.Address}}</code> <span class="badge">disclosure {{.Disclosure}}</span>{{with .State.State}} <span class="state {{.}}">{{$.Upstream.State.Text}}</span>{{end}}</dd>
 {{end}}{{with .Direct}}<dt>Direct</dt><dd>{{.}}</dd>
 {{end}}{{with .Address}}<dt>Address</dt><dd{{if $.Refused}} class="refused"{{end}}>{{.}}</dd>
 {{end}}{{with .Answer}}<dt>Answer</dt><dd>{{.}}</dd>

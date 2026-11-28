@@ -210,6 +210,7 @@ func ruleChanges(s *summary, a, b DocRule) []string {
 		listChange("hosts", a.Hosts, b.Hosts),
 		listChange("domains", a.Domains, b.Domains),
 		listChange("cidrs", a.CIDRs, b.CIDRs),
+		listChange("resolved_cidrs", a.ResolvedCIDRs, b.ResolvedCIDRs),
 		listChange("ports", intStrings(a.Ports), intStrings(b.Ports)),
 	}
 	if s.renamedAction(a.Action, b.Action) {

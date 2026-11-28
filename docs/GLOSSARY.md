@@ -72,13 +72,23 @@ commits and the research notes use older wording; the
 - **Original client address.** The address of the client that sent the
   request to the edge instance.
 - **Rule.** A `[[rule]]` entry that matches destinations by host name,
-  domain, IP prefix, and port and names an action. Rules are tried in file
-  order, and the first match wins ([0002 D4][d2-4]).
+  domain, IP prefix, resolved address, and port and names an action. Rules
+  are tried in file order, and the first match wins ([0002 D4][d2-4]).
+- **Address condition.** A rule's `resolved_cidrs`: it matches a name
+  whose looked-up addresses include one inside a prefix, and an IP literal
+  inside one. A `direct` route then dials only the addresses that matched
+  ([0010 D2][d10-2], [D4][d10-4]).
+- **Decision lookup.** The one name resolution a request may make while
+  its rules are evaluated, at the first address condition the name
+  reaches; its result serves every later rule and the dial, so the
+  address that decided the route is the address that is dialed
+  ([0010 D3][d10-3]).
 - **Action.** What cuttle does with a request: `direct`, `block`, or
   `upstream:<name>`. The action, with its upstream, is the request's route.
 - **Direct.** cuttle resolves and connects to the destination itself,
   subject to the destination address policy ([0003 D11][d3-11]).
-- **Block.** cuttle answers `403` without any lookup or connection.
+- **Block.** cuttle answers `403` without a connection, and without any
+  lookup unless the name reached an address condition first.
 - **Default.** The action for a request that no rule matches:
   `proxy.default` for local clients and `proxy.remote.default` for remote
   clients.
@@ -181,6 +191,9 @@ notes, which keep their original wording.
 | `TestChainIntercepting` | `TestChainInspecting` |
 | `corp-direct.jsonl`, `corp-chain.jsonl` | `egress-direct.jsonl`, `egress-chain.jsonl` |
 
+[d10-2]: design/0010-resolved-address-rules-and-remote-private-reach.md#d2-address-conditions-resolved_cidrs
+[d10-3]: design/0010-resolved-address-rules-and-remote-private-reach.md#d3-the-decision-lookup
+[d10-4]: design/0010-resolved-address-rules-and-remote-private-reach.md#d4-matching-addresses-and-the-dial-set
 [d2-4]: design/0002-proxy-core-and-routing.md#d4-rules-and-evaluation-order
 [d2-8]: design/0002-proxy-core-and-routing.md#d8-decision-log
 [d3-1]: design/0003-upstream-chaining-and-exposure.md#d1-upstreams-and-disclosure-modes

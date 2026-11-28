@@ -62,7 +62,9 @@ A refused upstream is an address whose port the test bound and closed.
 
 - `LookupNetIP` answers from a map of names to addresses. An unknown name
   returns `*net.DNSError` with `IsNotFound`. A name can be given a delay or
-  an error.
+  an error, an empty answer without an error, or a sequence of answers,
+  one per lookup with the last repeating, so a test can rebind a name
+  between two lookups ([0010 Interfaces][d10-if]).
 - `DialContext` translates a test address and port to a real mock listener
   on `127.0.0.1`. An unmapped address is refused; a `blackhole` address
   blocks until the context deadline.
@@ -82,11 +84,12 @@ timer that drives the notice debounce and the safety re-read.
 | --- | --- | --- |
 | `203.0.113.0/24`, `2001:db8::/32` | public | Origins on direct routes, the bracketless IPv6 case |
 | `10.8.0.1`, `10.8.0.6` | private | Edge-side and gateway private-link addresses |
-| `10.20.0.0/16` | private | Private destination tests |
+| `10.20.0.0/16` | private | Private destination tests; the in-range prefix of address rules ([0010 acceptance criteria][d10-ac]) |
+| `10.21.0.0/16` | private | Private addresses outside every prefix of an address rule |
 | `127.0.0.1`, `::1` | loopback | Rebinding tests and the `loopback` rule |
 | `169.254.1.1`, `fe80::1`, `0.0.0.0` | unusable | Prohibited destination tests |
 | `192.0.2.50` | self | Returned by the injected `SelfAddrs` |
-| `198.18.0.0/15` | public | Addresses of injected interface rows, outside `SelfAddrs` ([0008 acceptance criteria][d8-ac]) |
+| `198.18.0.0/15` | public | Addresses of injected interface rows, outside `SelfAddrs` ([0008 acceptance criteria][d8-ac]); public answers outside every prefix of an address rule, while `203.0.113.0/24` is the public in-range prefix |
 | `198.51.100.0/24` | — | Rejected remote sources: peers outside every allowlist, reported by listener wrappers and never dialed; `198.51.100.7` in single-source tests |
 
 Only `Network`, `SelfAddrs`, `SelfChanged`, the interface source, and its
@@ -451,6 +454,8 @@ macOS versions, the tested commit, and evidence links.
 - **Chrome against public sites at M1.** Mocks keep the M1 check offline and
   let it compare recorded bytes; public sites wait for M3.
 
+[d10-ac]: 0010-resolved-address-rules-and-remote-private-reach.md#acceptance-criteria
+[d10-if]: 0010-resolved-address-rules-and-remote-private-reach.md#interfaces
 [d2-ac]: 0002-proxy-core-and-routing.md#acceptance-criteria
 [d3-5]: 0003-upstream-chaining-and-exposure.md#d5-non-disclosure-toward-an-egress-proxy
 [d3-ac]: 0003-upstream-chaining-and-exposure.md#acceptance-criteria

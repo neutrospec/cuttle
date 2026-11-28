@@ -1,0 +1,23 @@
+# warn: 11 rule[2]: rule "office" can never match: rule "ssh" has only a port condition, which covers this rule's ports, so it matches first
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[rule]]
+name = "ssh"
+ports = [22, 443]
+action = "block"
+
+[[rule]]
+name = "office"
+resolved_cidrs = ["10.20.0.0/16"]
+ports = [443]
+action = "direct"
+allow_private = true
+
+# Port 8443 is not in the earlier rule's ports, so this rule is reached.
+[[rule]]
+name = "reached"
+hosts = ["app.example.com"]
+ports = [8443]
+action = "block"

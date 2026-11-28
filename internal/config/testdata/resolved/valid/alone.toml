@@ -1,0 +1,25 @@
+# valid: resolved_cidrs alone is a destination condition, with any action.
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[upstream]]
+name = "gateway"
+address = "10.8.0.6:3128"
+disclosure = "via"
+
+[[rule]]
+name = "office"
+resolved_cidrs = ["10.20.0.0/16", "203.0.113.0/24", "2001:db8::/32"]
+action = "direct"
+allow_private = true
+
+[[rule]]
+name = "partner"
+resolved_cidrs = ["198.51.100.0/24"]
+action = "upstream:gateway"
+
+[[rule]]
+name = "ads"
+resolved_cidrs = ["192.0.2.0/24"]
+action = "block"

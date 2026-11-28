@@ -193,16 +193,20 @@ The page shows the rules as what they are: a chain tried from top to
 bottom, where the first match decides.
 
 - **Test a URL** sits at the top: one input that accepts a URL, a
-  `host:port`, or a bare host, and a Local/Remote switch. The result
-  card names the matching rule and its position, the route with the
+  `host:port`, or a bare host, a "Resolves to" input for the name's
+  addresses, a Local/Remote switch, and the buttons Test and "Look up"
+  ([0010 D9][d10-9]). The result card names the matching rule and its
+  position, the address and prefix it matched by, the route with the
   upstream's address and disclosure mode, the interface list in force,
   and the reason when no rule matched (D8). In the list, the matching
   rule is marked, the rules above it are shown as tried and passed, and
   the list scrolls to it.
-- **Filter** narrows the list by name, note, pattern, or action. While a
+- **Filter** narrows the list by name, note, pattern, resolved prefixes
+  included, or action. While a
   filter is active, reordering is off and the page says so.
 - **The chain.** Each rule is one row: its position, a drag handle, the
-  name and note, its patterns as chips (hosts, domains, and CIDRs, with
+  name and note, its patterns as chips (hosts, domains, and CIDRs, then
+  resolved prefixes marked "resolves to" ([0010 D12][d10-12]), with
   "+12 more" after the first few), its ports, an action badge, flags
   (loopback, private, an interface list), and the requests and bytes it
   decided in the last 24 hours. A thin vertical line joins the rows, with
@@ -237,10 +241,13 @@ Form, in this order:
 
 1. **Name** (required; suggested from the first pattern for a new rule)
    and **Note** (optional, one line, D6).
-2. **Match.** Hosts, Domains, CIDRs, and Ports, each a list input (D5).
-   The hint under each says what it matches, for example "A name and all
-   of its subdomains: example.com matches a.example.com". At least one
-   entry overall is required; the validator says so.
+2. **Match.** Hosts, Domains, CIDRs, Resolved CIDRs, and Ports, each a
+   list input (D5). The hint under each says what it matches, for
+   example "A name and all of its subdomains: example.com matches
+   a.example.com"; under Resolved CIDRs, "Names whose looked-up addresses
+   fall in these prefixes, and IP literals in them. A request that
+   reaches this rule is looked up once" ([0010 D12][d10-12]). At least
+   one entry overall is required; the validator says so.
 3. **Action.** A segmented control: Direct, Upstream, Block. Upstream
    shows a select of the configured upstreams with each one's address
    and state, and a link to add one.
@@ -254,10 +261,12 @@ Form, in this order:
    of rules, or "Last". The default is first, because a new rule is
    usually an exception to the rules below it.
 
-Test panel: the Test a URL input, tested against the configuration with
-this draft applied. It answers two questions: whether this rule matches
-the target, and what the whole chain decides, so it shows "Rule 1
-`loopback` matches first" when an earlier rule shadows the draft. For an
+Test panel: the Test a URL input with "Resolves to" and "Look up" as on
+the rules page, tested against the configuration with this draft
+applied. It answers two questions: whether this rule matches the
+target, with the same addresses, and what the whole chain decides, so
+it shows "Rule 1 `loopback` matches first" when an earlier rule shadows
+the draft. For an
 existing rule it also lists the rule's top 10 hosts in the last 24 hours,
 which shows what the rule catches today.
 
@@ -543,7 +552,7 @@ The last column says what an empty, cleared, or unset field means.
 | `[[upstream]]` timeouts | Upstreams | Duration text | Cleared unsets (10s, 60s, 5s); a typed `"0s"` disables the hold |
 | `[[upstream]]` `interfaces` | Upstreams | Interface list editor | "System routing" unsets; "Only these" with an empty list gets the validator's empty-list error |
 | `[[rule]]` `name`, `note` | Rules | Text | `name` required and always written (D6); a cleared note unsets |
-| `[[rule]]` `hosts`, `domains`, `cidrs`, `ports` | Rules | List inputs | An emptied list unsets, because the validator refuses `[]`, which would widen the rule |
+| `[[rule]]` `hosts`, `domains`, `cidrs`, `resolved_cidrs`, `ports` | Rules | List inputs; `resolved_cidrs` after CIDRs ([0010 D12][d10-12]) | An emptied list unsets, because the validator refuses `[]`, which would widen the rule |
 | `[[rule]]` `action` | Rules | Action control | Required |
 | `[[rule]]` `allow_loopback`, `allow_private` | Rules | Checkboxes | Unset is `false`; cleared unsets |
 | `[[rule]]` `interfaces` | Rules | Interface list editor | "Use the default list" unsets; "Only these" with an empty list gets the validator's empty-list error |
@@ -560,7 +569,7 @@ Included, with the reason each pays for itself:
 
 | Feature | Reason |
 | --- | --- |
-| List inputs that accept a pasted list | Rule patterns usually arrive as a list from a browser's network panel or another config. The base control is a textarea with one entry per line; the script turns it into chips and splits pasted text on newlines, commas, and spaces. The server splits the same way, so both paths agree. |
+| List inputs that accept a pasted list | Rule patterns usually arrive as a list from a browser's network panel or another config. The base control is a textarea with one entry per line; the script turns it into chips and splits pasted text on newlines, commas, and spaces. The server splits the same way, so both paths agree. A list of more than 50 entries, such as 600 pasted prefixes, shows its count and first entries and edits as its textarea, without chips, so that it stays responsive; a paste there still splits into one entry per line ([0010 D12][d10-12]). |
 | Inline field errors from validator key paths | The validator already names `rule[3].domains[2]`; showing the message on the entry turns a 30-line error list into a fix in place. |
 | Live check while editing | The script posts the draft 500 ms after typing stops and shows errors and warnings in place. The server runs the real validator, so nothing is duplicated. |
 | Test a URL, live, in the list and the editor | First-match order is the main source of surprise; seeing which rule wins, and that an earlier rule shadows a draft, removes the guess. It is the same function as `cuttle explain` (D8). |
@@ -614,8 +623,12 @@ explicitly, so that a later reorder does not rename it.
   `[[upstream]]` entries; the `[[rule]]` entries. Definitions come before
   their uses, and the rules, the longest and most edited part, come last.
 - Keys within a table in the order of the 0004 D3 tables, with `note`
-  right after `name`. Only keys that the model sets are written; a table
-  with no set key is left out.
+  right after `name`; for a rule, `name`, `note`, `hosts`, `domains`,
+  `cidrs`, `resolved_cidrs`, `ports`, `action`, `allow_loopback`,
+  `allow_private`, `interfaces`. Only keys that the model sets are
+  written; a table with no set key is left out. The change summary
+  counts `resolved_cidrs` entries as for other lists, as in
+  `resolved_cidrs +600`.
 - Strings as TOML basic strings: `"` and `\` escaped, control characters
   (U+0000–U+001F and U+007F, which TOML forbids raw in basic strings) as
   `\b`, `\t`, `\n`, `\f`, `\r`, or `\uXXXX`, other characters as UTF-8.
@@ -873,7 +886,9 @@ Both inputs are at most 256 KiB, so the cost is bounded.
 
 - The target parsing and the decision of `cuttle explain` move from
   `cmd/cuttle` into `config.Explain(cfg *Config, target string, source
-  policy.SourceClass) (Explanation, error)`. `cuttle explain` prints the
+  policy.SourceClass, addrs []netip.Addr) (Explanation, error)`, where
+  `addrs` are the target's addresses as the operator gives them, `nil`
+  when not resolved ([0010 D9][d10-9]). `cuttle explain` prints the
   explanation as it does now, plus the `address` line below, and the
   admin renders the same fields: the normalized target, kind, and
   source; the rule with its position, or `default`, `remote-default`,
@@ -902,8 +917,20 @@ Both inputs are at most 256 KiB, so the cost is bounded.
   for a name on a direct route the line says that the addresses are
   checked after resolution. `cuttle explain` prints the same line.
 - The result also adds the upstream's live state, so "upstream gateway,
-  down for 42 s" warns that a matching request fails now. It never
+  down for 42 s" warns that a matching request fails now. Test never
   resolves the name and never connects, as `cuttle explain` does not.
+- **Addresses** ([0010 D9][d10-9]). A name that reaches a rule with
+  `resolved_cidrs` gets a Lookup line: without addresses it names the
+  first rule that needs a lookup, and the result gives the decision that
+  applies when no address matches. "Resolves to" supplies addresses on
+  the page's `GET` without DNS; the result then names the matched
+  address and prefix, lists the addresses with the matched ones marked,
+  and gives the dial set with each address's verdict. "Look up" posts the
+  form with the session's CSRF token, and the running instance makes one
+  lookup through its own `Network`, bounded by `proxy.connect_timeout`;
+  the addresses it found fill "Resolves to", so later tests use them
+  without a lookup. A `GET` never resolves, and the lookup is not a
+  decision: it is not counted and writes no log line.
 
 ### D9. Usage and traffic hints
 
@@ -1165,7 +1192,7 @@ unless marked otherwise. "Review" means `POST /config/draft` with
 | ID | Criterion | Check |
 | --- | --- | --- |
 | W1 | Same configuration: for every valid file in `internal/config/testdata`, the starter file, and a fuzz corpus seeded with them, `Parse(Encode(DocOf(f)))` equals `Parse(f)` apart from `SHA256`. | T0 `TestCanonicalRoundTrip`, `FuzzCanonical` |
-| W2 | Canonical fixed point and model fidelity hold for the same inputs; a golden test fixes the order, the formatting, the 80-column array rule, and the generated comments of D6. | T0 `TestCanonicalFixedPoint`, `TestCanonicalGolden` |
+| W2 | Canonical fixed point and model fidelity hold for the same inputs; a golden test fixes the order, the formatting, the 80-column array rule, and the generated comments of D6. | T0 `TestCanonicalRoundTrip` and `FuzzCanonical`, through `checkCanonical`, and `TestCanonicalGolden` |
 | W3 | Strings with `"`, `\`, tab, U+007F, and non-ASCII characters survive the round trip, and U+007F is written escaped; a `note` of 120 non-ASCII characters is accepted, and one of 121 characters or with a control character is an error whose message does not contain the value; a note change keeps an upstream's transport on reload. | T0 `TestCanonicalEscaping`, `TestNoteValidation`; T1 `TestReloadNoteOnly` |
 | W4 | Each op of D7 gives the expected `Doc`: insert at first, before, and last; replace; delete; reorder; upstream and interface renames rewrite every reference; deleting a used upstream or interface is refused with its users; `rules.order` with a missing or repeated name is refused. | T0 `TestDocEdits` |
 | W5 | Every key-path form the validator emits maps to its form, field, and entry, and issues of other entities go to the summary list. The D4 field-state rule holds for each control kind: a field posted with its rendered value keeps its key set or unset, also when another writer changed that key; a changed field sets it; an emptied text field, list, or cleared checkbox unsets it. A re-render from posted values carries the rendered values unchanged, and a list posted with CRLF line ends or commas that parses to its rendered list counts as untouched. A new entity writes its untouched prefilled fields. | T0 `TestIssueFieldMap`, `TestFieldState` |
@@ -1204,7 +1231,7 @@ unless marked otherwise. "Review" means `POST /config/draft` with
 | --- | --- | --- |
 | W24 | The overview shows the route sentence and stacked bar from the route totals, and the configuration summary; with statistics unavailable it shows the reason instead. | T1 `TestAdminPages` |
 | W25 | "Route…" on the overview, domains, and live pages opens the prefilled rule form with the D3.12 match choices (host, each parent down to two labels, `/32` or `/128` for literals), the exact host preselected for `cdn.video.example.com` and for `user.github.io`, and the current decision; a host that is not a valid name fills nothing; "Add to rule" lists only rules with the same action and no ports; `/domains?rule=` filters by rule. | T1 `TestAdminRouteHost` |
-| W26 | Headless Chrome, as in A10, with the script: log in; add a rule by pasting three domains into the list input; see the live check flag an invalid entry; see the live test shadowed by an earlier rule; reorder two rules by keyboard and review once; apply and see the toast; add an upstream; define an interface from the detected table; change the password and stay signed in; route a host from the domains page in four activations. Every page renders at 390 px wide without horizontal scrolling, in light and dark appearance, with no console error and no CSP violation report. No window opens. | T2 `scripts/admin-check` runs `TestAdminChrome` |
+| W26 | Headless Chrome, as in A10, with the script: log in; add a rule by pasting three domains into the list input; see the live check flag an invalid entry; see the live test shadowed by an earlier rule; reorder two rules by keyboard and review once; apply and see the toast; add an upstream; define an interface from the detected table; change the password and stay signed in; route a host from the domains page in four activations; paste 601 prefixes into Resolved CIDRs, see the list turn into its textarea with its count, and save it; and "Look up" a name in Test a URL and see Resolves to filled and the rule that matched by address marked ([0010 R11][d10-ac]). Every page renders at 390 px wide without horizontal scrolling, in light and dark appearance, with no console error and no CSP violation report. No window opens. | T2 `scripts/admin-check` runs `TestAdminChrome` |
 
 M4 closes with W1–W26 on one candidate tree, the T0 and T1 gates, the T2
 check W26, and an independent review.
@@ -1277,6 +1304,9 @@ producer of that stage, so each record matches the code it describes.
   the editor show the file with the full address anyway, so masking one
   view would protect nothing.
 
+[d10-9]: 0010-resolved-address-rules-and-remote-private-reach.md#d9-explain-and-test-a-url
+[d10-12]: 0010-resolved-address-rules-and-remote-private-reach.md#d12-admin-ui
+[d10-ac]: 0010-resolved-address-rules-and-remote-private-reach.md#acceptance-criteria
 [rm-m4]: ../ROADMAP.md#m4--full-configuration-in-the-web-admin
 [d2-6]: 0002-proxy-core-and-routing.md#d6-responses-generated-by-cuttle
 [d3-1]: 0003-upstream-chaining-and-exposure.md#d1-upstreams-and-disclosure-modes

@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -56,6 +57,11 @@ type exchange struct {
 	http    authority.HTTPTarget
 	d       policy.Decision
 	decided bool
+	// lookup is the decision log's lookup field when the decision made a
+	// decision lookup, and lookupStart when that lookup started, where
+	// the budget of a direct dial starts (design 0010 D3, D10).
+	lookup      string
+	lookupStart time.Time
 	// ticket is the admission of a plain-HTTP request to its upstream, and
 	// relayed records that a response from the next hop reached the client.
 	ticket  *ticket
@@ -189,11 +195,35 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.serveHTTP(w, r, ex)
 }
 
-// decide runs the policy and records the decision on the exchange.
-func (p *Proxy) decide(ex *exchange, t authority.Authority) {
+// decide runs the policy and records the decision on the exchange. A name
+// that reaches a rule with an address condition is looked up once,
+// through the Network and bounded by proxy.connect_timeout; the result is
+// kept with the decision for every later rule and for the dial (design
+// 0010 D3, D5). It reports false when the client left during that
+// lookup: the request then ends as client_closed without an answer.
+func (p *Proxy) decide(ctx context.Context, ex *exchange, t authority.Authority) bool {
 	ex.target = t.String()
-	ex.d = ex.snap.policy.Decide(t, ex.kind, ex.source)
+	gone := false
+	lookup := func() ([]netip.Addr, error) {
+		ex.lookupStart = time.Now()
+		lctx, cancel := context.WithTimeout(ctx, ex.snap.cfg.Proxy.ConnectTimeout)
+		defer cancel()
+		addrs, err := p.deps.Network.LookupNetIP(lctx, t.Host)
+		gone = err != nil && ctx.Err() != nil
+		return addrs, err
+	}
+	ex.d = ex.snap.policy.Decide(t, ex.kind, ex.source, lookup)
 	ex.decided = true
+	if ex.d.Looked {
+		ex.lookup = netx.LookupResult(ex.d.LookupErr, gone)
+		p.live.Add(1, stats.DecisionLookupsTotal, "result", ex.lookup)
+	}
+	if ex.lookup == netx.LookupCanceled {
+		ex.outcome, ex.detail = OutcomeClientClosed, "client left during the lookup"
+		p.finish(ex)
+		return false
+	}
+	return true
 }
 
 func (p *Proxy) serveConnect(w http.ResponseWriter, r *http.Request, ex *exchange) {
@@ -202,8 +232,7 @@ func (p *Proxy) serveConnect(w http.ResponseWriter, r *http.Request, ex *exchang
 		p.badRequest(w, ex, err)
 		return
 	}
-	p.decide(ex, t)
-	if p.loopDetected(w, r, ex) {
+	if !p.decide(r.Context(), ex, t) || p.loopDetected(w, r, ex) {
 		return
 	}
 	switch ex.d.Action {
@@ -223,23 +252,14 @@ func (p *Proxy) serveHTTP(w http.ResponseWriter, r *http.Request, ex *exchange) 
 		return
 	}
 	ex.http = t
-	p.decide(ex, t.Authority)
-	if p.loopDetected(w, r, ex) {
+	if !p.decide(r.Context(), ex, t.Authority) || p.loopDetected(w, r, ex) {
 		return
 	}
 	switch ex.d.Action {
 	case policy.ActionBlock:
 		p.block(w, ex)
 	case policy.ActionDirect:
-		dt := ex.snap.direct[listKey(ex.d.Interfaces)]
-		if dt == nil {
-			// Never reached: the snapshot has transports for every list a
-			// decision can carry. Fail closed rather than pool across lists.
-			p.reply(w, ex, http.StatusInternalServerError, "proxy_internal_error", "no transport for the interface list",
-				"internal error", OutcomeInternal)
-			return
-		}
-		p.forward(w, r, ex, dt.rp[ex.source])
+		p.forward(w, r, ex, ex.snap.directFor(p, ex.d).rp[ex.source])
 	default:
 		u := ex.snap.upstreams[ex.d.Upstream]
 		// The hold is checked here, as for CONNECT, so a held upstream
@@ -422,6 +442,14 @@ func (p *Proxy) finish(ex *exchange) {
 	}
 	if s := ex.skippedField(); s != "" {
 		attrs = append(attrs, slog.String("skipped", s))
+	}
+	// Present only when they apply, so the lines of a configuration
+	// without address rules do not change (design 0010 D10).
+	if ex.lookup != "" {
+		attrs = append(attrs, slog.String("lookup", ex.lookup))
+	}
+	if len(ex.d.Matched) > 0 {
+		attrs = append(attrs, slog.String("resolved", ex.d.Matched[0].String()))
 	}
 	attrs = append(attrs,
 		slog.String("outcome", ex.outcome),

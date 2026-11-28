@@ -1,8 +1,11 @@
 // Package policy compiles routing rules and decides the route of each
-// request (design 0002 D4). It performs no I/O and never resolves a name.
+// request (design 0002 D4). It performs no I/O: a rule with an address
+// condition asks the caller's Lookup for a name's addresses, at most once
+// per decision (design 0010 D3).
 package policy
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -98,10 +101,14 @@ const (
 
 // Rule is one configured rule in file order.
 type Rule struct {
-	Name          string
-	Hosts         []string // normalized names
-	Domains       []string // normalized names
-	CIDRs         []netip.Prefix
+	Name    string
+	Hosts   []string // normalized names
+	Domains []string // normalized names
+	CIDRs   []netip.Prefix
+	// Resolved is the compiled resolved_cidrs, the address condition:
+	// a name whose looked-up addresses fall inside, and an IP literal
+	// inside (design 0010 D2); empty when unset.
+	Resolved      Ranges
 	Ports         []uint16 // empty means any port
 	Route         Route
 	AllowLoopback bool
@@ -141,7 +148,38 @@ type Decision struct {
 	// Interfaces is the list in force for a direct route: the rule's list,
 	// else proxy.interfaces; empty follows system routing (design 0008 D6).
 	Interfaces []string
+	// Looked reports that the decision called its Lookup; Addrs and
+	// LookupErr hold the result, and LookupAt is the 1-based position of
+	// the rule at which it was called, or 0 (design 0010 D3).
+	Looked    bool
+	Addrs     []netip.Addr
+	LookupErr error
+	LookupAt  int
+	// Matched holds the addresses inside the rule's resolved_cidrs, in
+	// the resolver's order, when the rule matched by its address
+	// condition, and an IP literal that matched it; MatchedPrefix is the
+	// prefix of the first. A direct dial uses exactly Matched when it is
+	// set (design 0010 D4).
+	Matched       []netip.Addr
+	MatchedPrefix netip.Prefix
 }
+
+// Lookup supplies a name target's addresses. Decide calls it at most
+// once, and only when evaluation reaches a rule whose address condition
+// needs them (design 0010 D3).
+type Lookup func() ([]netip.Addr, error)
+
+// ErrNotResolved is what a nil Lookup reports: the caller did not
+// resolve, as config.Explain without addresses (design 0010 Interfaces).
+var ErrNotResolved = errors.New("policy: not resolved")
+
+// ErrNoAddress is the lookup error of a decision whose Lookup answered
+// with no address and no error (design 0010 D3).
+var ErrNoAddress = errors.New("lookup returned no address")
+
+// LookupFailed reports a decision lookup that failed or found no
+// address, which makes every address condition false (design 0010 D3).
+func (d Decision) LookupFailed() bool { return d.Looked && d.LookupErr != nil }
 
 // Route returns the decision's action and upstream.
 func (d Decision) Route() Route { return Route{Action: d.Action, Upstream: d.Upstream} }
@@ -156,19 +194,26 @@ func New(s Settings) *Policy {
 	return &Policy{s: s}
 }
 
-// Decide chooses the route for a normalized target. It is pure: no I/O and
-// no DNS.
-func (p *Policy) Decide(t authority.Authority, k Kind, s SourceClass) Decision {
+// Decide chooses the route for a normalized target, first match in rule
+// order. It performs no I/O itself: for a name target that reaches a rule
+// with an address condition, it calls lookup once and keeps the result
+// for every later rule and for the dial (design 0010 D3, D5). A nil
+// lookup behaves as one that returns ErrNotResolved. For a given lookup
+// result the decision is deterministic.
+func (p *Policy) Decide(t authority.Authority, k Kind, s SourceClass, lookup Lookup) Decision {
 	d := Decision{Target: t, Kind: k, Source: s}
 	if s == SourceRemote && !slices.Contains(p.s.RemotePorts, t.Port) {
 		d.Rule, d.Action = RulePort, ActionBlock
 		return d
 	}
+	if lookup == nil {
+		lookup = func() ([]netip.Addr, error) { return nil, ErrNotResolved }
+	}
 	matched := false
 	var list []string
 	for i := range p.s.Rules {
 		r := &p.s.Rules[i]
-		if r.matches(t) {
+		if r.matches(t, &d, i+1, lookup) {
 			d.Rule, d.RuleIndex = r.Name, i+1
 			d.Action, d.Upstream = r.Route.Action, r.Route.Upstream
 			if s == SourceLocal && r.Route.Action == ActionDirect {
@@ -187,7 +232,9 @@ func (p *Policy) Decide(t authority.Authority, k Kind, s SourceClass) Decision {
 		d.Rule, d.Action, d.Upstream = name, def.Action, def.Upstream
 	}
 	if s == SourceRemote && d.Action == ActionDirect && !p.s.RemoteAllowDirect {
-		d = Decision{Target: t, Kind: k, Source: s, Rule: RuleRemoteDirect, Action: ActionBlock}
+		// The decision lookup, if any, stays on record for the log.
+		d = Decision{Target: t, Kind: k, Source: s, Rule: RuleRemoteDirect, Action: ActionBlock,
+			Looked: d.Looked, Addrs: d.Addrs, LookupErr: d.LookupErr, LookupAt: d.LookupAt}
 	}
 	if d.Action == ActionDirect {
 		if list == nil {
@@ -200,11 +247,16 @@ func (p *Policy) Decide(t authority.Authority, k Kind, s SourceClass) Decision {
 	return d
 }
 
-func (r *Rule) matches(t authority.Authority) bool {
+// matches reports whether the rule at 1-based position pos matches t. The
+// name conditions are tested before the address condition, so a rule
+// that matches by name never needs a lookup; the first address condition
+// that a name reaches calls lookup and records the result in d (design
+// 0010 D3), and a match by address records the matched addresses.
+func (r *Rule) matches(t authority.Authority, d *Decision, pos int, lookup Lookup) bool {
 	if len(r.Ports) > 0 && !slices.Contains(r.Ports, t.Port) {
 		return false
 	}
-	if len(r.Hosts) == 0 && len(r.Domains) == 0 && len(r.CIDRs) == 0 {
+	if len(r.Hosts) == 0 && len(r.Domains) == 0 && len(r.CIDRs) == 0 && r.Resolved.Len() == 0 {
 		return true
 	}
 	if t.IsIP() {
@@ -213,15 +265,50 @@ func (r *Rule) matches(t authority.Authority) bool {
 				return true
 			}
 		}
+		// An IP literal is its own resolved address (design 0010 D2).
+		if p, ok := r.Resolved.Contains(t.Addr); ok {
+			d.Matched, d.MatchedPrefix = []netip.Addr{t.Addr}, p
+			return true
+		}
 		return false
 	}
 	if slices.Contains(r.Hosts, t.Host) {
 		return true
 	}
-	for _, d := range r.Domains {
-		if t.Host == d || strings.HasSuffix(t.Host, "."+d) {
+	for _, dom := range r.Domains {
+		if t.Host == dom || strings.HasSuffix(t.Host, "."+dom) {
 			return true
 		}
 	}
-	return false
+	if r.Resolved.Len() == 0 {
+		return false
+	}
+	if !d.Looked {
+		d.Looked, d.LookupAt = true, pos
+		d.Addrs, d.LookupErr = lookup()
+		if d.LookupErr == nil && len(d.Addrs) == 0 {
+			d.LookupErr = ErrNoAddress
+		}
+		if d.LookupErr != nil {
+			d.Addrs = nil
+		}
+	}
+	if d.LookupErr != nil {
+		return false
+	}
+	var first netip.Prefix
+	var in []netip.Addr
+	for _, a := range d.Addrs {
+		if p, ok := r.Resolved.Contains(a); ok {
+			if len(in) == 0 {
+				first = p
+			}
+			in = append(in, a)
+		}
+	}
+	if len(in) == 0 {
+		return false
+	}
+	d.Matched, d.MatchedPrefix = in, first
+	return true
 }

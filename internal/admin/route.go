@@ -243,7 +243,7 @@ func (s *Server) routeNotices(d *draft) []reviewNotice {
 		return nil
 	}
 	target, _ := testInput(host)
-	e, err := config.Explain(d.candCfg, target, policy.SourceLocal)
+	e, err := config.Explain(d.candCfg, target, policy.SourceLocal, nil)
 	if err != nil {
 		return nil
 	}
@@ -298,7 +298,7 @@ func (s *Server) routeHostView(f *form) *routeHostView {
 	host, ip, _ := routeHost(f.Value("host"))
 	v := &routeHostView{ReadOnly: st.readOnly, Host: host, Cancel: f.Return}
 	if cfg := s.backend.Config(); cfg != nil && host != "" {
-		v.Current = s.explainView(cfg, host, false, s.backend.Status())
+		v.Current = s.explainView(cfg, host, testQuery{}, s.backend.Status())
 	}
 	current := ""
 	if v.Current != nil && v.Current.Err == "" {

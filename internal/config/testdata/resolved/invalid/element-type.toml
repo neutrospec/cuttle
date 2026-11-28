@@ -1,0 +1,10 @@
+# want: 8 rule[1].resolved_cidrs[2]: must be a string, not an integer
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[rule]]
+name = "office"
+resolved_cidrs = ["10.20.0.0/16", 10]
+action = "direct"
+allow_private = true

@@ -314,7 +314,9 @@ Move resolved items to Closed with their resolving commit or evidence.
     log directory is recreated only after restart, and whether the
     rotation failure count is shown by `cuttle status`. Z4 (implementer,
     only if it flakes): relax the lower bound in
-    `TestHTTPClientClosesMidBody`. Z3 is settled in TASK-0007 (M1.4):
+    `TestHTTPClientClosesMidBody`. Z2 is settled in TASK-0029: the
+    `decisions_total` row of 0002 D7 names both cases of `action=none`.
+    Z3 is settled in TASK-0007 (M1.4):
     0006 D4 and D7 show the count as `log.rotation_failures` in `cuttle
     status` and state that lines written to a deleted file before the next
     rotation are lost and that a deleted log directory is recreated only
@@ -511,6 +513,9 @@ Move resolved items to Closed with their resolving commit or evidence.
     `TestAdminSettingsDirSync` over to `/config/apply` (W14).
     Z-R3 is settled in TASK-0021: a syntax error under a key that ends in
     `note` gives a fixed message (`TestNoteSyntaxError`).
+    Z-R6 and Z-R9 are settled in TASK-0029: 0009 W2 names
+    `TestCanonicalRoundTrip`, `FuzzCanonical`, and `TestCanonicalGolden`,
+    and the canonical fixtures use `nas.home.arpa`.
     Z-R1, Z-R2, Z-R8, and the W14 carry-over are settled in TASK-0020:
     `testdata/canonical/inline-tables.toml`; `TestAtomicWriteDirSync`
     (0500 directory) and `TestAtomicWriteFinalRename` (immutable target)
@@ -729,10 +734,29 @@ Move resolved items to Closed with their resolving commit or evidence.
     must equal that zip's line of the kept `SHA256SUMS`.
   - AG-R4 (nit): the binary scan does not check that the binary's GOARCH
     matches its argument; only the by-hand H20 run is exposed.
+  - AH-R1 (from the TASK-0029 review, minor, test gap): no test asserts
+    that a remote client with `allow_direct` gets `502
+    destination_ip_prohibited` through a `resolved_cidrs` rule that
+    matches a private address; a mutation of the `Allowed` filter over
+    the dial set (`internal/netx`) that lets remote clients through
+    survives the suites. The behavior is correct today. Stage C rewires
+    that check for `allow_remote_private`, so its G3 case "through a rule
+    with `allow_private` only" must cover plain, NAT64, and IPv4-mapped
+    answers.
+  - AH-R2 (nit): 0010 D1 and the changelog omit that the cap of 20
+    warnings per rule and key also applies to the existing `hosts`,
+    `domains`, and `cidrs` repeat warnings; 0004 D4 already says so.
+  - AH-R3 (nit): `netx.LookupResults` is exported and unused.
+  - TASK-0029 settled AF-R2 and AF-R3: the `bind_private` clause of R10
+    moved to R14, with `TestExplainBindPrivate` for stage D; D9 and its
+    example say that private addresses are bound when a default route
+    alone covers them or no route does.
 - Next action: orchestrator — include the open items (V5, V8, V11, V12, P1,
-  W1–W3, Z2, Z4, G1–G2, P-R3–P-R7, Q-R1–Q-R4, Q-R6–Q-R8, S-R1–S-R2,
-  X-R1–X-R5, Z-R6, Z-R7, Z-R9, AE-R1, AF-R1–AF-R8, and AG-R1–AG-R4) in the briefs of the stages they
-  affect; the producer closes each item with the commit that settles it.
+  W1–W3, Z4, G1–G2, P-R3–P-R7, Q-R1–Q-R4, Q-R6–Q-R8, S-R1–S-R2,
+  X-R1–X-R5, Z-R7, AE-R1, AF-R1, AF-R4–AF-R8, AG-R1–AG-R4, and
+  AH-R1–AH-R3) in the
+  briefs of the stages they affect; the producer closes each item with
+  the commit that settles it. TASK-0029 settled Z2, Z-R6, Z-R9, AF-R2, and AF-R3;
   TASK-0024 settled Z-R5, AC-R3, AD-R1–AD-R3, and AD-R5; TASK-0023
   settled the W25 case of Y-R3, T-R2, AA-R4, AA-R8, AB-R2–AB-R4,
   AB-R6–AB-R8, AC-R1, AC-R2, and AC-R4; TASK-0022 settled

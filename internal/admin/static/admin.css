@@ -235,6 +235,10 @@ main:focus { outline: none; }
   color: var(--ink-2); overflow-wrap: anywhere;
 }
 .chip.more { font-family: var(--sans); color: var(--muted); background: transparent; padding: 0 2px; }
+/* A resolved prefix matches names by their looked-up addresses (design
+   0010 D12): the chip says so before the prefix. */
+.chip.res { box-shadow: inset 0 0 0 1px var(--line-strong); background: transparent; }
+.chip-k { font-family: var(--sans); font-size: 11px; color: var(--muted); }
 .flag { font-size: 12px; color: var(--ink-2); }
 
 /* Route colors, the same on every page: --c is the route's hue. */
@@ -406,6 +410,10 @@ textarea.list { font-family: var(--mono); font-size: 13px; }
   flex: 1 1 140px; min-width: 120px; height: 24px; border: 0; outline: 0; background: transparent;
   font: 13px var(--mono); color: var(--ink);
 }
+/* A list too long for chips edits as its text area under its count and
+   first entries (design 0010 D12). */
+.list-count { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+textarea.list[data-long] { min-height: 8rem; resize: vertical; }
 
 /* ----------------------------------------------- interface list editor */
 .iflist { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
@@ -560,6 +568,14 @@ a.r-name:hover { text-decoration: underline; }
 .testbar .t-input { position: relative; flex: 1 1 280px; min-width: 0; }
 .testbar .t-input .ic { position: absolute; left: 10px; top: 9px; color: var(--muted); }
 .testbar .t-input .input { padding-left: 32px; font-family: var(--mono); font-size: 13px; }
+/* "Resolves to": the addresses a test uses instead of a lookup (design
+   0010 D9). */
+.t-addrs { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--muted); }
+.t-addrs > span { white-space: nowrap; }
+.t-addrs .input { min-width: 0; font-size: 13px; }
+.testbar .t-addrs { flex: 1 1 220px; }
+.t-buttons { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.res-dl code.addr.matched { font-weight: 600; }
 .result { margin-top: 12px; padding: 14px 16px; border-radius: 8px; background: var(--surface-2); display: grid; gap: 10px; }
 .res-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-weight: 600; }
 .res-dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; font-size: 13px; }

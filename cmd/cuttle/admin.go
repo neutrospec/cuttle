@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +20,7 @@ import (
 	"github.com/neutrospec/cuttle/internal/config"
 	"github.com/neutrospec/cuttle/internal/control"
 	"github.com/neutrospec/cuttle/internal/iface"
+	"github.com/neutrospec/cuttle/internal/netx"
 	"github.com/neutrospec/cuttle/internal/paths"
 	"github.com/neutrospec/cuttle/internal/stats"
 )
@@ -167,6 +169,17 @@ func (s *serveState) ConfigPath() string { return s.cfgPath }
 // Stats returns the statistics service, nil while unavailable. It is set
 // before the admin listener starts and never changes.
 func (s *serveState) Stats() *stats.Stats { return s.stats }
+
+// Lookup resolves a name once through the Network the proxy uses, for
+// "Look up" of the admin's Test a URL (design 0010 D9). It is not a
+// decision: it counts in no counter and writes no log line.
+func (s *serveState) Lookup(ctx context.Context, host string) ([]netip.Addr, error) {
+	var n netx.Network = netx.System{}
+	if s.network != nil {
+		n = s.network
+	}
+	return n.LookupNetIP(ctx, host)
+}
 
 // Interfaces reads the system interface table through the source the
 // proxy uses, for the admin interfaces page (design 0009 D3.6).

@@ -66,8 +66,11 @@ commands:
   serve [--config PATH]                     run the proxy in the foreground
   init [--config PATH]                      write the starter configuration if none exists
   check [--config PATH]                     validate the configuration
-  explain [--config PATH] [--remote] TARGET show how the configuration routes TARGET
-                                            (host:port, http://URL, or https://URL)
+  explain [--config PATH] [--remote] [--address IP]... [--resolve] TARGET
+                                            show how the configuration routes TARGET
+                                            (host:port, http://URL, or https://URL);
+                                            --address gives the name's addresses,
+                                            --resolve looks it up once
   paths [--json]                            print resolved paths
   status [--json]                           show the running service's listeners,
                                             upstreams, interfaces, counters, and

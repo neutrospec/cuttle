@@ -1,0 +1,10 @@
+# want: 8 rule[1].resolved_cidrs: must be an array, not a string
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[rule]]
+name = "office"
+resolved_cidrs = "10.20.0.0/16"
+hosts = ["app.example.com"]
+action = "direct"

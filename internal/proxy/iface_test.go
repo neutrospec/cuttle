@@ -628,8 +628,10 @@ interfaces = ["eth-b", "eth-a"]
 		pooledGet(t, c, "http://plain.cuttle.test/echo")
 		wantDials(t, e.net, "eth-a 203.0.113.10:80")
 		s := e.p.snap.Load()
-		if len(s.direct) != 3 {
-			t.Errorf("%d direct transport sets, want 3: none, eth-a,eth-b, and eth-b,eth-a", len(s.direct))
+		// Transports are created when a deciding rule and list are first
+		// used (design 0010 D5).
+		if n := len(s.directList()); n != 1 {
+			t.Errorf("%d direct transport sets, want 1: the default's eth-a,eth-b", n)
 		}
 		swapped := *s
 		settings := s.cfg.PolicySettings()
@@ -639,6 +641,9 @@ interfaces = ["eth-b", "eth-a"]
 		e.p.snap.Store(&swapped)
 		pooledGet(t, c, "http://plain.cuttle.test/echo")
 		wantDials(t, e.net, "eth-a 203.0.113.10:80", "eth-b 203.0.113.10:80")
+		if n := len(s.directList()); n != 2 {
+			t.Errorf("%d direct transport sets, want 2", n)
+		}
 	})
 
 	t.Run("online closes idle", func(t *testing.T) {

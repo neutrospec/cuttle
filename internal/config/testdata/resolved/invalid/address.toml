@@ -1,0 +1,10 @@
+# want: 8 rule[1].resolved_cidrs[1]: "10.20.0.5" is an address, not a CIDR; use "10.20.0.5/32"
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[rule]]
+name = "office"
+resolved_cidrs = ["10.20.0.5"]
+action = "direct"
+allow_private = true

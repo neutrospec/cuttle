@@ -1,0 +1,16 @@
+# warn: 10 rule[1].resolved_cidrs[1]: "0.0.0.0/0" matches every IPv4 address, so every request that reaches this rule is looked up, and every name with such an address matches
+# warn: 10 rule[1].resolved_cidrs[2]: "64:ff9b::/96" holds every NAT64 address, which embeds any IPv4 address, so every request that reaches this rule is looked up
+# warn: 15 rule[2].resolved_cidrs[1]: "::/0" matches every IPv6 address
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[rule]]
+name = "everything"
+resolved_cidrs = ["0.0.0.0/0", "64:ff9b::/96"]
+action = "block"
+
+[[rule]]
+name = "every-v6"
+resolved_cidrs = ["::/0"]
+action = "block"

@@ -148,7 +148,10 @@ and query of a plain-HTTP request (D5).
 
 Each request is evaluated independently, including successive plain-HTTP
 requests on one reused client connection
-([research 0002 §2][r2-2]). Evaluation never resolves a name.
+([research 0002 §2][r2-2]). Evaluation makes at most one name lookup, the
+decision lookup, and only for a name that reaches a rule with an address
+condition ([0010 D3][d10-3]); without such a rule it never resolves a
+name.
 
 1. Accept: classify the source ([0003 D10][d3-10]).
 2. Normalize the target (D3).
@@ -158,7 +161,10 @@ requests on one reused client connection
    and face no port policy.
 4. Rules in file order; the first match wins. With no match, use
    `proxy.default` for local clients or `proxy.remote.default` for remote
-   ones.
+   ones. The first rule with `resolved_cidrs` that a name reaches, whose
+   port condition holds and whose `hosts` and `domains` did not match,
+   looks the name up through the `Network`; the result, addresses or
+   failure, serves every later rule and the dial.
 5. A remote client whose action is `direct` gets `403` with rule
    `remote-direct`, unless `proxy.remote.allow_direct` is true
    ([0003 D10][d3-10]).
@@ -174,31 +180,39 @@ hold.
 | `hosts` | The normalized name exactly | `"wiki.example.com"` |
 | `domains` | The name or any subdomain, on a label boundary | `"example.com"` matches `example.com` and `a.b.example.com`, not `badexample.com` |
 | `cidrs` | IP-literal targets inside a prefix | `"10.0.0.0/8"`, `"::1/128"` |
+| `resolved_cidrs` | A name whose looked-up addresses include one inside a prefix, or the IPv4 address embedded in an IPv4-mapped or NAT64 answer, and an IP-literal target inside a prefix ([0010 D2][d10-2], [D4][d10-4]) | `"10.20.0.0/16"` |
 | `ports` | The target port is listed | `[443]` |
 
-- The destination condition holds when any entry of `hosts`, `domains`, or
-  `cidrs` matches. A rule with none of the three matches every destination.
+- The destination condition holds when any entry of `hosts`, `domains`,
+  `cidrs`, or `resolved_cidrs` matches. A rule with none of the four
+  matches every destination.
 - The port condition holds when `ports` is absent or contains the port.
 - Names never match `cidrs`, and IP literals never match `hosts` or
-  `domains`.
+  `domains`. `resolved_cidrs` matches both: an IP literal is its own
+  resolved address. A failed lookup, or one without an address, makes
+  every address condition false, and evaluation continues.
 - Actions are `direct`, `block`, or `upstream:<name>`.
 - On a `direct` rule, `allow_loopback` and `allow_private` let local
   clients reach loopback, own, or private addresses that the destination
   policy would otherwise refuse ([0003 D11][d3-11]).
 
 First match in file order is chosen over most-specific match because the
-order an operator reads is the order cuttle applies. `cuttle explain`
+order an operator reads is the order cuttle applies. An address condition
+never lets a request bypass an earlier rule. `cuttle explain`
 ([0006 D3][d6-3]) shows the matching rule for a target.
-
-Proposed in [0010](0010-resolved-address-rules-and-remote-private-reach.md) (TASK-0027): an address condition,
-`resolved_cidrs`, which may make one name lookup during evaluation.
 
 ### D5. Actions and forwarding
 
-- **`block`** — answer `403` with no outbound DNS lookup or connection.
-- **`direct`, `CONNECT`** — resolve and check the addresses
+- **`block`** — answer `403` with no connection. A name that reached an
+  address rule before the `block` has made its one decision lookup
+  ([0010 D2][d10-2]); every other `block` makes no lookup.
+- **`direct`, `CONNECT`** — take the addresses: those that matched the
+  deciding rule's address condition, else every address of the decision
+  lookup, else a lookup of the dial's own; check them
   ([0003 D11][d3-11]), dial, then write exactly
-  `HTTP/1.1 200 Connection established\r\n\r\n` and relay.
+  `HTTP/1.1 200 Connection established\r\n\r\n` and relay. A failed
+  decision lookup answers `502 dns_error` without a second lookup
+  ([0010 D3][d10-3], [D4][d10-4]).
 - **`upstream:<name>`, `CONNECT`** — cuttle writes the upstream request head
   itself ([0003 D3][d3-3]).
 - **Plain HTTP, any route** — `httputil.ReverseProxy` with a `Rewrite`
@@ -276,11 +290,14 @@ Every row has a check in C3, C9, or [0003 U5 and U12][d3-ac].
 Outbound connection pools:
 
 - Direct transports exist per policy snapshot, per client class (local or
-  remote), and per interface list in force ([0008 D12][d8-12]). A pooled
-  connection is reused only for requests with the same snapshot, class,
-  list, host, and port, so a later request never inherits a dial that a
-  different policy allowed, and a connection pooled under one interface
-  list never serves a request under another.
+  remote), per interface list in force ([0008 D12][d8-12]), and per
+  deciding rule, or the default, and are created when a key is first used
+  ([0010 D5][d10-5]). A pooled connection is reused only for requests
+  with the same snapshot, class, list, deciding rule, host, and port, so a
+  later request never inherits a dial that a different policy allowed, a
+  connection pooled under one interface list never serves a request under
+  another, and a connection that an address rule allowed never serves a
+  request that another rule decided after the name's answer changed.
 - Each upstream has one transport, kept across reloads while its settings
   are unchanged ([0004 D6][d4-6]). Its connections are shared by all
   clients.
@@ -385,7 +402,8 @@ overview and live pages ([0005 D9][d5-9]).
 | `connections_active`, `tunnels_active`, `http_requests_active` | — |
 | `connections_total` | — |
 | `connections_rejected_total` | `reason` = `source`, `limit` |
-| `decisions_total` | `kind` = `connect`, `http`; `action`, or `none` for a refused target (D3) |
+| `decisions_total` | `kind` = `connect`, `http`; `action`, or `none` for a refused target (D3) and for a request on a connection without a source class (Failure behavior) |
+| `decision_lookups_total` | `result` = `ok`, `not_found`, `no_address`, `timeout`, `error`, `canceled`; decision lookups only ([0010 D10][d10-10]) |
 | `outcomes_total` | `outcome` (D6, including `no_interface`, plus `ok`, `client_closed`, `shutdown`) |
 | `bytes_total` | `action`, `direction` = `up`, `down` |
 | `upstream_outcomes_total` | `upstream`, `outcome` |
@@ -427,7 +445,11 @@ The line is wrapped here for width; it is one line in the log. The
 `interface` field follows `upstream` on every line and names the
 interface that carried the outbound connection, `other`, or nothing;
 `skipped` follows it when the plan passed over interfaces of the list in
-force. [0008 D15][d8-15] defines both. Errors add
+force. [0008 D15][d8-15] defines both. `lookup`, the result of the
+decision lookup, and `resolved`, the first address that matched the
+deciding rule's `resolved_cidrs`, follow `skipped` and precede `outcome`,
+each only when it applies, so lines of a configuration without address
+rules keep the fields above ([0010 D10][d10-10]). Errors add
 `error=<Proxy-Status type>` and `detail`. A request whose status cuttle
 mapped from the next hop's answer, which is every decision with outcome
 `upstream_status`, adds `upstream_status=<code>` after `status`: a non-2xx
@@ -474,21 +496,45 @@ type Decision struct {
     AllowPrivate  bool
     Interfaces    []string            // list in force for a direct route
                                       // (0008 D6); empty: system routing
+    // The decision lookup (0010 D3, D4): whether Decide called the
+    // Lookup, its result, the rule position at which it was called, and
+    // the addresses inside the deciding rule's resolved_cidrs with the
+    // prefix of the first.
+    Looked        bool
+    Addrs         []netip.Addr
+    LookupErr     error
+    LookupAt      int
+    Matched       []netip.Addr
+    MatchedPrefix netip.Prefix
 }
 
-// Decide is pure: no I/O and no DNS.
-func (p *Policy) Decide(t authority.Authority, k Kind, s SourceClass) Decision
+// Lookup supplies a name target's addresses; Decide calls it at most once.
+type Lookup func() ([]netip.Addr, error)
+
+// Decide performs no I/O itself: it calls lookup only when a name reaches
+// an address condition. A nil lookup behaves as one that returns
+// ErrNotResolved.
+func (p *Policy) Decide(t authority.Authority, k Kind, s SourceClass, lookup Lookup) Decision
 ```
 
 The handler stores the decision in the request context, so the direct
-transport's dial function applies the matching address policy.
+transport's dial function applies the matching address policy and uses
+the decision lookup's result without a second lookup ([0010 D5][d10-5]).
 `proxy.New(cfg, deps)` takes the listeners as `net.Listener` values, so
 tests can supply listeners that report chosen remote addresses
 ([0007 D4][d7-4]).
 
 ## Failure behavior
 
-- Policy failures answer before any DNS lookup or dial.
+- Policy failures answer before any DNS lookup or dial, except that a
+  request decided after an address rule has made one decision lookup
+  first; a `block` then answers after that lookup and before any
+  connection ([0010 Failure behavior][d10-fail]).
+- A failed or empty decision lookup never fails a request by itself:
+  address conditions are false, and a later `direct` route answers
+  `502 dns_error` without a second lookup. A matched address rule whose
+  dial set the address policy refuses answers
+  `502 destination_ip_prohibited` and never falls through to a later rule.
 - Direct-route failures map to D6 and never retry another route.
   Interface failover ([0008 D8][d8-8]) retries the same route through
   another interface of its list; it is not route failover.
@@ -505,7 +551,8 @@ tests can supply listeners that report chosen remote addresses
   `internal`, and error `proxy_internal_error`, and it is counted in
   `outcomes_total`.
 - A client that closes before the decision completes is logged as
-  `client_closed` and is not a failure.
+  `client_closed` and is not a failure; one that closes during the
+  decision lookup also logs `lookup=canceled`.
 
 ## Acceptance criteria
 
@@ -553,11 +600,20 @@ All checks are T1 tests run with the mocks in
   `.example.com` conventions differ between tools; separate `hosts` and
   `domains` lists have no ambiguity.
 - **Matching resolved addresses against `cidrs`.** This would put DNS on the
-  path of upstream routes, which must not resolve locally.
+  path of every upstream route and change the meaning of an existing key,
+  so it stays rejected for `cidrs`. The separate address condition
+  `resolved_cidrs` of [0010](0010-resolved-address-rules-and-remote-private-reach.md) resolves only names that reach it,
+  which the rule order controls.
 - **Converting U-labels with `golang.org/x/net/idna`.** Chrome already sends
   A-labels; the conversion is deferred until a client needs it.
 
 [d1-alt]: 0001-https-connect-proxy.md#alternatives-considered
+[d10-2]: 0010-resolved-address-rules-and-remote-private-reach.md#d2-address-conditions-resolved_cidrs
+[d10-3]: 0010-resolved-address-rules-and-remote-private-reach.md#d3-the-decision-lookup
+[d10-4]: 0010-resolved-address-rules-and-remote-private-reach.md#d4-matching-addresses-and-the-dial-set
+[d10-5]: 0010-resolved-address-rules-and-remote-private-reach.md#d5-one-lookup-per-request-across-routes-and-hops
+[d10-10]: 0010-resolved-address-rules-and-remote-private-reach.md#d10-decision-log-counters-and-statistics
+[d10-fail]: 0010-resolved-address-rules-and-remote-private-reach.md#failure-behavior
 [d3-2]: 0003-upstream-chaining-and-exposure.md#d2-via-entries-and-loop-detection
 [d3-3]: 0003-upstream-chaining-and-exposure.md#d3-connect-through-an-upstream
 [d3-5]: 0003-upstream-chaining-and-exposure.md#d5-non-disclosure-toward-an-egress-proxy

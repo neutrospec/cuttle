@@ -86,7 +86,7 @@ func TestPolicyTable(t *testing.T) {
 		{"ads.example.net:80", SourceRemote, "ads", 2, "block", false, false},
 	}
 	for _, c := range cases {
-		d := p.Decide(mustConnect(t, c.target), KindConnect, c.src)
+		d := p.Decide(mustConnect(t, c.target), KindConnect, c.src, nil)
 		if d.Rule != c.rule || d.RuleIndex != c.index || d.Route().String() != c.route ||
 			d.AllowLoopback != c.loopback || d.AllowPrivate != c.private {
 			t.Errorf("%s %s: got rule %q #%d %s loopback=%v private=%v; want %q #%d %s loopback=%v private=%v",
@@ -121,7 +121,7 @@ func TestPolicyTable(t *testing.T) {
 		{"nas.lan:443", SourceRemote, "lan", "direct", false},
 		{"nas.lan:80", SourceRemote, "port", "block", false},
 	} {
-		d := p2.Decide(mustConnect(t, c.target), KindHTTP, c.src)
+		d := p2.Decide(mustConnect(t, c.target), KindHTTP, c.src, nil)
 		if d.Rule != c.rule || d.Route().String() != c.route || d.AllowPrivate != c.flags || d.AllowLoopback != c.flags {
 			t.Errorf("p2 %s %s: got %q %s flags=%v/%v", c.src, c.target, d.Rule, d.Route(), d.AllowLoopback, d.AllowPrivate)
 		}

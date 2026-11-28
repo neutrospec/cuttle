@@ -1,0 +1,26 @@
+# warn: 14 rule[2].cidrs[1]: "10.1.2.0/24" is inside "10.0.0.0/8" of rule "net10", which matches first, so it can never match
+# warn: 22 rule[4]: rule "after-ports" can never match: rule "ports" has only a port condition, which covers this rule's ports, so it matches first
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[rule]]
+name = "net10"
+cidrs = ["10.0.0.0/8"]
+action = "block"
+
+[[rule]]
+name = "inner"
+cidrs = ["10.1.2.0/24"]
+action = "direct"
+
+[[rule]]
+name = "ports"
+ports = [8080]
+action = "block"
+
+[[rule]]
+name = "after-ports"
+hosts = ["app.example.com"]
+ports = [8080]
+action = "direct"

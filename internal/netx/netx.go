@@ -85,7 +85,6 @@ var (
 		netip.MustParsePrefix("100.64.0.0/10"),
 		netip.MustParsePrefix("fc00::/7"),
 	}
-	nat64 = netip.MustParsePrefix("64:ff9b::/96")
 )
 
 // NonPublic reports whether every address of the prefix is of class
@@ -105,14 +104,31 @@ func NonPublic(p netip.Prefix) bool {
 
 // Embedded returns the address to classify: IPv4-mapped addresses are
 // unmapped, and an address in the NAT64 prefix 64:ff9b::/96 yields its
-// embedded IPv4 address.
-func Embedded(a netip.Addr) netip.Addr {
-	a = a.Unmap()
-	if nat64.Contains(a) {
-		b := a.As16()
-		return netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]})
+// embedded IPv4 address. Address conditions read the same form (design
+// 0010 D4).
+func Embedded(a netip.Addr) netip.Addr { return policy.Embedded(a) }
+
+// PrefixClass returns the class that every address of the prefix has,
+// read as classification reads it, and true; false when the prefix spans
+// classes or is public. A prefix inside the NAT64 prefix is judged by the
+// IPv4 prefix it embeds. Class self is never returned, because it depends
+// on this host's addresses (design 0010 D11).
+func PrefixClass(p netip.Prefix) (Class, bool) {
+	p = p.Masked()
+	if a := p.Addr(); a.Is6() && p.Bits() >= 96 && policy.Embedded(a) != a.WithZone("") {
+		p = netip.PrefixFrom(policy.Embedded(a), p.Bits()-96).Masked()
 	}
-	return a
+	for _, c := range []struct {
+		class Class
+		list  []netip.Prefix
+	}{{ClassUnusable, unusable}, {ClassLoopback, loopback}, {ClassPrivate, private}} {
+		for _, q := range c.list {
+			if q.Bits() <= p.Bits() && q.Contains(p.Addr()) {
+				return c.class, true
+			}
+		}
+	}
+	return ClassPublic, false
 }
 
 // Classify returns the class of an address. self lists this host's own
@@ -225,21 +241,41 @@ type Dialer struct {
 	Interfaces *iface.Monitor
 }
 
-// Dial resolves the decision's target, drops addresses the address policy
-// refuses, and dials the rest: in the resolver's order without a list in
-// force, and by the dial plan of design 0008 D7 with one.
-func (dl *Dialer) Dial(ctx context.Context, d policy.Decision) (net.Conn, Info, error) {
+// Dial dials the decision's target: the addresses that matched its rule's
+// address condition when there are some, else every address of the
+// decision lookup when the decision made one, else the addresses of a
+// lookup of its own (design 0010 D4, D5). A failed decision lookup answers
+// dns_error at once, without a second lookup. It drops addresses the
+// address policy refuses, and dials the rest: in the resolver's order
+// without a list in force, and by the dial plan of design 0008 D7 with
+// one. The budget, Timeout, ends at started plus Timeout, where started
+// is the start of the decision lookup or of the dial (design 0010 D3); a
+// zero started is now.
+func (dl *Dialer) Dial(ctx context.Context, d policy.Decision, started time.Time) (net.Conn, Info, error) {
 	parent := ctx
-	ctx, cancel := context.WithTimeout(ctx, dl.Timeout)
+	if started.IsZero() {
+		started = time.Now()
+	}
+	ctx, cancel := context.WithDeadline(ctx, started.Add(dl.Timeout))
 	defer cancel()
 	gone := func() bool { return parent.Err() != nil && !errors.Is(parent.Err(), context.DeadlineExceeded) }
 
 	t := d.Target
 	var addrs []netip.Addr
 	literal := t.IsIP()
-	if literal {
+	switch {
+	case len(d.Matched) > 0:
+		addrs = d.Matched
+	case literal:
 		addrs = []netip.Addr{t.Addr}
-	} else {
+	case d.LookupFailed():
+		if errors.Is(d.LookupErr, policy.ErrNoAddress) {
+			return nil, Info{}, &DialError{Type: ErrDNS, Detail: "lookup returned no address"}
+		}
+		return nil, Info{}, &DialError{Type: ErrDNS, Detail: "lookup failed: " + lookupReason(d.LookupErr), Err: d.LookupErr, ClientGone: gone()}
+	case d.Looked:
+		addrs = d.Addrs
+	default:
 		var err error
 		addrs, err = dl.Network.LookupNetIP(ctx, t.Host)
 		if err != nil {
@@ -626,6 +662,45 @@ func isTimeout(err error) bool {
 	var ne net.Error
 	return errors.As(err, &ne) && ne.Timeout()
 }
+
+// Values of the decision log's lookup field and the result label of
+// decision_lookups_total (design 0010 D10).
+const (
+	LookupOK        = "ok"
+	LookupNotFound  = "not_found"
+	LookupNoAddress = "no_address"
+	LookupTimeout   = "timeout"
+	LookupError     = "error"
+	LookupCanceled  = "canceled"
+)
+
+// LookupResults lists the lookup values in the order of design 0010 D10.
+var LookupResults = []string{LookupOK, LookupNotFound, LookupNoAddress, LookupTimeout, LookupError, LookupCanceled}
+
+// LookupResult classifies the result of a decision lookup for the log and
+// the counter. clientGone reports that the client left before the lookup
+// ended. Failures are told apart only by the flags of *net.DNSError and
+// the context errors (design 0010 OS-3).
+func LookupResult(err error, clientGone bool) string {
+	var de *net.DNSError
+	switch {
+	case err == nil:
+		return LookupOK
+	case clientGone || errors.Is(err, context.Canceled):
+		return LookupCanceled
+	case errors.Is(err, policy.ErrNoAddress):
+		return LookupNoAddress
+	case errors.As(err, &de) && de.IsNotFound:
+		return LookupNotFound
+	case errors.As(err, &de) && de.IsTimeout, errors.Is(err, context.DeadlineExceeded), isTimeout(err):
+		return LookupTimeout
+	}
+	return LookupError
+}
+
+// LookupReason says why a lookup failed, as dns_error details say it:
+// "no such host", "timeout", "server failure", "canceled", or "error".
+func LookupReason(err error) string { return lookupReason(err) }
 
 func lookupReason(err error) string {
 	var de *net.DNSError

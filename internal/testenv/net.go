@@ -60,6 +60,12 @@ type nameEntry struct {
 	addrs []netip.Addr
 	err   error
 	delay time.Duration
+	// seq holds the answers of a sequence, one per lookup with the last
+	// repeating, and calls the lookups answered from it; empty marks an
+	// answer without addresses that succeeds.
+	seq   [][]netip.Addr
+	calls int
+	empty bool
 }
 
 // Event is one recorded lookup or dial.
@@ -161,16 +167,43 @@ func (n *Net) LimitWrites(test string, limit int) {
 	n.limits[netip.MustParseAddrPort(test)] = limit
 }
 
-// Map makes name resolve to addrs, in order.
+// Map makes name resolve to addrs, in order. It replaces a sequence and
+// an empty answer.
 func (n *Net) Map(name string, addrs ...string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	e := n.names[name]
-	e.addrs = nil
-	for _, a := range addrs {
-		e.addrs = append(e.addrs, netip.MustParseAddr(a))
+	e.addrs, e.seq, e.calls, e.empty = parseAddrs(addrs), nil, 0, false
+	n.names[name] = e
+}
+
+// MapSequence makes the lookups of name answer in turn, one answer per
+// lookup, with the last answer repeating, so a test can rebind a name
+// between two lookups (design 0010 Interfaces). An empty answer succeeds
+// with no address.
+func (n *Net) MapSequence(name string, answers ...[]string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	e := n.names[name]
+	e.addrs, e.seq, e.calls, e.empty = nil, nil, 0, false
+	for _, a := range answers {
+		e.seq = append(e.seq, parseAddrs(a))
 	}
 	n.names[name] = e
+}
+
+// MapEmpty makes lookups of name succeed with no address, which a real
+// resolver can return.
+func (n *Net) MapEmpty(name string) {
+	n.MapSequence(name, []string{})
+}
+
+func parseAddrs(list []string) []netip.Addr {
+	out := make([]netip.Addr, 0, len(list))
+	for _, a := range list {
+		out = append(out, netip.MustParseAddr(a))
+	}
+	return out
 }
 
 // MapError makes lookups of name fail with err.
@@ -270,12 +303,19 @@ func (n *Net) Reset() {
 	n.events = nil
 }
 
-// LookupNetIP answers from the map. An unknown name returns a
-// *net.DNSError with IsNotFound.
+// LookupNetIP answers from the map, or from the name's sequence. An
+// unknown name, and a name mapped to no address, returns a *net.DNSError
+// with IsNotFound; an empty answer of a sequence returns no address and no
+// error.
 func (n *Net) LookupNetIP(ctx context.Context, host string) ([]netip.Addr, error) {
 	n.mu.Lock()
 	e, ok := n.names[host]
-	n.events = append(n.events, Event{Op: "lookup", Host: host})
+	if len(e.seq) > 0 {
+		e.addrs = e.seq[min(e.calls, len(e.seq)-1)]
+		e.empty = len(e.addrs) == 0
+		n.names[host] = nameEntry{addrs: nil, err: e.err, delay: e.delay, seq: e.seq, calls: e.calls + 1}
+	}
+	n.events = append(n.events, Event{Op: "lookup", Host: host, At: time.Now()})
 	n.mu.Unlock()
 	if e.delay > 0 {
 		select {
@@ -287,6 +327,8 @@ func (n *Net) LookupNetIP(ctx context.Context, host string) ([]netip.Addr, error
 	switch {
 	case e.err != nil:
 		return nil, e.err
+	case e.empty:
+		return []netip.Addr{}, nil
 	case !ok || len(e.addrs) == 0:
 		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
 	}

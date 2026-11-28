@@ -693,7 +693,7 @@ func TestAdminTestURL(t *testing.T) {
 		if c.source == "remote" {
 			src = policy.SourceRemote
 		}
-		e, err := config.Explain(cfg, c.target, src)
+		e, err := config.Explain(cfg, c.target, src, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

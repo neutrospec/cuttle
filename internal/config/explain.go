@@ -1,8 +1,11 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net/netip"
+	"slices"
 	"strings"
 
 	"github.com/neutrospec/cuttle/internal/authority"
@@ -12,8 +15,8 @@ import (
 
 // Explanation is how a configuration routes one target, the decision that
 // `cuttle explain` prints and the admin's Test a URL shows (design 0009
-// D8). It reads only the configuration: it never resolves a name and never
-// connects.
+// D8, 0010 D9). It reads only the configuration and the addresses it is
+// given: Explain never resolves a name and never connects.
 type Explanation struct {
 	// Decision is the policy's decision for the target.
 	policy.Decision
@@ -32,6 +35,24 @@ type Explanation struct {
 	// Address is the address verdict of a direct route (design 0003 D11);
 	// nil for an upstream or a block.
 	Address *AddressVerdict
+	// Addresses are the target's addresses, given by the operator or
+	// looked up for the explanation; nil when the target was not resolved
+	// (design 0010 D9). Given and LookedUp say which, and LookupFailure
+	// holds the error of a lookup that failed or found no address.
+	Addresses     []netip.Addr
+	Given         bool
+	LookedUp      bool
+	LookupFailure error
+	// NoMatch reports a name whose evaluation reaches a rule with an
+	// address condition while no addresses were given: the decision is
+	// the one that applies when no address matches, which is also the
+	// decision after a failed lookup. LookupAt is that rule's position
+	// and LookupRule its name.
+	NoMatch    bool
+	LookupRule string
+	// MatchedAddr is the first address that matched the deciding rule's
+	// address condition, inside MatchedPrefix; invalid otherwise.
+	MatchedAddr netip.Addr
 }
 
 // AddressVerdict is the destination address check of a direct route. For
@@ -44,8 +65,38 @@ type AddressVerdict struct {
 	Literal bool
 	Class   string
 	Allowed bool
-	// Classes lists the classes a name may resolve to, for a name.
+	// Classes lists the classes a name may resolve to, for a name
+	// without addresses.
 	Classes []string
+	// Dial is the dial set of a name with addresses: the addresses that
+	// matched the rule's address condition, or else every address, each
+	// with its class and verdict (design 0010 D4, D9).
+	Dial []DialAddr
+	// LookupFailed reports a name whose lookup failed or found no
+	// address, which the dial answers with 502 dns_error.
+	LookupFailed bool
+}
+
+// Refused reports a verdict that refuses the dial: an IP literal whose
+// class is refused, a dial set whose every address is refused, or a
+// failed lookup.
+func (v *AddressVerdict) Refused() bool {
+	switch {
+	case v == nil:
+		return false
+	case v.Literal:
+		return !v.Allowed
+	case v.LookupFailed:
+		return true
+	}
+	return len(v.Dial) > 0 && !slices.ContainsFunc(v.Dial, func(a DialAddr) bool { return a.Allowed })
+}
+
+// DialAddr is one address of a dial set with its class and verdict.
+type DialAddr struct {
+	Addr    netip.Addr
+	Class   string
+	Allowed bool
 }
 
 // ParseTarget reads a target as `cuttle explain` takes it (design 0006
@@ -84,20 +135,74 @@ func ParseTarget(s string) (authority.Authority, policy.Kind, error) {
 // Explain decides how cfg routes target for a client of class source, as
 // the proxy would, and adds what the decision implies: the upstream's
 // address and disclosure, the interface list in force with its source, and
-// the address verdict of a direct route (design 0009 D8). A target that
+// the address verdict of a direct route (design 0009 D8). addrs are the
+// target's addresses as the operator gives them; nil means not resolved,
+// and Explain then gives the decision that applies when no address
+// matches (design 0010 D9). Explain never resolves a name. A target that
 // ParseTarget refuses is an error.
-func Explain(cfg *Config, target string, source policy.SourceClass) (Explanation, error) {
+func Explain(cfg *Config, target string, source policy.SourceClass, addrs []netip.Addr) (Explanation, error) {
 	t, kind, err := ParseTarget(target)
 	if err != nil {
 		return Explanation{}, err
 	}
+	in := explainInput{}
+	if len(addrs) > 0 && !t.IsIP() {
+		in = explainInput{addrs: addrs, given: true}
+	}
+	return explain(cfg, t, kind, source, in), nil
+}
+
+// ExplainLookup is Explain with the addresses of one lookup of a name
+// target through lookup, as `cuttle explain --resolve` and the admin's
+// "Look up" make it (design 0010 D9). An IP-literal target is not looked
+// up. The lookup is the caller's; ctx bounds it.
+func ExplainLookup(ctx context.Context, cfg *Config, target string, source policy.SourceClass,
+	lookup func(ctx context.Context, host string) ([]netip.Addr, error)) (Explanation, error) {
+	t, kind, err := ParseTarget(target)
+	if err != nil {
+		return Explanation{}, err
+	}
+	in := explainInput{}
+	if !t.IsIP() {
+		in.lookedUp = true
+		in.addrs, in.err = lookup(ctx, t.Host)
+		if in.err == nil && len(in.addrs) == 0 {
+			in.err = policy.ErrNoAddress
+		}
+		if in.err != nil {
+			in.addrs = nil
+		}
+	}
+	return explain(cfg, t, kind, source, in), nil
+}
+
+// explainInput holds the addresses an explanation decides with.
+type explainInput struct {
+	addrs           []netip.Addr
+	err             error
+	given, lookedUp bool
+}
+
+func explain(cfg *Config, t authority.Authority, kind policy.Kind, source policy.SourceClass, in explainInput) Explanation {
+	var lookup policy.Lookup
+	if in.given || in.lookedUp {
+		lookup = func() ([]netip.Addr, error) { return in.addrs, in.err }
+	}
 	p := policy.New(cfg.PolicySettings())
-	e := Explanation{Decision: p.Decide(t, kind, source)}
+	e := Explanation{Decision: p.Decide(t, kind, source, lookup), Addresses: in.addrs, Given: in.given, LookedUp: in.lookedUp,
+		LookupFailure: in.err}
 	e.Matched = e.RuleIndex
 	if e.Rule == policy.RuleRemoteDirect {
 		// The rule that routed the target direct before remote-direct
 		// blocked it: the chain decides the same for a local client.
-		e.Matched = p.Decide(t, kind, policy.SourceLocal).RuleIndex
+		e.Matched = p.Decide(t, kind, policy.SourceLocal, lookup).RuleIndex
+	}
+	e.NoMatch = e.LookupAt > 0 && lookup == nil
+	if e.LookupAt > 0 {
+		e.LookupRule = cfg.Rules[e.LookupAt-1].Name
+	}
+	if m := e.Decision.Matched; len(m) > 0 {
+		e.MatchedAddr = m[0]
 	}
 	switch e.Action {
 	case policy.ActionUpstream:
@@ -114,20 +219,36 @@ func Explain(cfg *Config, target string, source policy.SourceClass) (Explanation
 				e.InterfacesFrom = "rule " + e.Rule
 			}
 		}
-		e.Address = addressVerdict(e.Decision)
+		e.Address = addressVerdict(e.Decision, in)
 	}
-	return e, nil
+	return e
 }
 
 // addressVerdict applies the destination address table of design 0003 D11
-// to a direct decision without resolving anything.
-func addressVerdict(d policy.Decision) *AddressVerdict {
+// to a direct decision without resolving anything: to an IP literal, to
+// the dial set of a name with addresses, or to the classes a name may
+// resolve to.
+func addressVerdict(d policy.Decision, in explainInput) *AddressVerdict {
 	t := d.Target
 	if t.IsIP() {
 		c := netx.Classify(t.Addr, nil)
 		return &AddressVerdict{Literal: true, Class: c.String(), Allowed: netx.Allowed(c, d.Source, true, d)}
 	}
 	v := &AddressVerdict{}
+	if in.err != nil {
+		v.LookupFailed = true
+		return v
+	}
+	if dial := d.Matched; len(dial) > 0 || len(in.addrs) > 0 {
+		if len(dial) == 0 {
+			dial = in.addrs
+		}
+		for _, a := range dial {
+			c := netx.Classify(a, nil)
+			v.Dial = append(v.Dial, DialAddr{Addr: a, Class: c.String(), Allowed: netx.Allowed(c, d.Source, false, d)})
+		}
+		return v
+	}
 	for _, c := range []netx.Class{netx.ClassPublic, netx.ClassPrivate, netx.ClassSelf, netx.ClassLoopback} {
 		if netx.Allowed(c, d.Source, false, d) {
 			v.Classes = append(v.Classes, c.String())
@@ -141,15 +262,56 @@ func addressVerdict(d policy.Decision) *AddressVerdict {
 func (e Explanation) RuleText() string {
 	switch e.Rule {
 	case policy.RuleDefault:
-		return e.Rule + " (proxy.default)"
+		return e.Rule + " (proxy.default)" + e.matchText()
 	case policy.RuleRemoteDefault:
-		return e.Rule + " (proxy.remote.default)"
+		return e.Rule + " (proxy.remote.default)" + e.matchText()
 	case policy.RulePort:
 		return e.Rule + fmt.Sprintf(" (port %d is not in proxy.remote.ports)", e.Target.Port)
 	case policy.RuleRemoteDirect:
-		return e.Rule + " (direct needs proxy.remote.allow_direct)"
+		return e.Rule + " (direct needs proxy.remote.allow_direct)" + e.matchText()
 	}
-	return e.Rule + fmt.Sprintf(" (#%d)", e.RuleIndex)
+	return e.Rule + fmt.Sprintf(" (#%d)", e.RuleIndex) + e.matchText()
+}
+
+// matchText says how the decision depends on addresses: which address
+// matched the rule's address condition, or that the decision applies when
+// no address matches.
+func (e Explanation) matchText() string {
+	switch {
+	case e.MatchedAddr.IsValid():
+		return ", " + e.MatchedAddr.String() + " in " + e.MatchedPrefix.String()
+	case e.NoMatch:
+		return ", when no address is in a resolved_cidrs prefix"
+	}
+	return ""
+}
+
+// LookupText is the lookup line of design 0010 D9: where a lookup is
+// needed and that it was not performed, the addresses given or looked
+// up, or the lookup's failure; "" when the target needed no lookup and
+// none was given.
+func (e Explanation) LookupText() string {
+	switch {
+	case e.NoMatch:
+		return fmt.Sprintf("needed at rule %s (#%d); not performed", e.LookupRule, e.LookupAt)
+	case e.Given:
+		return "given: " + joinAddrs(e.Addresses)
+	case e.LookedUp && errors.Is(e.LookupFailure, policy.ErrNoAddress):
+		return "looked up: no address"
+	case e.LookedUp && e.LookupFailure != nil:
+		return "looked up: failed, " + netx.LookupReason(e.LookupFailure)
+	case e.LookedUp:
+		return "looked up: " + joinAddrs(e.Addresses)
+	}
+	return ""
+}
+
+func joinAddrs(list []netip.Addr) string {
+	out := make([]string, len(list))
+	for i, a := range list {
+		out[i] = a.String()
+	}
+	return strings.Join(out, ", ")
 }
 
 // ActionText is the action line: the route, with the upstream's address
@@ -200,6 +362,23 @@ func (e Explanation) AddressText() string {
 		return "allowed: " + v.Class + " address"
 	case v.Literal:
 		return "refused: " + v.Class + " address, 502 " + netx.ErrProhibited
+	case v.LookupFailed:
+		return "lookup failed, 502 " + netx.ErrDNS
+	case len(v.Dial) > 0:
+		parts := make([]string, len(v.Dial))
+		allowed := false
+		for i, a := range v.Dial {
+			verdict := "refused"
+			if a.Allowed {
+				verdict, allowed = "allowed", true
+			}
+			parts[i] = a.Addr.String() + ": " + verdict + ", " + a.Class + " address"
+		}
+		text := "dial " + strings.Join(parts, "; ")
+		if !allowed {
+			text += "; 502 " + netx.ErrProhibited
+		}
+		return text
 	}
 	return "checked after resolution; allows " + joinAnd(v.Classes) + " addresses"
 }

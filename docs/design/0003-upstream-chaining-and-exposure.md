@@ -274,7 +274,7 @@ Limits:
 | --- | --- | --- | --- |
 | Request head | 30 s | fixed | Reading a client request head |
 | Keep-alive idle | 120 s | fixed | Between requests on a client connection |
-| Direct connect | 10 s | `proxy.connect_timeout` | Name lookup and TCP connect for a direct route, all addresses and interfaces |
+| Direct connect | 10 s | `proxy.connect_timeout` | Name lookup and TCP connect for a direct route, all addresses and interfaces; with an address rule, the budget starts at the decision lookup ([0010 D3][d10-3]), which it also bounds on every route |
 | Direct response | 60 s | `proxy.response_timeout` | Plain-HTTP response head from an origin |
 | Upstream connect | 10 s | `connect_timeout` in `[[upstream]]` | Lookup of the upstream's own host name and TCP connect to it, all addresses and interfaces |
 | Interface attempt | 3 s | `proxy.interface_attempt_timeout` | One interface's share of a direct or upstream connect budget before the next interface of the list is tried ([0008 D8][d8-8]) |
@@ -292,8 +292,12 @@ the edge relays the gateway's `504` unchanged with the gateway's member
 only (D6). Otherwise the edge reports its own `504` while the gateway still
 succeeds and holds an orphaned tunnel ([research 0002 §1][r2-1]). With
 defaults at the gateway (10 s + 60 s), the edge uses
-`response_timeout = "80s"` for its `gateway` upstream. cuttle cannot see
-another instance's settings, so the deployment guide states this rule.
+`response_timeout = "80s"` for its `gateway` upstream. When an address rule
+comes before an upstream rule at the gateway, the gateway's decision
+lookup adds up to its `proxy.connect_timeout` before the upstream's own
+connect starts, so the edge adds that too ([0010 D3][d10-3]). cuttle
+cannot see another instance's settings, so the deployment guide states
+this rule.
 
 ### D8. Unreachable upstream hold
 
@@ -426,7 +430,11 @@ rationale and the remote column of D11.
 
 ### D11. Destination address policy for direct routes
 
-1. An IP-literal target yields its address. A name is resolved through
+1. An IP-literal target yields its address. A name that the decision
+   looked up keeps that lookup's result: the addresses that matched the
+   deciding rule's `resolved_cidrs` when it matched by them, else all of
+   them, and a failed decision lookup answers `502 dns_error` at once
+   ([0010 D4][d10-4], [D5][d10-5]). Any other name is resolved through
    `Network.LookupNetIP`; a failure answers `502 dns_error`.
 2. Unmap IPv4-mapped addresses. For the NAT64 prefix `64:ff9b::/96`, classify
    the embedded IPv4 address.
@@ -441,7 +449,7 @@ rationale and the remote column of D11.
    dialed through the [0008 D7][d8-7] plan instead: `loopback`, `self`, and
    `private` addresses unbound first, then `public` addresses per listed
    interface. There is no second lookup, so a rebinding answer cannot
-   slip in between the check and the connection
+   slip in between the match, the check, and the connection
    ([research 0002 §7][r2-7]).
 
 | Class | Addresses | Local client, IP literal | Local client, name | Remote client with `allow_direct` |
@@ -508,9 +516,11 @@ allow_private = true
   local access and still meets the password and Host checks of
   [0005](0005-statistics-and-admin.md). Remote clients cannot reach
   `loopback`, `self`, or `private` addresses at all.
-- Upstream routes do no local resolution and no address check; the next
-  proxy resolves. [0010](0010-resolved-address-rules-and-remote-private-reach.md), proposed, adds a lookup for names
-  that reach a rule with `resolved_cidrs`, whatever its action.
+- Upstream routes do no address check; the next proxy resolves. A name
+  that reaches a rule with `resolved_cidrs` is looked up locally once to
+  choose the route, whatever the action, and the local resolver and its
+  network see that name ([0010 D5][d10-5]); without such a rule an
+  upstream route does no local resolution.
 
 ### D12. Connection limits
 
@@ -727,7 +737,7 @@ unless marked T0.
 | U12 | Non-disclosure: an original client with a distinctive source address sends a `CONNECT` and plain-HTTP requests (a `POST` with a chunked body, a chunked `POST` whose trailer carries disclosure fields, a `POST` with `Expect: 100-continue`, and `GET` targets `http://h/a{b}|c?x=1;y=2&z=%zz` and `http://h/q?b=2&a=1;c=3`) through edge (`via`) → gateway (`none`) → recording mock. The client also sends its own disclosure fields from the whole D5 list, among them `Via: 1.1 lab-gw`, `X-Real-IP`, `X-Forwarded`, `CDN-Loop`, and `HTTP_X_FORWARDED_FOR`, and one request has no `User-Agent`. The mock receives no field or value that cuttle added: every field it receives, apart from `Content-Length`, `Transfer-Encoding`, and `Trailer`, was sent by the client with the same value; no disclosure field arrives in the head or the trailer, the client's own included, and `Trailer` declares none; no value contains `cuttle-edge`, `cuttle-gateway`, or the original client address; and method, target, and body bytes equal the client's. `OPTIONS` and `TRACE` with `Max-Forwards: 0` arrive with the value unchanged and are answered by the mock. | `TestNoDisclosureChain` |
 | N1 | Validation rejects a wildcard or host-name listener, a non-loopback listener without `proxy.remote.sources`, `proxy.remote.default = "direct"` without `allow_direct`, and an upstream without `disclosure`; `cuttle check` warns about `0.0.0.0/0` or `::/0` in `sources`. | T0 `TestConfigExposure` |
 | N2 | A connection from a source outside the allowlist is closed with no byte read or written, increments `connections_rejected_total{reason="source"}`, logs the source address, and produces no decision. | `TestRemoteSourceRejected` |
-| N3 | A remote client gets a `block` rule's `403` with that rule's name, `403` with rule `remote-default` for unmatched names, `403` with rule `remote-direct` for a `direct` rule, and `403` with rule `port` for port 22 and for a port outside a configured `proxy.remote.ports`, without a lookup or dial; each decision line has `source=remote`. With `allow_direct`, it reaches a public test address and gets `502 destination_ip_prohibited` for private, loopback, and `self` addresses, by name and as literals, even through rules with `allow_private` or `allow_loopback`, without a dial. A remote client's upstream route is checked from M1.3 by the chain tests (U6, U8, U12), in which the gateway instance serves the edge instance as a remote client. | `TestRemotePolicy` |
+| N3 | A remote client gets a `block` rule's `403` with that rule's name, `403` with rule `remote-default` for unmatched names, `403` with rule `remote-direct` for a `direct` rule, and `403` with rule `port` for port 22 and for a port outside a configured `proxy.remote.ports`, without a lookup or dial in a configuration without address rules, while a request decided after an address rule makes one decision lookup and no dial ([0010 D3][d10-3]); each decision line has `source=remote`. With `allow_direct`, it reaches a public test address and gets `502 destination_ip_prohibited` for private, loopback, and `self` addresses, by name and as literals, even through rules with `allow_private` or `allow_loopback`, without a dial. A remote client's upstream route is checked from M1.3 by the chain tests (U6, U8, U12), in which the gateway instance serves the edge instance as a remote client. | `TestRemotePolicy` |
 | N4 | A local client's direct request for a name resolving to `127.0.0.1`, `192.0.2.50` (`self`), `169.254.1.1`, `fe80::1`, or `0.0.0.0` gets `502 destination_ip_prohibited` with zero dials. A name resolving to `10.20.0.5` is refused without `allow_private` and dialed with it; the literals `10.20.0.5` and `192.0.2.50` are dialed without any rule flag. `localhost:3000` and `127.0.0.1:8443` reach loopback mocks through the starter `loopback` rule. | `TestDirectAddressPolicy` |
 | N5 | After a reload removes a remote source, its kept-alive connection is closed at the next request. | `TestReloadRemovesSource` |
 | N6 | Connections over `max_connections` or `max_connections_per_source` are closed after accept and counted with `reason="limit"`. | `TestConnectionLimits` |
@@ -776,6 +786,9 @@ deployment of D13 ([OI-0001][oi]).
 [d2-6]: 0002-proxy-core-and-routing.md#d6-responses-generated-by-cuttle
 [d2-7]: 0002-proxy-core-and-routing.md#d7-byte-accounting-and-live-counters
 [d2-if]: 0002-proxy-core-and-routing.md#interfaces
+[d10-3]: 0010-resolved-address-rules-and-remote-private-reach.md#d3-the-decision-lookup
+[d10-4]: 0010-resolved-address-rules-and-remote-private-reach.md#d4-matching-addresses-and-the-dial-set
+[d10-5]: 0010-resolved-address-rules-and-remote-private-reach.md#d5-one-lookup-per-request-across-routes-and-hops
 [d4-3]: 0004-configuration-and-reload.md#d3-schema
 [d4-6]: 0004-configuration-and-reload.md#d6-reload
 [d5-1]: 0005-statistics-and-admin.md#d1-recorded-data

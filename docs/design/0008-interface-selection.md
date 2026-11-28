@@ -586,12 +586,13 @@ When the plan has no group, the client gets:
 
 ### D12. Connection pools and tunnels
 
-- Direct transports exist per policy snapshot, client class, and list in
-  force. Each distinct list in a snapshot, the default list and each
-  different rule list, gets its own transports, so a connection pooled
-  under one list never serves a request under another. Within one list a
-  pooled connection may be on any of its interfaces. This extends the pool
-  rule of [0002 D5][d2-5].
+- Direct transports exist per policy snapshot, client class, list in
+  force, and deciding rule, or the default, and are created when a key is
+  first used ([0010 D5][d10-5]). Each distinct list gets its own
+  transports, so a connection pooled under one list never serves a
+  request under another, and neither does one pooled under another rule.
+  Within one list a pooled connection may be on any of its interfaces.
+  This extends the pool rule of [0002 D5][d2-5].
 - cuttle closes the idle connections of every direct and upstream
   transport whose list holds interface X when X becomes `online`, and when
   X's demotion ends with cause `state_changed` or `connected`. The next
@@ -779,6 +780,9 @@ list applies. `explain` reads only the file, never the live state.
   carried the connection. A failure in group 0 adds nothing to it, because
   group 0 uses no listed interface and passes to the next group (D8).
   After D10 it lists every interface of the list.
+
+  `lookup` and `resolved` of [0010 D10][d10-10], each present only when
+  it applies, follow `skipped` and precede `outcome`.
 
 ```text
 time=2026-11-25T01:01:02.345Z level=INFO msg=decision id=4f2a
@@ -1230,6 +1234,8 @@ in group 0); D15 (tried interfaces in `skipped` wherever they come, and
   `scutil --dns` parsing or cgo, loses mDNSResponder's cache and VPN split
   DNS, and has an open question on dialogs; deferred (D13).
 
+[d10-5]: 0010-resolved-address-rules-and-remote-private-reach.md#d5-one-lookup-per-request-across-routes-and-hops
+[d10-10]: 0010-resolved-address-rules-and-remote-private-reach.md#d10-decision-log-counters-and-statistics
 [d2-1]: 0002-proxy-core-and-routing.md#d1-toolchain-dependencies-and-layout
 [d2-4]: 0002-proxy-core-and-routing.md#d4-rules-and-evaluation-order
 [d2-5]: 0002-proxy-core-and-routing.md#d5-actions-and-forwarding

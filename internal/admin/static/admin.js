@@ -428,9 +428,46 @@
   // positions of entries the server refused.
   const splitList = (text) => text.split(/[\s,]+/).filter(Boolean);
 
+  // A list with more than longAt entries, such as a pasted list of 600
+  // prefixes, edits as its text area with its count and first entries
+  // instead of chips, so that it stays responsive (design 0010 D12).
+  const longAt = 50;
+  const countText = (list) => list.length.toLocaleString("en-US") + " entries" +
+    (list.length > 3 ? ": " + list.slice(0, 3).join(", ") + ", …" : "");
+
+  function armLong(area) {
+    area.hidden = false;
+    area.dataset.long = "1";
+    let count = $(":scope > [data-list-count]", area.parentElement);
+    if (!count) {
+      count = el("p", { class: "hint list-count", "data-list-count": "" });
+      area.after(count);
+    }
+    const update = () => { count.textContent = countText(splitList(area.value)); };
+    area.addEventListener("input", update);
+    // A paste splits on new lines, commas, and spaces, as the server
+    // does, and puts one entry on each line.
+    area.addEventListener("paste", (e) => {
+      const text = (e.clipboardData || window.clipboardData).getData("text");
+      if (!/[\s,]/.test(text.trim())) return;
+      e.preventDefault();
+      const { selectionStart: a, selectionEnd: b, value } = area;
+      const before = a > 0 && !/\s/.test(value[a - 1]) ? "\n" : "";
+      const after = b < value.length && !/\s/.test(value[b]) ? "\n" : "";
+      area.setRangeText(before + splitList(text).join("\n") + after, a, b, "end");
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    if (area.form) area.form.addEventListener("cuttle:reset", update);
+    update();
+  }
+
   function armList(area) {
     if (area.dataset.armed) return;
     area.dataset.armed = "1";
+    if (splitList(area.value).length > longAt) {
+      armLong(area);
+      return;
+    }
     const id = area.id || "list-" + Math.random().toString(36).slice(2);
     area.id = id;
     const entry = el("input", {
@@ -468,9 +505,30 @@
       splitList(area.value).forEach((v, i) => entry.before(chip(v, bad.has(i + 1))));
       placeholderFor();
     };
+    // goLong turns the chips into the long list's text area once the list
+    // grows past longAt entries.
+    const goLong = (list) => {
+      area.value = list.join("\n");
+      box.remove();
+      for (const label of $$(`label[for="${CSS.escape(entry.id)}"]`)) label.htmlFor = id;
+      armLong(area);
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+      area.focus();
+      announce(list.length + " entries; the list is now edited as text");
+    };
     const add = (text) => {
       const have = values();
       const added = [];
+      const incoming = splitList(text);
+      if (have.length + incoming.length > longAt) {
+        const all = have.slice();
+        for (const v of incoming) if (!all.includes(v)) all.push(v);
+        if (all.length > longAt) {
+          entry.value = "";
+          goLong(all);
+          return;
+        }
+      }
       for (const v of splitList(text)) {
         if (have.includes(v)) {
           const old = $$(".tok", box).find((t) => t.dataset.v === v);
@@ -494,6 +552,7 @@
     };
 
     entry.addEventListener("keydown", (e) => {
+      if (area.dataset.long) return;
       if ((e.key === "Enter" || e.key === "," || e.key === " ") && entry.value.trim()) {
         e.preventDefault();
         add(entry.value);
@@ -520,7 +579,7 @@
     entry.addEventListener("blur", () => { if (entry.value.trim()) add(entry.value); });
     box.addEventListener("click", (e) => { if (e.target === box) entry.focus(); });
     // A reset restores the textarea; the chips follow it.
-    if (area.form) area.form.addEventListener("cuttle:reset", build);
+    if (area.form) area.form.addEventListener("cuttle:reset", () => { if (!area.dataset.long) build(); });
     build();
   }
 
@@ -679,6 +738,7 @@
   const issues = document.getElementById("form-issues");
   const out = document.getElementById("rule-test");
   const url = document.getElementById("rule-test-url");
+  const addrs = document.getElementById("rule-test-addrs");
   const action = form.getAttribute("action");
   const post = (intent, target) => {
     const body = new URLSearchParams(new FormData(form));
@@ -722,13 +782,30 @@
   for (const r of document.querySelectorAll('input[name="source"][form="rule-form"]')) {
     r.addEventListener("change", (e) => { e.stopPropagation(); test(); });
   }
+  // "Resolves to" tests again as you type; the addresses that "Look up"
+  // found fill it, so the next test uses them without a lookup (design
+  // 0010 D9).
+  if (addrs) {
+    addrs.addEventListener("input", (e) => {
+      e.stopPropagation();
+      clearTimeout(testTimer);
+      testTimer = setTimeout(test, 500);
+    });
+    addrs.addEventListener("change", (e) => e.stopPropagation());
+    if (out) {
+      new MutationObserver(() => {
+        const root = out.firstElementChild;
+        if (root && root.hasAttribute("data-addrs")) addrs.value = root.dataset.addrs;
+      }).observe(out, { childList: true });
+    }
+  }
   const name = $("input[data-suggest]", form);
   if (name) {
     let auto = name.value === "";
     name.addEventListener("input", () => { auto = name.value === ""; });
     form.addEventListener("input", (e) => {
       if (!auto || e.target === name) return;
-      const first = ["domains", "hosts", "cidrs"].map((n) => splitList(form.elements[n] ? form.elements[n].value : "")[0]).find(Boolean) || "";
+      const first = ["domains", "hosts", "cidrs", "resolved_cidrs"].map((n) => splitList(form.elements[n] ? form.elements[n].value : "")[0]).find(Boolean) || "";
       name.value = first.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+/, "").slice(0, 64);
     });
   }
@@ -814,6 +891,7 @@
   }
 
   const input = $("#test-url", testForm);
+  const addrs = $("#test-addrs", testForm);
   const test = () => {
     if (!input.value.trim()) {
       out.replaceChildren();
@@ -822,24 +900,47 @@
     }
     const src = $('input[name="source"]:checked', testForm);
     const source = src ? src.value : "local";
+    const given = addrs ? addrs.value : "";
     let req;
     if (order && guard.dirty(order)) {
       const body = new URLSearchParams(new FormData(order));
       body.set("intent", "test");
       body.set("test", input.value);
       body.set("source", source);
+      body.set("addrs", given);
       req = loadFragment(out, order.getAttribute("action"), { method: "POST", body });
     } else {
-      req = loadFragment(out, "/rules?" + new URLSearchParams({ test: input.value, source }), { method: "GET" });
+      req = loadFragment(out, "/rules?" + new URLSearchParams({ test: input.value, source, addrs: given }), { method: "GET" });
     }
     req.then((r) => mark(r.root), (err) => {
       if (err.name !== "AbortError") failed(out, test, err);
     });
   };
+  // "Look up" posts the form with the session's token, which its button
+  // carries, and the instance resolves the name once (design 0010 D9).
+  // The addresses it found fill "Resolves to"; with unsaved moves, the
+  // test then runs against that order with them.
+  const lookup = (sub) => {
+    if (!input.value.trim()) return;
+    const body = new URLSearchParams(new FormData(testForm, sub));
+    loadFragment(out, sub.getAttribute("formaction"), { method: "POST", body }).then((r) => {
+      if (addrs && r.root.hasAttribute("data-addrs")) addrs.value = r.root.dataset.addrs;
+      if (order && guard.dirty(order)) test();
+      else mark(r.root);
+    }, (err) => {
+      if (err.name !== "AbortError") failed(out, () => lookup(sub), err);
+    });
+  };
   let timer = 0;
   input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(test, 500); });
+  if (addrs) addrs.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(test, 500); });
   testForm.addEventListener("change", (e) => { if (e.target.name === "source") test(); });
-  testForm.addEventListener("submit", (e) => { e.preventDefault(); clearTimeout(timer); test(); });
+  testForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    clearTimeout(timer);
+    if (e.submitter && e.submitter.hasAttribute("data-lookup")) lookup(e.submitter);
+    else test();
+  });
 
   // The filter, as you type, unless the page is filtered already.
   const filter = document.getElementById("rule-filter");
