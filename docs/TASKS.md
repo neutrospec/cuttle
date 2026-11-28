@@ -55,21 +55,18 @@ A closed task becomes one line under Closed:
 - Findings: none yet; AF-R4, AH-R1–AH-R3 settled by the candidate
 - Next action: reviewer — review `7a5e95b` against design 0010 stage C
 
-### TASK-0032 — M5.1 Windows build and seams
+### TASK-0033 — M5.2 file security and the control socket
 
-- Milestone: M5.1
-- Status: review
+- Milestone: M5.2
+- Status: implement
 - Iteration: 1/3
-- Workers: implementer, isolated worktree branch; fresh reviewer
-- Base: `e903126`; the worktree holds its pre-rebuild twin, so the
-  candidate lands by squash
-- Candidate: `24177f2` (tree `d011012`) on the implementer's branch
-- Evidence: T0 with the Windows builds and vet, and T1, pass @ `6616786`,
-  which differs only in `docs/LESSONS.md`; 28 mutation proofs caught;
-  the H20 run with the real patterns is the orchestrator's
-- Findings: none yet; AG-R1, AG-R2, AG-R4, P-R3, and P-R7 settled by the
-  candidate
-- Next action: reviewer — review `24177f2` against design 0011 M5.1
+- Workers: implementer, isolated worktree branch
+- Base: the commit that opens this entry
+- Candidate: none
+- Evidence: none
+- Findings: none; AI-R4 applies to this stage
+- Next action: implementer — build M5.2 of design 0011 with H4, H6, and
+  H11
 
 ## Closed
 
@@ -87,6 +84,12 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0032 — M5.1 Windows build and seams — landed `a4d6339` (one
+  commit onto the rebuilt `main`), gates: T0 T1 @ `6616786`, T0 on the
+  landed tree `a92e53e`, which differs only in documentation and tracking
+  records landed meanwhile; iteration 1 of 3; the binary scan with the
+  real patterns finds nothing in either Windows binary, and a control
+  text is found; follow-ups AI-R1–AI-R4 in OI-0006
 - TASK-0030 — Generalize the 0010 deployment description and rebuild
   unpushed history — landed: `main` rebuilt from `a5cee7c` to `a0b188a`,
   24 commits, with the design branch commits no longer reachable; gates:
