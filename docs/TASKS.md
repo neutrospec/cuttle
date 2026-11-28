@@ -44,15 +44,19 @@ A closed task becomes one line under Closed:
 ### TASK-0040 — M5.6 release tooling
 
 - Milestone: M5.6
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: implementer, isolated worktree branch
-- Base: the commit that opens this entry
-- Candidate: none
-- Evidence: none
-- Findings: none; AG-R3, AI-R1–AI-R3, and AQ-R1–AQ-R3 apply to this stage
-- Next action: implementer — build M5.6 of design 0011 with H15–H17; the
-  dry run waits for an approved push
+- Workers: implementer, isolated worktree branch; fresh reviewer
+- Base: `4482de2`
+- Candidate: `583c665` (tree `ad1f694`) on the implementer's branch
+- Evidence: T0 and T1 pass @ `ad1f694`; `actionlint` passes; two scratch
+  builds at a scratch tag are byte-identical; 24 mutation proofs caught;
+  H17 waits for an approved push and dispatch
+- Findings: a local rehearsal reached the installed service's control
+  socket through a too-long sandbox `XDG_RUNTIME_DIR` (status read, stop
+  answered 404, service unchanged); LESSONS entry committed
+- Next action: reviewer — review `583c665` against design 0011 D13 and
+  D15
 
 ## Closed
 
