@@ -1,0 +1,20 @@
+# want: 20 rule[1].bind_private: needs this rule's own interfaces, the list that its private addresses are bound to
+name = "cuttle-test"
+[proxy]
+default = "direct"
+interfaces = ["eth-a"]
+
+[[interface]]
+name = "eth-a"
+mac = "00:00:5e:00:53:0a"
+
+[[interface]]
+name = "eth-b"
+mac = "00:00:5e:00:53:0b"
+
+[[rule]]
+name = "office"
+domains = ["internal.example"]
+action = "direct"
+allow_private = true
+bind_private = true

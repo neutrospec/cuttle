@@ -842,15 +842,43 @@ Move resolved items to Closed with their resolving commit or evidence.
     decision is tested with an injected user ID (`sysx.TestCheckMode`),
     and its wording through the hook (`TestPasswordFileProblems`). P-R7:
     0002 D1 lists `golang.org/x/sys`, a direct requirement since M5.1.
+  - TASK-0034 (design 0010 stage D) settled AF-R1 and AF-R5–AF-R8.
+    AF-R1: every gateway reply other than the default route, a clone or
+    a specific route, is compared by next hop with the unscoped default
+    (one more `RTM_GET`), so D6's "same gateway and interface" rule and
+    OS-9 agree; 0010 OS-9 says how Windows compares `NextHop` and
+    `InterfaceIndex` with the default row (`TestRouteReply`, the network
+    routes through the default's next hop and through another router).
+    AF-R5: the D6 intro asks for "the route that an unbound dial to it
+    would follow". AF-R6: OS-9 attributes `UGHWIig` to `netstat -rn` and
+    says that a clone stays while in use and then until `rtexpire`, which
+    shrinks under pressure, instead of "up to an hour". AF-R7: R15 and
+    `TestRouteReply` have an IPv6 gateway clone whose link-local gateway
+    is in the kernel's embedded-scope form, against a default whose
+    gateway carries the scope in `sin6_scope_id`; OS-9 says that the
+    gateway decoding is new code. AF-R8: R9 has case (g), an address with
+    no route, bound to the first interface (`TestBindPrivate`).
+  - AL-R1 (from the TASK-0034 re-check, nit): canceling the context while
+    a route query holds one of the 8 slots does not interrupt the exchange;
+    the slot frees when the query returns, at worst at its 1 s deadline.
+    Say so in the doc comment and in 0010 OS-9.
+  - AL-R2 (nit, test evidence): no test proves the in-flight cap of 8
+    route queries; it is a load-dependent mitigation that correctness does
+    not rely on.
+  - AL-R3 (note, performance): `placePrivate` queries private addresses one
+    at a time, and a slot is held through resends, so many private
+    addresses or lost replies can use most of a dial's budget and leave
+    default-routed addresses unbound; look at it if T3 measurements or
+    G5 show it.
 - Next action: orchestrator — include the open items (V5, V8, V11, V12, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6–Q-R8, S-R1–S-R2,
-  X-R1–X-R5, Z-R7, AE-R1, AF-R1, AF-R5–AF-R8, AG-R3, AI-R1–AI-R3,
-  AJ-R1–AJ-R6, and AK-R1–AK-R5) in the
+  X-R1–X-R5, Z-R7, AE-R1, AG-R3, AI-R1–AI-R3, AJ-R1–AJ-R6, AK-R1–AK-R5,
+  and AL-R1–AL-R3) in the
   briefs of the stages they affect; the producer closes each item with
-  the commit that settles it. TASK-0033 settled AI-R4 and Q-R1;
-  TASK-0031 settled G1, AF-R4, and AH-R1–AH-R3; TASK-0032 settled AG-R1,
-  AG-R2, AG-R4, P-R3, and P-R7; TASK-0029 settled Z2, Z-R6, Z-R9, AF-R2,
-  and AF-R3;
+  the commit that settles it. TASK-0034 settled AF-R1 and AF-R5–AF-R8;
+  TASK-0033 settled AI-R4 and Q-R1; TASK-0031 settled G1, AF-R4, and
+  AH-R1–AH-R3; TASK-0032 settled AG-R1, AG-R2, AG-R4, P-R3, and P-R7;
+  TASK-0029 settled Z2, Z-R6, Z-R9, AF-R2, and AF-R3;
   TASK-0024 settled Z-R5, AC-R3, AD-R1–AD-R3, and AD-R5; TASK-0023
   settled the W25 case of Y-R3, T-R2, AA-R4, AA-R8, AB-R2–AB-R4,
   AB-R6–AB-R8, AC-R1, AC-R2, and AC-R4; TASK-0022 settled

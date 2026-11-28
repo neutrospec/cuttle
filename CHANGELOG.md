@@ -42,6 +42,19 @@ follow [Semantic Versioning](https://semver.org/).
   instance's listeners, and when it overlaps `proxy.remote.sources`. The
   rule editor has the checkbox with its messages in place, and the rules
   chain shows a "remote private" badge.
+- `bind_private` on a `direct` rule with its own `interfaces`: a private
+  address that only the default route covers, or no route at all, is
+  bound to the rule's interfaces in order, like a public address, and
+  never dialed through system routing; one with a more specific route,
+  such as a VPN's or a local subnet's, keeps that route
+  ([design 0010 D6](docs/design/0010-resolved-address-rules-and-remote-private-reach.md#d6-private-addresses-under-an-interface-list-bind_private)).
+  cuttle asks the routing table once per private address when it dials,
+  without sending traffic. `cuttle check` refuses the key on a rule that
+  is not `direct` or has no `interfaces` of its own, and no longer warns
+  that such a rule's list does not apply to private addresses; it still
+  warns that the list does not apply to loopback addresses. The rule
+  editor shows the checkbox with "Only these interfaces", and the rules
+  chain shows a "bind private" badge.
 
 ### Changed
 
@@ -55,8 +68,9 @@ follow [Semantic Versioning](https://semver.org/).
 ### Upgrading
 
 - Releases before this one refuse a file that contains a
-  `resolved_cidrs` or `allow_remote_private` key, as an unknown key.
-  Before downgrading, remove every such line from the configuration.
+  `resolved_cidrs`, `allow_remote_private`, or `bind_private` key, as an
+  unknown key. Before downgrading, remove every such line from the
+  configuration.
 
 ## [0.2.0] - 2026-11-26
 

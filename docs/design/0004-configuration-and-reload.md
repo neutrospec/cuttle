@@ -131,15 +131,16 @@ Local clients have no port policy.
 | `allow_private` | boolean | `false` | `direct` only: local clients may reach private addresses that a name resolves to ([0003 D11][d3-11]) |
 | `allow_remote_private` | boolean | `false` | `direct` only, with `allow_private`: remote clients whose request this rule decided may reach private addresses, by name and as literals, except those of `proxy.remote.sources` ([0010 D7][d10-7]) |
 | `interfaces` | array of interface names | none | `direct` only: this rule's interface list, which replaces `proxy.interfaces` ([0008 D6][d8-6]) |
+| `bind_private` | boolean | `false` | `direct` only, with the rule's own `interfaces`: the private addresses of the rule's dials that only a default route covers, or no route does, are bound to the rule's interfaces like public addresses, and never dialed unbound ([0010 D6][d10-6]) |
 | `note` | string | none | One line for the operator, at most 120 characters ([0009 D6][d9-6]) |
 
-All rule keys apply on reload. [0010](0010-resolved-address-rules-and-remote-private-reach.md) also proposes
-`bind_private`, which a later stage adds.
+All rule keys apply on reload.
 
-`resolved_cidrs` (added by TASK-0029) and `allow_remote_private` (added by
-TASK-0031) are refused as unknown keys by every binary released before
-them, so the release notes of the first version with them say so for
-operators who downgrade, as for `note`.
+`resolved_cidrs` (added by TASK-0029), `allow_remote_private` (added by
+TASK-0031), and `bind_private` (added by TASK-0034) are refused as
+unknown keys by every binary released before them, so the release notes
+of the first version with them say so for operators who downgrade, as
+for `note`.
 
 `note` (added by TASK-0018, [0009 D6][d9-6]) is at most 120 characters,
 counted as Unicode code points, with no control character (U+0000 to
@@ -209,6 +210,8 @@ Errors:
   that is a catch-all by address: wider than `/8` for IPv4 or `/7` for
   IPv6, or overlapping the NAT64 prefix `64:ff9b::/96` with an embedded
   IPv4 width, its length minus 96, below 8 ([0010 D7][d10-7]).
+- `bind_private` on a rule whose action is not `direct`, or on a rule
+  without its own `interfaces` ([0010 D11][d10-11]).
 - A `note` longer than 120 characters or with a control character; the
   message does not repeat the note.
 - The exposure errors of [0003 D9][d3-9] and [D10][d3-10].
@@ -264,7 +267,9 @@ Warnings, printed by `cuttle check` and the settings page:
 - The interface warnings of [0008 D6][d8-6]: a definition with `device`
   and neither `mac` nor `kind`; a rule with `interfaces` and
   `allow_loopback` or `allow_private`, or whose `cidrs` are all loopback or
-  private; an upstream without its own `interfaces` while
+  private, which with `bind_private` becomes a warning for loopback alone:
+  for `allow_loopback`, or for all-non-public `cidrs` that include
+  loopback ([0010 D11][d10-11]); an upstream without its own `interfaces` while
   `proxy.interfaces` is set; an upstream with `interfaces` whose address is
   a loopback or private literal; and `proxy.interface_attempt_timeout` at
   or above `proxy.connect_timeout`.
@@ -449,6 +454,7 @@ target's DACL was, as they are 0600 whatever its mode was on macOS.
   no proxy; ports are limited for remote clients only.
 
 [d10-2]: 0010-resolved-address-rules-and-remote-private-reach.md#d2-address-conditions-resolved_cidrs
+[d10-6]: 0010-resolved-address-rules-and-remote-private-reach.md#d6-private-addresses-under-an-interface-list-bind_private
 [d10-7]: 0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private
 [d10-11]: 0010-resolved-address-rules-and-remote-private-reach.md#d11-validation
 [d2-3]: 0002-proxy-core-and-routing.md#d3-authority-normalization

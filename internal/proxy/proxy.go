@@ -91,6 +91,10 @@ type Deps struct {
 	// defines an interface needs it: New fails and a reload is refused
 	// without it (design 0008 Interfaces).
 	Interfaces iface.Source
+	// Routes answers the route queries of rules with bind_private. A
+	// configuration with such a rule needs it: New fails and a reload is
+	// refused without it (design 0010 Interfaces).
+	Routes netx.Routes
 	// SelfChanged is called after each successful re-read of the
 	// interface table, so the self address class follows it (design 0008
 	// D5).
@@ -358,6 +362,9 @@ func New(cfg *config.Config, deps Deps) (*Proxy, error) {
 	if err := p.ifm.Check(cfg.Defs()); err != nil {
 		return nil, fmt.Errorf("proxy: %w", err)
 	}
+	if err := p.checkRoutesSource(cfg); err != nil {
+		return nil, err
+	}
 	p.lstates = listenerStates(deps.Listeners, deps.Retry, time.Now())
 	for _, l := range deps.Listeners {
 		p.addBoundLocked(l)
@@ -434,6 +441,25 @@ func listenerStates(bound []net.Listener, retry []RetryListener, now time.Time) 
 	return slots
 }
 
+// ErrNoRoutes refuses a configuration with bind_private without a route
+// source (design 0010 Interfaces).
+var ErrNoRoutes = errors.New("bind_private needs a route source")
+
+// checkRoutesSource refuses a configuration with a bind_private rule when
+// the proxy has no route source, so that no such rule runs without its
+// route queries.
+func (p *Proxy) checkRoutesSource(cfg *config.Config) error {
+	if p.deps.Routes != nil {
+		return nil
+	}
+	for _, r := range cfg.Rules {
+		if r.BindPrivate {
+			return fmt.Errorf("proxy: rule %q: %w", r.Name, ErrNoRoutes)
+		}
+	}
+	return nil
+}
+
 // checkRoutes refuses a configuration whose routes name an upstream that the
 // table lacks; validation already rejects it.
 func checkRoutes(cfg *config.Config, ups map[string]*upstream) error {
@@ -508,6 +534,7 @@ func (p *Proxy) newSnapshot(cfg *config.Config, ups map[string]*upstream) *snaps
 			Stagger:        dialStagger,
 			AttemptTimeout: cfg.Proxy.InterfaceAttemptTimeout,
 			Interfaces:     p.ifm,
+			Routes:         p.deps.Routes,
 		},
 	}
 	return s
@@ -640,6 +667,9 @@ func (p *Proxy) Reload(cfg *config.Config) error {
 	defer p.reloadMu.Unlock()
 	if err := p.ifm.Check(cfg.Defs()); err != nil {
 		return fmt.Errorf("proxy: %w", err)
+	}
+	if err := p.checkRoutesSource(cfg); err != nil {
+		return err
 	}
 	old := p.snap.Load()
 	ups := make(map[string]*upstream, len(cfg.Upstreams))

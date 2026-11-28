@@ -44,14 +44,16 @@ type serveState struct {
 
 	// retryInterval overrides proxy.RetryInterval in tests.
 	retryInterval time.Duration
-	// network, selfAddrs, interfaces, and timers replace the system
-	// resolver and dialer, this host's addresses, the darwin interface
-	// source, and the real timers of its monitor in tests (design 0007 D3).
-	// An injected selfAddrs also answers the fresh reads of remote direct
-	// dials (design 0010 D7).
+	// network, selfAddrs, interfaces, routes, and timers replace the
+	// system resolver and dialer, this host's addresses, the darwin
+	// interface source, the route queries of bind_private, and the real
+	// timers of its monitor in tests (design 0007 D3). An injected
+	// selfAddrs also answers the fresh reads of remote direct dials
+	// (design 0010 D7).
 	network    netx.Network
 	selfAddrs  func() []netip.Addr
 	interfaces iface.Source
+	routes     netx.Routes
 	timers     iface.Timers
 
 	p         *proxy.Proxy
@@ -271,6 +273,7 @@ func (s *serveState) run(stderr io.Writer, listen func(network, address string) 
 		SelfAddrsFresh: selfFresh,
 		SelfChanged:    selfChanged,
 		Interfaces:     ifsrc,
+		Routes:         s.routeSource(),
 		Timers:         s.timers,
 		Listeners:      listeners,
 		Retry:          retry,
@@ -364,6 +367,16 @@ func (s *serveState) run(stderr io.Writer, listen func(network, address string) 
 			return exitOK
 		}
 	}
+}
+
+// routeSource returns the route source of bind_private: the system's
+// route queries (design 0010 OS-9), or the one a test injected. It is
+// never nil, so a configuration with bind_private always starts.
+func (s *serveState) routeSource() netx.Routes {
+	if s.routes != nil {
+		return s.routes
+	}
+	return netx.SystemRoutes{}
 }
 
 // Reload reads and validates the configuration file and applies it (design

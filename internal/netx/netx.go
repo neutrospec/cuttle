@@ -277,6 +277,11 @@ type Dialer struct {
 	// Interfaces is the interface monitor; it is needed only for decisions
 	// with a list in force.
 	Interfaces *iface.Monitor
+	// Routes answers the route queries of a rule with bind_private, one
+	// per allowed private address (design 0010 D6). proxy.New refuses a
+	// configuration with bind_private without it; a nil Routes leaves
+	// every private address unbound, as a failed query does.
+	Routes Routes
 }
 
 // Dial dials the decision's target: the addresses that matched its rule's
@@ -358,8 +363,35 @@ func (dl *Dialer) Dial(ctx context.Context, d policy.Decision, started time.Time
 		}
 		return conn, Info{Local: localClass(allowed, addr)}, nil
 	}
-	return dialList(ctx, dl.Network, dl.Interfaces, d.Interfaces, dl.Stagger, dl.AttemptTimeout, dl.Timeout, allowed, gone,
-		func(c Class) bool { return c != ClassPublic })
+	pas := planAddrs(allowed, func(c Class) bool { return c != ClassPublic })
+	if d.BindPrivate {
+		dl.placePrivate(ctx, pas, allowed)
+	}
+	return dialList(ctx, dl.Network, dl.Interfaces, d.Interfaces, dl.Stagger, dl.AttemptTimeout, dl.Timeout, allowed, pas, gone)
+}
+
+// planAddrs returns the plan addresses of allowed, each unbound when
+// unbound reports true for its class (design 0008 D7, D11).
+func planAddrs(allowed []classified, unbound func(Class) bool) []iface.PlanAddr {
+	pas := make([]iface.PlanAddr, len(allowed))
+	for i, a := range allowed {
+		pas[i] = iface.PlanAddr{Addr: a.addr, Unbound: unbound(a.class)}
+	}
+	return pas
+}
+
+// placePrivate asks Routes for the route of each private address of a
+// rule with bind_private and marks the default-routed ones, which then
+// join the bound groups (design 0010 D6). Loopback and self addresses
+// stay unbound, and so does a private address whose route is specific or
+// whose query failed.
+func (dl *Dialer) placePrivate(ctx context.Context, pas []iface.PlanAddr, allowed []classified) {
+	for i, a := range allowed {
+		if a.class != ClassPrivate || dl.Routes == nil {
+			continue
+		}
+		pas[i].DefaultRouted = bindsPrivate(dl.Routes.Route(ctx, a.addr.Addr()))
+	}
 }
 
 // ownAddrs returns this host's own addresses for classifying a dial. A
@@ -398,16 +430,13 @@ func localClass(list []classified, addr netip.AddrPort) bool {
 	return false
 }
 
-// dialList dials by the plan for list: group 0 with the addresses that
-// unbound reports true for, then one bound group per usable interface
-// (design 0008 D7, D8, D11). It reports the dial to the monitor, which
-// demotes and restores interfaces and re-reads a stale table (D5, D9).
+// dialList dials by the plan for list over pas, the plan addresses of
+// allowed: group 0 with the unbound ones, then one bound group per usable
+// interface (design 0008 D7, D8, D11, 0010 D6). It reports the dial to
+// the monitor, which demotes and restores interfaces and re-reads a stale
+// table (D5, D9).
 func dialList(ctx context.Context, n Network, mon *iface.Monitor, list []string, stagger, attempt, timeout time.Duration,
-	allowed []classified, gone func() bool, unbound func(Class) bool) (net.Conn, Info, error) {
-	pas := make([]iface.PlanAddr, len(allowed))
-	for i, a := range allowed {
-		pas[i] = iface.PlanAddr{Addr: a.addr, Unbound: unbound(a.class)}
-	}
+	allowed []classified, pas []iface.PlanAddr, gone func() bool) (net.Conn, Info, error) {
 	plan := iface.BuildPlan(list, mon.PlanState, pas)
 	if len(plan.Groups) == 0 {
 		un := plan.Unusable()
@@ -604,8 +633,8 @@ func (dl *UpstreamDialer) Dial(ctx context.Context, t authority.Authority) (net.
 	if dl.AttemptTimeout != nil {
 		attempt = dl.AttemptTimeout()
 	}
-	return dialList(ctx, dl.Network, dl.Monitor, dl.Interfaces, dl.Stagger, attempt, dl.Timeout, targets, gone,
-		func(c Class) bool { return c != ClassPublic })
+	return dialList(ctx, dl.Network, dl.Monitor, dl.Interfaces, dl.Stagger, attempt, dl.Timeout, targets,
+		planAddrs(targets, func(c Class) bool { return c != ClassPublic }), gone)
 }
 
 // groupResult collects the failed attempts of one group.

@@ -130,6 +130,7 @@ func (d *Doc) Encode() []byte {
 			e.optBool("allow_private", x.AllowPrivate)
 			e.optBool("allow_remote_private", x.AllowRemotePrivate)
 			e.strs("interfaces", x.Interfaces)
+			e.optBool("bind_private", x.BindPrivate)
 		})
 		comment = nil
 	}

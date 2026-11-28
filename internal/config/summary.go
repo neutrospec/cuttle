@@ -227,7 +227,7 @@ func ruleChanges(s *summary, a, b DocRule) []string {
 	} else {
 		c = append(c, listChange("interfaces", a.Interfaces, b.Interfaces))
 	}
-	return c
+	return append(c, keyDiff("bind_private", diff(a.BindPrivate, b.BindPrivate)))
 }
 
 func upstreamChanges(s *summary, a, b DocUpstream) []string {

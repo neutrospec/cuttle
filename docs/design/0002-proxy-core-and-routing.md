@@ -196,9 +196,11 @@ hold.
 - Actions are `direct`, `block`, or `upstream:<name>`.
 - On a `direct` rule, `allow_loopback` and `allow_private` let local
   clients reach loopback, own, or private addresses that the destination
-  policy would otherwise refuse ([0003 D11][d3-11]), and
+  policy would otherwise refuse ([0003 D11][d3-11]),
   `allow_remote_private` lets remote clients reach private addresses
-  ([0010 D7][d10-7]).
+  ([0010 D7][d10-7]), and `bind_private` binds the private addresses
+  that only a default route covers to the rule's own interfaces
+  ([0010 D6][d10-6]).
 
 First match in file order is chosen over most-specific match because the
 order an operator reads is the order cuttle applies. An address condition
@@ -503,6 +505,9 @@ type Decision struct {
     AllowRemotePrivate bool
     Interfaces    []string            // list in force for a direct route
                                       // (0008 D6); empty: system routing
+    // bind_private of the deciding direct rule, for local and remote
+    // clients alike (0010 D6).
+    BindPrivate   bool
     // The decision lookup (0010 D3, D4): whether Decide called the
     // Lookup, its result, the rule position at which it was called, and
     // the addresses inside the deciding rule's resolved_cidrs with the
@@ -619,6 +624,7 @@ All checks are T1 tests run with the mocks in
 [d10-3]: 0010-resolved-address-rules-and-remote-private-reach.md#d3-the-decision-lookup
 [d10-4]: 0010-resolved-address-rules-and-remote-private-reach.md#d4-matching-addresses-and-the-dial-set
 [d10-5]: 0010-resolved-address-rules-and-remote-private-reach.md#d5-one-lookup-per-request-across-routes-and-hops
+[d10-6]: 0010-resolved-address-rules-and-remote-private-reach.md#d6-private-addresses-under-an-interface-list-bind_private
 [d10-7]: 0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private
 [d10-10]: 0010-resolved-address-rules-and-remote-private-reach.md#d10-decision-log-counters-and-statistics
 [d10-fail]: 0010-resolved-address-rules-and-remote-private-reach.md#failure-behavior

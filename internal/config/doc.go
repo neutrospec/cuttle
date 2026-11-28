@@ -115,6 +115,8 @@ type DocRule struct {
 	// AllowRemotePrivate is allow_remote_private (design 0010 D7).
 	AllowRemotePrivate Opt[bool]
 	Interfaces         Opt[[]string]
+	// BindPrivate is bind_private (design 0010 D6).
+	BindPrivate Opt[bool]
 }
 
 // DocOf parses data as Parse does and, when it is valid, also returns its
@@ -196,6 +198,7 @@ func docOf(raw map[string]any) *Doc {
 			AllowPrivate:       optBool(m, "allow_private"),
 			AllowRemotePrivate: optBool(m, "allow_remote_private"),
 			Interfaces:         optStrings(m, "interfaces"),
+			BindPrivate:        optBool(m, "bind_private"),
 		}
 		r.Name, _ = m["name"].(string)
 		if _, named := m["name"]; !named {

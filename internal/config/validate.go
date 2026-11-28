@@ -677,7 +677,7 @@ func (v *validator) rules(raw map[string]any, c *Config, upstreams map[string]bo
 		rm := te.m
 		base := elem("rule", te.i)
 		v.known(rm, base, "name", "note", "hosts", "domains", "cidrs", "resolved_cidrs", "ports", "action", "allow_loopback", "allow_private",
-			"allow_remote_private", "interfaces")
+			"allow_remote_private", "interfaces", "bind_private")
 		v.note(rm, base)
 		r := policy.Rule{Name: "rule-" + strconv.Itoa(te.i+1)}
 		var at patternIdx
@@ -779,6 +779,17 @@ func (v *validator) rules(raw map[string]any, c *Config, upstreams map[string]bo
 				v.errf(sub(base, "interfaces"), "applies only to rules whose action is \"direct\"; an upstream route uses the upstream's interfaces")
 			} else {
 				r.Interfaces = list
+			}
+		}
+		// bind_private binds to the rule's own list (design 0010 D6, D11).
+		if b, ok := v.boolean(rm, base, "bind_private"); ok && b {
+			switch {
+			case r.Route.Action != policy.ActionDirect:
+				v.errf(sub(base, "bind_private"), "applies only to rules whose action is \"direct\"")
+			case !listed:
+				v.errf(sub(base, "bind_private"), "needs this rule's own interfaces, the list that its private addresses are bound to")
+			default:
+				r.BindPrivate = true
 			}
 		}
 		c.Rules = append(c.Rules, r)
@@ -1272,6 +1283,13 @@ func (v *validator) interfaceList(m map[string]any, base string, allowEmpty bool
 	return out, true
 }
 
+// isLoopbackPrefix reports a prefix whose every address is of class
+// loopback.
+func isLoopbackPrefix(p netip.Prefix) bool {
+	c, ok := netx.PrefixClass(p)
+	return ok && c == netx.ClassLoopback
+}
+
 // interfaceWarnings reports the interface warnings of design 0008 D6 that
 // span tables.
 func (v *validator) interfaceWarnings(c *Config) {
@@ -1283,8 +1301,14 @@ func (v *validator) interfaceWarnings(c *Config) {
 		anyList = true
 		base := elem("rule", v.ruleIdx[j])
 		allNonPublic := len(r.CIDRs) > 0 && !slices.ContainsFunc(r.CIDRs, func(p netip.Prefix) bool { return !netx.NonPublic(p) })
-		if r.AllowLoopback || r.AllowPrivate || allNonPublic {
+		switch {
+		case !r.BindPrivate && (r.AllowLoopback || r.AllowPrivate || allNonPublic):
 			v.warnf(sub(base, "interfaces"), "does not apply to loopback and private addresses, which are dialed through system routing")
+		case r.BindPrivate && (r.AllowLoopback || (allNonPublic && slices.ContainsFunc(r.CIDRs, isLoopbackPrefix))):
+			// With bind_private the list applies to the private addresses
+			// that only a default route covers, but loopback stays on
+			// system routing (design 0010 D6, D11).
+			v.warnf(sub(base, "interfaces"), "does not apply to loopback addresses, which are dialed through system routing")
 		}
 	}
 	for i, u := range c.Upstreams {

@@ -118,7 +118,10 @@ commits and the research notes use older wording; the
   a request may use, and its order is the priority ([0008 D6][d8-6]).
 - **Bound dial.** A TCP connection restricted to one interface with the
   socket option `IP_BOUND_IF` or `IPV6_BOUND_IF`. An unbound dial follows
-  system routing ([0008 D7][d8-7]).
+  system routing ([0008 D7][d8-7]). Public addresses are bound under a
+  list in force, and so are the private addresses that only a default
+  route covers when the deciding rule sets `bind_private`
+  ([0010 D6][d10-6]).
 - **System routing.** macOS's own choice of interface for an unbound
   dial: the primary interface's default route, or a more specific route
   such as a VPN's.
@@ -210,6 +213,7 @@ notes, which keep their original wording.
 [d10-2]: design/0010-resolved-address-rules-and-remote-private-reach.md#d2-address-conditions-resolved_cidrs
 [d10-3]: design/0010-resolved-address-rules-and-remote-private-reach.md#d3-the-decision-lookup
 [d10-4]: design/0010-resolved-address-rules-and-remote-private-reach.md#d4-matching-addresses-and-the-dial-set
+[d10-6]: design/0010-resolved-address-rules-and-remote-private-reach.md#d6-private-addresses-under-an-interface-list-bind_private
 [d10-7]: design/0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private
 [d11-5]: design/0011-windows-platform.md#d5-private-files-and-directories
 [d2-4]: design/0002-proxy-core-and-routing.md#d4-rules-and-evaluation-order

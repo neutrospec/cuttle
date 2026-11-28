@@ -133,7 +133,11 @@ decisions.
   The route seam of design 0010's stage D (`netx.Routes`, `RTM_GET` on
   darwin) gets a Windows stub that returns an error; whichever of stage D
   and M5.1 lands second adds it, because T0 cross-builds for Windows from
-  M5.1 on.
+  M5.1 on. Stage D (TASK-0034) landed second and added it:
+  `netx.SystemRoutes` fails every query with `netx.ErrRoutesUnsupported`,
+  which, unlike any other failed query, places the address in the bound
+  groups, where `BindControl` fails the dial, so a `bind_private` address
+  is never dialed unbound on Windows either.
 - **File checks before M5.2.** M5.1 moves today's owner and mode checks
   behind `sysx.CheckFile` and `sysx.CheckPath` with the darwin code
   unchanged. Their Windows form in M5.1 is a fail-closed stub that
@@ -517,7 +521,8 @@ every platform the drain of [0006 D6][d6-6].
   every `[[interface]]` table (`interface[N]`), `proxy.interfaces`,
   `rule[N].interfaces`, `upstream[N].interfaces`, and
   `rule[N].bind_private` once design 0010's stage D has built it; whichever
-  of stage D and M5.4 lands second adds that key to this refusal. The other checks of those keys, such as
+  of stage D and M5.4 lands second adds that key to this refusal. Stage D
+  (TASK-0034) landed first, so M5.4 adds it. The other checks of those keys, such as
   the MAC format, do not run there, so each key gets this one error.
   `proxy.interface_attempt_timeout` and `proxy.interface_demotion` stay
   valid and have no effect. `cuttle check`, `cuttle serve`, reload, and
@@ -568,7 +573,7 @@ gateway ([research 0004 §5][r4-5]). Each of design 0010's
 | OS-6 | Failover errors | The Winsock table of D3; a vanished index most likely fails `setsockopt` with `WSAEINVAL` or `WSAEADDRNOTAVAIL` (W2) | The table, yes; failover, no |
 | OS-7 | Local-network permission | None for desktop applications. The firewall filters inbound connections only by default, and Chrome's Local Network Access does not apply to proxied requests | Yes: nothing gates private dials |
 | OS-8 | Own addresses | `net.InterfaceAddrs` reads `GetAdaptersAddresses` and returns every unicast and anycast address of every adapter, down adapters and virtual ones (Hyper-V, WSL, VPN) included, so they are all `self`. No change notices in M5, so the cache refreshes every 10 s, and design 0010 D7's fresh read per remote direct dial does not depend on notices | Yes |
-| OS-9 | The route an unbound dial would follow | `GetBestRoute2` from `iphlpapi.dll` with no interface and no source address, not wrapped by `x/sys/windows` v0.49.0 and callable as a lazy procedure: the returned `MIB_IPFORWARD_ROW2` gives the prefix length, 0 for a default route and anything else specific, and the interface. Neighbor entries live in their own table (`GetIpNetTable2`), so the forwarding table holds no clones of the macOS kind, and an on-link destination returns its subnet's route; the table does hold host routes for the machine's own addresses, which are `self` and never reach the query (inference from the documented tables, for the probe of D16 to confirm) | No |
+| OS-9 | The route an unbound dial would follow | `GetBestRoute2` from `iphlpapi.dll` with no interface and no source address, not wrapped by `x/sys/windows` v0.49.0 and callable as a lazy procedure: the returned `MIB_IPFORWARD_ROW2` gives the prefix length, 0 for a default route, its `NextHop`, and its `InterfaceIndex`; as on macOS (design 0010 D6, OS-9, OI-0006 AF-R1), every other row with a next hop is compared with the default row's `NextHop` and `InterfaceIndex`, equal being default-routed, and every other row is specific. Until D16 builds this, the route source fails every query with `netx.ErrRoutesUnsupported`, which binds (D2). Neighbor entries live in their own table (`GetIpNetTable2`), so the forwarding table holds no clones of the macOS kind, and an on-link destination returns its subnet's route; the table does hold host routes for the machine's own addresses, which are `self` and never reach the query (inference from the documented tables, for the probe of D16 to confirm) | No |
 | OS-10 | Interface state and notices | `GetAdaptersAddresses`, `GetIfEntry2Ex`, `GetIpForwardTable2`, and the three `Notify…Change` callbacks registered once (D16) | No |
 | OS-11 | Per-domain resolvers | The NRPT: an administrator runs `Add-DnsClientNrptRule -Namespace ".internal.example" -NameServers "192.0.2.53"`, which the system resolver, and so cuttle, honors | Yes, documented in the guide |
 

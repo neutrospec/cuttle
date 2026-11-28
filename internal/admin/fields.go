@@ -189,6 +189,10 @@ type ifListView struct {
 	// ListHint says what the list does; it shows with the list, so not
 	// while the choice leaves the key unset (OI-0006 AC-R1).
 	ListHint string
+	// Bind is a rule's bind_private checkbox, which shows with the list
+	// and so only with "Only these interfaces" (design 0010 D12); nil for
+	// the other lists.
+	Bind *fieldView
 }
 
 // ifEntry is one entry of the list.

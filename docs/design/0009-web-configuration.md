@@ -209,7 +209,7 @@ bottom, where the first match decides.
   resolved prefixes marked "resolves to" ([0010 D12][d10-12]), with
   "+12 more" after the first few), its ports, an action badge, flags
   (loopback, private, remote private ([0010 D12][d10-12]), an interface
-  list), and the requests and bytes it
+  list, bind private ([0010 D12][d10-12])), and the requests and bytes it
   decided in the last 24 hours. A thin vertical line joins the rows, with
   a node per rule in the color of its action, and ends at a last row,
   "No rule matched", that shows `proxy.default` for local clients and
@@ -263,6 +263,13 @@ Form, in this order:
    `proxy.remote.allow_direct` is false ([0010 D12][d10-12]); and the
    interface list (D3.8 list editor) with the choice "Use the default
    list (proxy.interfaces)" or "Only these interfaces, in this order".
+   With the list, and so only with "Only these interfaces", the editor
+   shows "Bind private addresses to these interfaces" (`bind_private`),
+   whose hint says that a private address that only the default route
+   covers, or no route, is then dialed through the listed interfaces and
+   never through system routing, while one with a more specific route
+   keeps it ([0010 D12][d10-12]). "Use the default list" or another
+   action drops the key with the list.
 5. **Position**, for a new rule only: "First", "Before …" with a select
    of rules, or "Last". The default is first, because a new rule is
    usually an exception to the rules below it.
@@ -564,6 +571,7 @@ The last column says what an empty, cleared, or unset field means.
 | `[[rule]]` `action` | Rules | Action control | Required |
 | `[[rule]]` `allow_loopback`, `allow_private`, `allow_remote_private` | Rules | Checkboxes; `allow_remote_private` shows its issues under itself ([0010 D12][d10-12]) | Unset is `false`; cleared unsets |
 | `[[rule]]` `interfaces` | Rules | Interface list editor | "Use the default list" unsets; "Only these" with an empty list gets the validator's empty-list error |
+| `[[rule]]` `bind_private` | Rules | Checkbox in the list editor's body, shown only with "Only these interfaces" ([0010 D12][d10-12]) | Unset is `false`; cleared unsets; "Use the default list" or another action unsets |
 | `admin.listen` | General | Three choices: Default, On at (text), Disabled; Restart | Default unsets (127.0.0.1:3129); Disabled writes `""`, which disables the admin UI; On at with an empty field is a form error, "Enter an IP:port, or choose Default or Disabled" |
 | `stats.retention_days`, `max_hosts_per_hour` | General | Integer | Cleared unsets (30, 1000) |
 | `log.level` | General | Segmented control | Unset is `info`; untouched stays unset |
@@ -633,7 +641,7 @@ explicitly, so that a later reorder does not rename it.
 - Keys within a table in the order of the 0004 D3 tables, with `note`
   right after `name`; for a rule, `name`, `note`, `hosts`, `domains`,
   `cidrs`, `resolved_cidrs`, `ports`, `action`, `allow_loopback`,
-  `allow_private`, `allow_remote_private`, `interfaces`. Only keys that the model sets are
+  `allow_private`, `allow_remote_private`, `interfaces`, `bind_private`. Only keys that the model sets are
   written; a table with no set key is left out. The change summary
   counts `resolved_cidrs` entries as for other lists, as in
   `resolved_cidrs +600`.
@@ -902,8 +910,10 @@ Both inputs are at most 256 KiB, so the cost is bounded.
   source; the rule with its position, or `default`, `remote-default`,
   `port`, or `remote-direct` with its reason; the route with the
   upstream's address and disclosure mode or the direct flags; the
-  interface list in force with its source ([0008 D15][d8-15]); and the
-  address verdict for literals.
+  interface list in force with its source ([0008 D15][d8-15]), which
+  under a rule with `bind_private` also takes the private addresses that
+  only a default route or no route covers, without a route query
+  ([0010 D9][d10-9]); and the address verdict for literals.
 - Inputs: `http://…` is a plain-HTTP request; `https://…` a tunnel to its
   port, 443 by default; `host:port` a tunnel; a bare host is read as
   `https://host`, and the result says so. Anything `cuttle explain`
@@ -1241,7 +1251,7 @@ unless marked otherwise. "Review" means `POST /config/draft` with
 | --- | --- | --- |
 | W24 | The overview shows the route sentence and stacked bar from the route totals, and the configuration summary; with statistics unavailable it shows the reason instead. | T1 `TestAdminPages` |
 | W25 | "Route…" on the overview, domains, and live pages opens the prefilled rule form with the D3.12 match choices (host, each parent down to two labels, `/32` or `/128` for literals), the exact host preselected for `cdn.video.example.com` and for `user.github.io`, and the current decision; a host that is not a valid name fills nothing; "Add to rule" lists only rules with the same action and no ports; `/domains?rule=` filters by rule. | T1 `TestAdminRouteHost` |
-| W26 | Headless Chrome, as in A10, with the script: log in; add a rule by pasting three domains into the list input; see the live check flag an invalid entry; see the live test shadowed by an earlier rule; reorder two rules by keyboard and review once; apply and see the toast; add an upstream; define an interface from the detected table; change the password and stay signed in; route a host from the domains page in four activations; paste 601 prefixes into Resolved CIDRs, see the list turn into its textarea with its count, and save it; and "Look up" a name in Test a URL and see Resolves to filled and the rule that matched by address marked ([0010 R11][d10-ac]); and, with Allow direct on, tick "Let remote clients reach private addresses" without Allow private and see the live error under it, save the rule and see its "remote private" badge, and turn Allow direct off after a review that lists the warning, which the editor's live check then shows under the checkbox ([0010 G6][d10-ac]). Every page renders at 390 px wide without horizontal scrolling, in light and dark appearance, with no console error and no CSP violation report. No window opens. | T2 `scripts/admin-check` runs `TestAdminChrome` |
+| W26 | Headless Chrome, as in A10, with the script: log in; add a rule by pasting three domains into the list input; see the live check flag an invalid entry; see the live test shadowed by an earlier rule; reorder two rules by keyboard and review once; apply and see the toast; add an upstream; define an interface from the detected table; change the password and stay signed in; route a host from the domains page in four activations; paste 601 prefixes into Resolved CIDRs, see the list turn into its textarea with its count, and save it; and "Look up" a name in Test a URL and see Resolves to filled and the rule that matched by address marked ([0010 R11][d10-ac]); and, with Allow direct on, tick "Let remote clients reach private addresses" without Allow private and see the live error under it, save the rule and see its "remote private" badge, and turn Allow direct off after a review that lists the warning, which the editor's live check then shows under the checkbox ([0010 G6][d10-ac]); and, in a new direct rule, see "Bind private addresses to these interfaces" hidden with the default list and shown with "Only these interfaces", add the defined interface, tick it, save the rule with the key, see its "bind private" badge, and see the checkbox hide again with the default list ([0010 R14][d10-ac]). Every page renders at 390 px wide without horizontal scrolling, in light and dark appearance, with no console error and no CSP violation report. No window opens. | T2 `scripts/admin-check` runs `TestAdminChrome` |
 
 M4 closes with W1–W26 on one candidate tree, the T0 and T1 gates, the T2
 check W26, and an independent review.

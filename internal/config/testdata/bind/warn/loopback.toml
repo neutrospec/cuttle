@@ -1,0 +1,37 @@
+# warn: 22 rule[1].interfaces: does not apply to loopback addresses, which are dialed through system routing
+# warn: 29 rule[2].interfaces: does not apply to loopback addresses, which are dialed through system routing
+# warn: 36 rule[3].interfaces: does not apply to loopback addresses, which are dialed through system routing
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[interface]]
+name = "eth-a"
+mac = "00:00:5e:00:53:0a"
+
+[[interface]]
+name = "eth-b"
+mac = "00:00:5e:00:53:0b"
+
+[[rule]]
+name = "office"
+domains = ["internal.example"]
+action = "direct"
+allow_private = true
+allow_loopback = true
+interfaces = ["eth-a", "eth-b"]
+bind_private = true
+
+[[rule]]
+name = "local"
+cidrs = ["127.0.0.0/8"]
+action = "direct"
+interfaces = ["eth-b"]
+bind_private = true
+
+[[rule]]
+name = "mixed"
+cidrs = ["10.30.0.0/16", "::1/128"]
+action = "direct"
+interfaces = ["eth-a"]
+bind_private = true

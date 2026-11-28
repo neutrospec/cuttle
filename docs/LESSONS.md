@@ -515,3 +515,37 @@ removes entries. Append new entries at the end, oldest first.
   with `Monitor` running `until [ -f <marker> ] || grep -q '^exit ' <log>;
   do sleep 3; done; echo …`. Act only on its event or on the marker, never
   on `matched` alone.
+
+### 2026-11-28 — implementer — expected messages of a mutation run
+
+- Task: TASK-0034, mutation proofs with a script that counts a mutation
+  as killed only when the targeted test fails with an expected
+  substring.
+- Attempts: 3 for one mutation.
+- What failed: the first expected text, `default list`, also occurs in
+  the admin page that a failing `TestAdminBindPrivate` prints, so the
+  script counted a kill on the page's "Use the default list" label, not
+  on the test's message. Two guessed replacements,
+  `bind_private_test.go:126: default list:` and then `:114:`, both
+  reported "failed without expected message", because the mutation
+  failed the test one step earlier, at the review that answered 422.
+- What to do instead: run each mutated test once by hand in a scratch
+  copy, `go test -count=1 -run '^<Test>$' <pkg> 2>&1 | grep -E
+  '<file>_test.go:[0-9]+'`, and copy the first failing line, file and
+  line number included, as the expected text; never use a phrase that a
+  page or a fixture can contain.
+
+### 2026-11-28 — implementer — task IDs for `t3_background_wait`
+
+- Task: TASK-0034 iteration 2, waiting on a backgrounded
+  `scripts/gate t1` with `t3_background_wait`.
+- Attempts: 2 failures of the same kind.
+- What failed: the call was made in the same response as the Bash call
+  that started the command, so the task ID was typed before the result
+  that names it had arrived. Each time the call failed with
+  `None of these IDs is running background work on this thread`, and the
+  wait was registered only on a second call.
+- What to do instead: start the background command, read its result, and
+  copy the ID from its line `Command running in background with ID:
+  <id>` into a separate `t3_background_wait` call; never guess or type an
+  ID before that result is in.

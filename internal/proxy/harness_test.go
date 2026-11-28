@@ -67,6 +67,9 @@ type envOptions struct {
 	interfaces  *testenv.Interfaces
 	timers      *testenv.Timers
 	selfChanged func()
+	// routes is the route source of bind_private (design 0010 D6); nil
+	// leaves it out.
+	routes *testenv.Routes
 	// stats is the statistics recorder; nil records nothing (design 0005
 	// D4).
 	stats *stats.Recorder
@@ -200,6 +203,9 @@ func (e *env) start(cfgText string, opt envOptions) {
 	}
 	if opt.interfaces != nil {
 		deps.Interfaces = opt.interfaces
+	}
+	if opt.routes != nil {
+		deps.Routes = opt.routes
 	}
 	if opt.selfAddrs != nil {
 		deps.SelfAddrs = opt.selfAddrs

@@ -185,7 +185,11 @@ and "Look up" in Test a URL, show how such a name routes. A `direct` rule
 with `allow_remote_private` (and `allow_private`) lets remote clients,
 such as an edge instance, reach the private addresses that the rule
 names, while loopback, this host's own addresses, and the private
-addresses of the remote sources stay refused (stage C).
+addresses of the remote sources stay refused (stage C). With
+`bind_private` on a `direct` rule with its own `interfaces`, a private
+address that only the default route covers, or no route, is bound to the
+rule's interfaces instead of following the default route, while one
+with a more specific route keeps it (stage D).
 
 Only the Host values `127.0.0.1:<port>` and `localhost:<port>` are
 served. `cuttle status` shows whether the admin listener is listening,

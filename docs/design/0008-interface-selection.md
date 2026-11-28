@@ -289,6 +289,8 @@ Validation errors, added to [0004 D4][d4-4]:
   "the default".
 - `interfaces` on a rule whose action is not `direct`. An upstream route
   uses the upstream's list.
+- `bind_private` on a rule whose action is not `direct`, or on a rule
+  without its own `interfaces` ([0010 D11][d10-11]).
 - `proxy.interface_attempt_timeout` outside 100 ms–10 min, or
   `proxy.interface_demotion` outside 1 s–10 min and not `0s`.
 
@@ -297,7 +299,10 @@ Validation warnings:
 - A definition with `device` and neither `mac` nor `kind`.
 - A rule with `interfaces` and `allow_loopback` or `allow_private`, or
   whose `cidrs` are all loopback or private: lists do not apply to those
-  addresses (D7).
+  addresses (D7). A rule with `bind_private` gets it for loopback alone,
+  with `allow_loopback` or with all-non-public `cidrs` that include
+  loopback, because its list does apply to the private addresses that
+  only a default route covers ([0010 D6][d10-6]).
 - An upstream without its own `interfaces` while `proxy.interfaces` is
   set: its dials follow system routing (D11), which would otherwise pass
   unnoticed.
@@ -355,12 +360,16 @@ groups:
 
 1. **Group 0, unbound.** Allowed addresses of the classes `loopback`,
    `self`, and `private` are dialed without binding, through system
-   routing. A LAN device, a phone's own subnet, this Mac, a VPN, or an
+   routing. Under a rule with `bind_private`, a `private` address that
+   only the default route covers, or no route does, by a route query at
+   dial time, goes to the bound groups instead and is never dialed
+   unbound ([0010 D6][d10-6]). A LAN device, a phone's own subnet, this Mac, a VPN, or an
    overlay such as Tailscale in `100.64.0.0/10` is reachable only through
    its own route, and a bound socket ignores routes through other
    interfaces ([research 0003 §7][r3-d11]). This group comes first.
 2. **One group per listed interface,** in list order, holding the `public`
-   addresses whose family the interface is online for, each bound to it.
+   addresses, and the `private` ones that `bind_private` binds, whose
+   family the interface is online for, each bound to it.
    An offline interface is skipped with its reason. An interface online
    for no family of those addresses is skipped with `no_family`. Demoted
    interfaces come after the others, keeping their relative order (D9).
@@ -873,7 +882,9 @@ the column.
   `netx.BindControl` returns a control function that fails every dial
   with `netx.ErrBindUnsupported`, so a binding never dials unbound, and
   `iface.System` fails `Read` with `iface.ErrUnsupported` and sends no
-  notice. The D8 failover, stale-table, refusal, and reason decisions read
+  notice. Since design 0010's stage D (TASK-0034), `netx.SystemRoutes`
+  fails every route query with `netx.ErrRoutesUnsupported`, which binds,
+  so a `bind_private` address is never dialed unbound either. The D8 failover, stale-table, refusal, and reason decisions read
   the connection error classes of
   [0011 D3](0011-windows-platform.md#d3-connection-errors), one table of
   error numbers per platform, which on darwin give the answers of the
@@ -1017,6 +1028,13 @@ func KernelNotice(msg []byte) bool
   running configuration stays, and the cause is logged and shown as
   `last_reload_error`. A test cannot reach the real table by accident, and
   no case is left undefined.
+- `proxy.Deps` also gains `Routes netx.Routes`, the per-address route
+  query of `bind_private`; a configuration with that key and a nil
+  `Routes` fails `proxy.New` and its reload is refused in the same way.
+  `iface.PlanAddr` carries the route result as `DefaultRouted`, which
+  places a private address in the bound groups ([0010 Interfaces][d10-if]).
+  `cmd/cuttle` always passes `netx.SystemRoutes`, and tests pass
+  `testenv.Routes`.
 - The proxy calls `Watch` only while definitions exist (D5).
 - `testenv.Net` records the binding with each dial and accepts behaviors
   per interface and address: route, refuse, a chosen errno, or blackhole.
@@ -1248,8 +1266,11 @@ in group 0); D15 (tried interfaces in `skipped` wherever they come, and
   DNS, and has an open question on dialogs; deferred (D13).
 
 [d10-5]: 0010-resolved-address-rules-and-remote-private-reach.md#d5-one-lookup-per-request-across-routes-and-hops
+[d10-6]: 0010-resolved-address-rules-and-remote-private-reach.md#d6-private-addresses-under-an-interface-list-bind_private
 [d10-7]: 0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private
 [d10-10]: 0010-resolved-address-rules-and-remote-private-reach.md#d10-decision-log-counters-and-statistics
+[d10-11]: 0010-resolved-address-rules-and-remote-private-reach.md#d11-validation
+[d10-if]: 0010-resolved-address-rules-and-remote-private-reach.md#interfaces
 [d2-1]: 0002-proxy-core-and-routing.md#d1-toolchain-dependencies-and-layout
 [d2-4]: 0002-proxy-core-and-routing.md#d4-rules-and-evaluation-order
 [d2-5]: 0002-proxy-core-and-routing.md#d5-actions-and-forwarding

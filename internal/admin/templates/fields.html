@@ -66,7 +66,8 @@
 </ol>
 <div class="iflist-add"{{if not .Available}} hidden{{end}}><select class="input" name="add:{{.Name}}" aria-label="Add an interface to the list" data-ifl-add><option value="">Add interface…</option>{{range .Available}}<option value="{{.Name}}" data-state="{{.State}}" data-text="{{.Text}}">{{.Name}}</option>{{end}}</select><button class="btn sm ifl-add" type="submit" name="intent" value="edit" formaction="{{.AddAction}}">{{template "icon" "plus"}}Add</button></div>
 <div class="hint ifl-hint">{{.ListHint}}</div>
-</div>
+{{with .Bind}}<div class="field ifl-bind{{if .Invalid}} invalid{{end}}" id="field-bind_private"><label class="check"><input type="checkbox" id="f-bind_private" name="bind_private" value="true"{{if .Checked}} checked{{end}} aria-describedby="f-bind_private-hint f-bind_private-issues"{{if .Invalid}} aria-invalid="true"{{end}}><span>Bind private addresses to these interfaces</span><span class="hint" id="f-bind_private-hint">A private address that only the default route covers, or no route at all, is then dialed through these interfaces in this order, like a public address, and never through system routing. One with a more specific route, such as a VPN's or a local subnet's, keeps that route.</span></label>{{template "fissues" .}}</div>
+{{end}}</div>
 {{end}}{{template "field-msgs" .}}</div>
 {{end}}
 

@@ -119,6 +119,10 @@ type Rule struct {
 	// Interfaces is the rule's interface list, which replaces the default
 	// list on a direct route; nil when the rule has none (design 0008 D6).
 	Interfaces []string
+	// BindPrivate binds the private addresses of this direct rule that
+	// only a default route covers, or no route does, to its interfaces
+	// (design 0010 D6).
+	BindPrivate bool
 }
 
 // Settings is the routing part of a configuration.
@@ -154,6 +158,9 @@ type Decision struct {
 	// Interfaces is the list in force for a direct route: the rule's list,
 	// else proxy.interfaces; empty follows system routing (design 0008 D6).
 	Interfaces []string
+	// BindPrivate is the deciding direct rule's bind_private, for local
+	// and remote clients alike (design 0010 D6).
+	BindPrivate bool
 	// Looked reports that the decision called its Lookup; Addrs and
 	// LookupErr hold the result, and LookupAt is the 1-based position of
 	// the rule at which it was called, or 0 (design 0010 D3).
@@ -226,8 +233,10 @@ func (p *Policy) Decide(t authority.Authority, k Kind, s SourceClass, lookup Loo
 			case r.Route.Action != ActionDirect:
 			case s == SourceLocal:
 				d.AllowLoopback, d.AllowPrivate = r.AllowLoopback, r.AllowPrivate
+				d.BindPrivate = r.BindPrivate
 			default:
 				d.AllowRemotePrivate = r.AllowRemotePrivate
+				d.BindPrivate = r.BindPrivate
 			}
 			list = r.Interfaces
 			matched = true

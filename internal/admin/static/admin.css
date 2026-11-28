@@ -814,6 +814,8 @@ body:has(dialog[open]) .savebar { display: none; }
 .iflist li.moved { animation: again .4s ease-out; }
 html.js .ifl-add { display: none; }
 .iflist-add .input { min-height: 32px; }
+/* A rule's bind_private shows with its list (design 0010 D12). */
+.ifl .ifl-bind { margin-top: 12px; }
 
 /* Interfaces: definitions, the row menu, and the detected table */
 .ifmenu { position: relative; justify-self: end; }

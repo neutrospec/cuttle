@@ -281,6 +281,69 @@ func formFlows(t *testing.T, chrome *testenv.Chrome, p *testenv.ChromePage, base
 
 	pastedPrefixFlow(t, p, base, eval, wait, click, text, apply, doc, shoot)
 	remotePrivateFlow(t, p, base, eval, wait, click, text, apply, doc, shoot)
+	bindPrivateFlow(t, p, base, eval, wait, click, text, apply, doc, shoot)
+}
+
+// bindPrivateFlow is the browser part of R14 of design 0010: in a new
+// direct rule, "Bind private addresses to these interfaces" is hidden
+// while "Use the default list" is chosen and shows with "Only these
+// interfaces"; with the interface defined from the detected table added
+// to the list and the checkbox ticked, the rule saves with the key after
+// interfaces, and the chain shows the "bind private" badge. Choosing the
+// default list again hides the checkbox.
+func bindPrivateFlow(t *testing.T, p *testenv.ChromePage, base string, eval func(string, any), wait func(string, string),
+	click func(string), text func(string) string, apply func(string) string, doc func() *config.Doc, shoot func(string)) {
+	t.Helper()
+	defs := doc().Interfaces
+	if len(defs) == 0 {
+		// The interface flow reported why it defined none.
+		return
+	}
+	name := defs[0].Name
+	visible := func() bool {
+		t.Helper()
+		var v bool
+		eval(`document.getElementById("f-bind_private").checkVisibility()`, &v)
+		return v
+	}
+	p.Navigate(base + "/rules/new")
+	eval(`(() => { const n = document.getElementById("f-name"); n.value = "office-bind"; n.dispatchEvent(new Event("input", {bubbles: true}));
+		const d = document.getElementById("f-domains-entry"); d.focus(); d.value = "bind.internal.example";
+		d.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true, cancelable: true}));
+		document.querySelector('.rule-form input[name="action"][value="direct"]').click();
+		document.querySelector('.rule-form input[name="allow_private"]').click(); return true })()`, nil)
+	if visible() {
+		t.Error("bind_private shows with the default list")
+	}
+	click(`.rule-form input[name="ifaces"][value="only"]`)
+	if !visible() {
+		t.Error("bind_private is hidden with Only these interfaces")
+	}
+	eval(`(() => { const s = document.querySelector('.rule-form select[data-ifl-add]'); s.value = `+jsString(name)+`;
+		s.dispatchEvent(new Event("change", {bubbles: true})); return true })()`, nil)
+	wait("the added interface", `document.querySelector('.rule-form .iflist li[data-n=`+jsString(name)+`]')`)
+	click("#f-bind_private")
+	shoot("flow-bind-private")
+	click(`.rule-form [data-primary]`)
+	apply("bind private")
+	r, i := doc().Rule("office-bind")
+	if i < 0 || !r.BindPrivate.V || !r.AllowPrivate.V || strings.Join(r.Interfaces.V, ",") != name || r.Action != "direct" {
+		t.Errorf("office-bind rule at %d: %+v", i, r)
+	}
+	p.Navigate(base + "/rules")
+	if got := text(`.rule[data-name="office-bind"] .flags`); !strings.Contains(got, "bind private") {
+		t.Errorf("office-bind flags: %q", got)
+	}
+	p.Navigate(base + "/rules/office-bind")
+	if !visible() {
+		t.Error("bind_private is hidden in the saved rule's editor")
+	}
+	click(`.rule-form input[name="ifaces"][value="default"]`)
+	if visible() {
+		t.Error("bind_private shows after choosing the default list")
+	}
+	// Take the choice back, so that leaving the page later does not ask.
+	click(`.rule-form input[name="ifaces"][value="only"]`)
 }
 
 // remotePrivateFlow is the browser part of G6 of design 0010: with

@@ -80,6 +80,16 @@ A refused upstream is an address whose port the test bound and closed.
 sends change notices, and can make its `Read` fail. Tests also inject the
 timer that drives the notice debounce and the safety re-read.
 
+`testenv.Routes` is the injected route source of `bind_private`
+([0010 D6][d10-6]): the test sets a table of prefixes with interface
+indexes and changes it while the instance runs; a query answers with the
+longest prefix that holds the address, `RouteDefault` for a `/0` route,
+`RouteSpecific` for any other, and `RouteNone` when none holds it. It can
+make the queries of a prefix fail, `netx.ErrRoutesUnsupported` included,
+and records each query. Route queries in tests are read-only: the darwin
+`RTM_GET` tests ask only for loopback and test-range addresses of this
+table, and no test adds, changes, or deletes a route.
+
 | Addresses | Class | Use |
 | --- | --- | --- |
 | `203.0.113.0/24`, `2001:db8::/32` | public | Origins on direct routes, the bracketless IPv6 case |
@@ -94,7 +104,8 @@ timer that drives the notice debounce and the safety re-read.
 
 Only `Network`, `SelfAddrs` with its fresh read `SelfAddrsFresh`
 ([0010 D7](0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private)),
-`SelfChanged`, the interface source, and its timer are injected. The address classifier and all policy code are
+`SelfChanged`, the interface source, its timer, and the route source
+`Routes` are injected. The address classifier and all policy code are
 production code.
 `cmd/cuttle` wires the real resolver and dialer; internal packages have no
 default `Network`, so a test cannot reach real DNS by accident. T0 and T1
@@ -475,6 +486,7 @@ macOS versions, the tested commit, and evidence links.
 - **Chrome against public sites at M1.** Mocks keep the M1 check offline and
   let it compare recorded bytes; public sites wait for M3.
 
+[d10-6]: 0010-resolved-address-rules-and-remote-private-reach.md#d6-private-addresses-under-an-interface-list-bind_private
 [d10-ac]: 0010-resolved-address-rules-and-remote-private-reach.md#acceptance-criteria
 [d10-if]: 0010-resolved-address-rules-and-remote-private-reach.md#interfaces
 [d2-ac]: 0002-proxy-core-and-routing.md#acceptance-criteria

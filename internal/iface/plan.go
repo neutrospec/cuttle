@@ -18,9 +18,14 @@ type PlanState struct {
 // PlanAddr is one allowed destination address. Unbound marks the classes
 // that are dialed through system routing: loopback, self, and private
 // (design 0008 D7), and for upstreams also every other non-public class.
+// DefaultRouted is the route query's result for a private address of a
+// rule with bind_private: only the default route covers it, or no route
+// does, so it joins the bound groups like a public address and is never
+// dialed unbound (design 0010 D6).
 type PlanAddr struct {
-	Addr    netip.AddrPort
-	Unbound bool
+	Addr          netip.AddrPort
+	Unbound       bool
+	DefaultRouted bool
 }
 
 // Group is one step of a dial plan. Group 0 has no interface and is
@@ -41,31 +46,35 @@ type Plan struct {
 	Passed map[string]string
 	// Demoted lists the demoted interfaces, which come last.
 	Demoted map[string]bool
-	// Public reports that the plan held a public address, so its listed
+	// Public reports that the plan held an address for the bound groups,
+	// a public one or a default-routed private one, so its listed
 	// interfaces were considered.
 	Public bool
 }
 
 // BuildPlan builds the plan for addrs, in the resolver's order, under
 // list (design 0008 D7). Group 0 holds the unbound addresses. Each online
-// interface gets a group with the public addresses of its families, in
-// list order, demoted interfaces last in their relative order. A plan
-// without a group answers D10.
+// interface gets a group with the public and the default-routed private
+// addresses of its families (design 0010 D6), in list order, demoted
+// interfaces last in their relative order. A plan without a group answers
+// D10.
 func BuildPlan(list []string, state func(string) PlanState, addrs []PlanAddr) Plan {
 	p := Plan{List: list, Passed: map[string]string{}, Demoted: map[string]bool{}}
 	var g0 Group
-	var public []netip.AddrPort
+	// bound holds the addresses of the bound groups, in the resolver's
+	// order.
+	var bound []netip.AddrPort
 	for _, a := range addrs {
-		if a.Unbound {
+		if a.Unbound && !a.DefaultRouted {
 			g0.Addrs = append(g0.Addrs, a.Addr)
 		} else {
-			public = append(public, a.Addr)
+			bound = append(bound, a.Addr)
 		}
 	}
 	if len(g0.Addrs) > 0 {
 		p.Groups = append(p.Groups, g0)
 	}
-	if len(public) == 0 {
+	if len(bound) == 0 {
 		return p
 	}
 	p.Public = true
@@ -77,7 +86,7 @@ func BuildPlan(list []string, state func(string) PlanState, addrs []PlanAddr) Pl
 			continue
 		}
 		g := Group{Interface: name, Index: st.Index}
-		for _, a := range public {
+		for _, a := range bound {
 			if st.Families.Has(FamilyOf(a.Addr())) {
 				g.Addrs = append(g.Addrs, a)
 			}
@@ -122,8 +131,8 @@ type Tried struct {
 // order, and a failed dial those up to the one whose error ended it, or
 // every interface when it ran out. Interfaces that were tried are listed
 // wherever they are, since demotion can move them after the carrying one
-// in list order. The field is empty when the plan held no public address
-// or group 0 carried the connection.
+// in list order. The field is empty when the plan held no address for the
+// bound groups or group 0 carried the connection.
 func (p Plan) Skipped(tried []Tried, carried string, failed bool) string {
 	if !p.Public || (!failed && carried == "") {
 		return ""

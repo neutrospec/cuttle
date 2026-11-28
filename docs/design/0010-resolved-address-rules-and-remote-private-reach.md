@@ -354,35 +354,35 @@ The user decided to build it now (Questions for the user, Q1).
 
 - A new boolean key on `direct` rules with their own `interfaces`,
   default `false`. With `bind_private = true`, cuttle asks the system,
-  for each `private` address of the dial set, for the most specific
-  unscoped route to it, the route an unbound dial would follow:
+  for each `private` address of the dial set, for the route that an
+  unbound dial to it would follow:
   - **Default-routed:** the route is the family's unscoped default route
-    (prefix length 0), a gateway clone of it (below), or no route at
-    all. The address joins the bound groups of the [0008 D7][d8-7] plan
+    (prefix length 0), a gateway route with the default route's own next
+    hop, such as a clone of it (below), or no route at all. The address joins the bound groups of the [0008 D7][d8-7] plan
     like a `public` address. Each listed interface's group holds the
     `private` and `public` addresses whose family it is online for, in
     the resolver's order, so the listed interfaces' default routes
     replace the primary interface's. An address with no route would fail
     unbound, so binding it can only help.
-  - **A more specific route**, of any interface, listed or not, including
-    an on-link subnet, an on-link clone, a host route, or a VPN's
-    split-tunnel route: the address stays unbound in group 0 and follows
-    system routing, as without the key.
+  - **A more specific route** with another next hop, of any interface,
+    listed or not, including an on-link subnet, an on-link clone, a host
+    route, or a VPN's split-tunnel route: the address stays unbound in
+    group 0 and follows system routing, as without the key.
   - **The query fails** for any other reason: the address stays unbound
     in group 0, so a failed query never changes how an address is
     reached compared with today.
 
-  **Gateway clones.** A route lookup can return a host route that the
+  **Gateway routes.** A route lookup can return a host route that the
   system cloned from its parent route when a connection last went
   through it, rather than the parent. Such a clone says nothing about
-  the parent's prefix, so cuttle classifies it by its next hop: a clone
-  whose gateway and interface equal those of the family's unscoped
-  default route is default-routed, and any other gateway clone is
-  specific. A specific route with the default's own gateway and
-  interface is classified the same way, which is correct, because its
-  traffic leaves exactly as default-routed traffic does. An on-link
-  clone, which has no gateway, stays specific. OS-9 gives the macOS
-  details.
+  the parent's prefix, so cuttle classifies every route with a gateway,
+  other than the default route itself, by its next hop: one whose
+  gateway and interface equal those of the family's unscoped default
+  route is default-routed, and any other is specific. This covers a
+  clone of the default route, and also a specific route with the
+  default's own gateway and interface, whose traffic leaves exactly as
+  default-routed traffic does (OI-0006 AF-R1). An on-link clone, which
+  has no gateway, stays specific. OS-9 gives the macOS details.
 
   `loopback` and `self` addresses stay unbound in group 0, because their
   traffic never leaves the machine.
@@ -426,7 +426,10 @@ The user decided to build it now (Questions for the user, Q1).
   dial, a local round trip without network traffic. Answers are not
   cached, because routes change with the interfaces.
 - The [0008 D6][d8-6] warning that lists do not apply to private
-  addresses is not shown for a rule with `bind_private`.
+  addresses is not shown for a rule with `bind_private`. Loopback stays
+  on system routing, so such a rule with `allow_loopback`, or whose
+  `cidrs` are all non-public and include loopback, gets the warning for
+  loopback alone (D11).
 - Remote clients with D7 get the same plan.
 - **OS-specific point OS-9:** the per-address route query, a new seam
   (`netx.Routes`, Interfaces) that tests replace. On macOS:
@@ -438,33 +441,58 @@ The user decided to build it now (Questions for the user, Q1).
     exactly the case below;
   - every TCP connection through a gateway route leaves a protocol-cloned
     host route with `RTF_GATEWAY`, `RTF_HOST`, and `RTF_WASCLONED`
-    (`route -n get` shows `UGHWIig` and no mask), kept for up to
-    `net.inet.ip.rtexpire`, initially 3600 s. `RTM_GET` returns that
-    clone instead of the default route, so the gateway's own browser, an
-    earlier unbound attempt, or another cuttle route would otherwise make
-    a default-routed address look specific, intermittently and silently,
-    for up to an hour;
+    (`netstat -rn` lists it with the flags `UGHWIig`, and
+    `route -n get` shows it without a mask). The clone stays while
+    connections use it and, after the last one, until it expires under
+    `net.inet.ip.rtexpire`, which starts at 3600 s and shrinks under
+    memory pressure. `RTM_GET` returns that clone instead of the
+    default route, so the gateway's own browser, an earlier unbound
+    attempt, or another cuttle route would otherwise make a
+    default-routed address look specific, intermittently and silently,
+    for as long as the clone stays;
   - classification: a reply without `RTF_HOST` whose mask is absent or
-    zero is the default route. A reply with `RTF_WASCLONED` and
-    `RTF_GATEWAY` is a gateway clone; cuttle then sends a second
-    `RTM_GET` for the family's default (`0.0.0.0` or `::` with a zero
-    mask) and compares gateway address, without zone, and `rtm_index`.
-    Equal is default-routed; different, or no unscoped default, is
-    specific. A reply with `RTF_LLINFO` and no `RTF_GATEWAY` is an
-    on-link clone and specific. Every other reply is specific. `ESRCH`,
-    no matching route, is "no route"; any other error is a failed query;
+    zero is the default route. Any other reply with `RTF_GATEWAY`, a
+    gateway clone (`RTF_WASCLONED`) or a specific gateway route, gets a
+    second `RTM_GET` for the family's default (`0.0.0.0` or `::` with a
+    zero mask), and cuttle compares gateway address, without zone, and
+    `rtm_index`. Equal is default-routed; different, or no unscoped
+    default, is specific. An IPv6 link-local gateway may come in the
+    kernel's embedded-scope form, with the interface index in bytes 2
+    and 3 of the address, or with it in `sin6_scope_id`; the comparison
+    drops both, since `rtm_index` is compared on its own. A reply with
+    `RTF_LLINFO` and no `RTF_GATEWAY` is an on-link clone and specific.
+    Every other reply is specific. `ESRCH`, no matching route, is "no
+    route"; any other error is a failed query;
+  - concurrent queries: the kernel delivers every `RTM_GET` reply to
+    every routing socket of its family, those of other queries in the
+    process included. Each message therefore carries this process's pid
+    and a sequence number unique in the process, and a query takes only
+    the reply with both, within its deadline. A full receive buffer
+    drops replies without a word, as when the scheduler holds back one
+    query's goroutine while the others go on, so a query whose reply has
+    not come within 100 ms asks again with a new number; the kernel
+    answers `RTM_GET` at once. At most 8 queries are in flight at once,
+    which keeps each socket's share of other queries' replies small;
   - why a second query rather than a longest match over a `NET_RT_DUMP`
     of the table: the kernel's lookup already applies scoping and
     on-link rules that cuttle would otherwise reimplement, the second
-    query costs one more local round trip only for gateway clones, and
-    the reply parser of [0008 D16][d8-16] decodes both.
+    query costs one more local round trip only for gateway replies, and
+    one decoder reads both replies. The [0008 D16][d8-16] parser reads
+    only destinations and masks, so the gateway decoding is new code in
+    `internal/netx`, beside its own copies of the routing constants.
 
   On Windows the analogue is `GetBestRoute2` with no interface and no
   source address, which returns the chosen route row. A row whose
-  `DestinationPrefix` has prefix length 0 is a default route and every
-  other row is specific. The forwarding table there is not expected to
-  hold clones of the macOS kind; TASK-0028 confirms this with the other
-  details.
+  `DestinationPrefix` has prefix length 0 is a default route; every
+  other row with a next hop is compared with the default row's
+  `NextHop` and `InterfaceIndex`, as on macOS, and every other row is
+  specific. The forwarding table there is not expected to hold clones
+  of the macOS kind; TASK-0028 confirms this with the other details.
+  Until that stage, the Windows route source fails every query with
+  `netx.ErrRoutesUnsupported`, which, unlike any other failed query,
+  places the address in the bound groups, where the Windows bind stub
+  fails the dial, so a `bind_private` address is never dialed unbound
+  there ([0011 D2](0011-windows-platform.md#d2-platform-seams-and-their-tests)).
   **OS-specific point OS-10:** the
   plan also depends on the online state and change notices of
   [0008 D4][d8-4] and [D5][d8-5], which use Darwin's interface table,
@@ -824,7 +852,10 @@ Warnings:
   and key, followed by one line `… and N more`, so a pasted list does not
   flood `cuttle check`.
 - The [0008 D6][d8-6] warning about a rule with `interfaces` and
-  `allow_private` is not shown when the rule sets `bind_private`.
+  `allow_private` is not shown when the rule sets `bind_private`. Such a
+  rule with `allow_loopback`, or whose `cidrs` are all non-public and
+  include a loopback prefix, gets `rule[N].interfaces: does not apply to
+  loopback addresses, which are dialed through system routing` instead.
 
 No warning for large lists: matching is a binary search (D2), the file
 limit bounds the size, and the admin input handles long lists (D12).
@@ -844,7 +875,10 @@ the key (Implementation split).
     in these prefixes, and IP literals in them. A request that reaches
     this rule is looked up once";
   - "Bind private addresses to these interfaces" (`bind_private`),
-    enabled only with "Only these interfaces";
+    enabled only with "Only these interfaces": it sits in the list
+    editor's body, which shows only with that choice, and only that
+    choice saves it, so "Use the default list" or another action drops
+    the key with the list;
   - "Let remote clients reach private addresses through this rule"
     (`allow_remote_private`), always editable, so a set key can always be
     cleared. The live check shows the validator's messages in place: the
@@ -1048,7 +1082,7 @@ relies on; the Windows behavior is open.
 | OS-6 | Errors that fail over to the next interface (D6, [0008 D8][d8-8]) | Darwin errno values `ENETUNREACH`, `EHOSTUNREACH`, `ENETDOWN`, `EHOSTDOWN`, `EADDRNOTAVAIL`, `ENXIO` | Open |
 | OS-7 | A local-network permission gate on private destinations (D6, D7) | Local network privacy; a denial ends the dial ([OI-0007][oi-7]) | Open: whether any equivalent exists |
 | OS-8 | Enumerating own addresses for `self`, read fresh for every remote direct dial, and change notices (D7) | `net.InterfaceAddrs` (`getifaddrs`); [0008 D5][d8-5] monitor invalidates the cache | Open: completeness of `net.InterfaceAddrs`, change notification |
-| OS-9 | The route an unbound dial to one address would follow, classified as default-routed or specific, for `bind_private` (D6) | `RTM_GET` without `RTF_IFSCOPE`, keeping scoped replies; no mask without `RTF_HOST` is the default route; a gateway clone (`RTF_WASCLONED`, `RTF_GATEWAY`) is classified by comparing its gateway and `rtm_index` with a second `RTM_GET` for the default; an on-link clone (`RTF_LLINFO`, no gateway) is specific; `ESRCH` is no route | Open: `GetBestRoute2` with no interface and no source; `DestinationPrefix` length 0 is a default route; whether clones can appear is to be confirmed |
+| OS-9 | The route an unbound dial to one address would follow, classified as default-routed or specific, for `bind_private` (D6) | `RTM_GET` without `RTF_IFSCOPE`, keeping scoped replies; no mask without `RTF_HOST` is the default route; every other gateway reply, a clone (`RTF_WASCLONED`, `RTF_GATEWAY`) or not, is classified by comparing its gateway, without zone, and `rtm_index` with a second `RTM_GET` for the default; an on-link clone (`RTF_LLINFO`, no gateway) is specific; `ESRCH` is no route | Open: `GetBestRoute2` with no interface and no source; `DestinationPrefix` length 0 is a default route, and other rows with a next hop compare `NextHop` and `InterfaceIndex` with the default row; whether clones can appear is to be confirmed. Until then the route source fails closed with `netx.ErrRoutesUnsupported` |
 | OS-10 | Interface online state and change notices that interface lists and D6 rely on ([0008 D4][d8-4], [D5][d8-5]) | Interface table by `ioctl`, routing socket, kernel event socket | Open |
 | OS-11 | Per-domain resolver configuration, the workaround for the fidelity limit of D5 | `/etc/resolver/<domain>`, or DNS servers set on the primary service | Open: the Name Resolution Policy Table (NRPT) is the analogue |
 
@@ -1140,13 +1174,14 @@ func (p *Policy) Decide(t authority.Authority, k Kind, s SourceClass, lookup Loo
   // internal/netx
 
   // RouteKind classifies the route an unbound dial to one address
-  // would follow (design 0010 D6, OS-9).
+  // would follow (design 0010 D6, OS-9). The zero RouteKind is no
+  // answer, which leaves the address unbound.
   type RouteKind int
 
   const (
-      RouteDefault  RouteKind = iota // the default route or its gateway clone
-      RouteSpecific                  // a specific route or an on-link clone
-      RouteNone                      // no route at all
+      RouteDefault  RouteKind = iota + 1 // the default route, or a gateway route with its next hop
+      RouteSpecific                      // any other route, an on-link clone included
+      RouteNone                          // no route at all
   )
 
   // RouteInfo is the classified route to one address.
@@ -1160,17 +1195,26 @@ func (p *Policy) Decide(t authority.Authority, k Kind, s SourceClass, lookup Loo
   type Routes interface {
       Route(ctx context.Context, a netip.Addr) (RouteInfo, error)
   }
+
+  // SystemRoutes is the system implementation: RTM_GET on darwin; on
+  // Windows a stub that fails with ErrRoutesUnsupported (0011 D2).
+  type SystemRoutes struct{}
+
+  // ErrRoutesUnsupported places the address in the bound groups, unlike
+  // any other failed query, so that it is never dialed unbound.
+  var ErrRoutesUnsupported = errors.New("route queries are not available on this platform")
   ```
 
   `proxy.Deps` gains `Routes`. A configuration with `bind_private` and a
   nil `Routes` fails `proxy.New`, and such a reload is refused with the
   cause in `last_reload_error`, as for interface definitions without a
   source ([0008 Interfaces][d8-if]). `iface.PlanAddr` gains the route
-  result, so `BuildPlan` places a private address of a `bind_private`
-  rule whose kind is `RouteDefault` or `RouteNone` in the bound groups.
-  The darwin implementation decodes replies with a pure function over
-  the reply bytes, so its classification is tested without a socket
-  (R15).
+  result as `DefaultRouted`, so `BuildPlan` places a private address of
+  a `bind_private` rule whose kind is `RouteDefault` or `RouteNone`, or
+  whose query failed with `ErrRoutesUnsupported`, in the bound groups
+  and never in group 0. The darwin implementation decodes replies with
+  a pure function over the reply bytes, in an untagged file, so its
+  classification is tested without a socket on every platform (R15).
 - Direct transports are keyed by snapshot, class, list in force, and the
   deciding rule's position or the default, and created on first use
   (D5).
@@ -1202,7 +1246,10 @@ func (p *Policy) Decide(t authority.Authority, k Kind, s SourceClass, lookup Loo
   `lookup=canceled`.
 - An address that `bind_private` binds never falls back to an unbound
   dial; a plan without a usable interface answers [0008 D10][d8-10]. A
-  failed route query leaves the address unbound, as without the key.
+  failed route query leaves the address unbound, as without the key,
+  except on a platform without route queries, whose
+  `ErrRoutesUnsupported` binds it, so that it fails there rather than
+  dialing unbound (D6, OS-9).
 - A remote client never reaches `loopback`, `self`, `unusable`, or a
   private address inside `proxy.remote.sources`, whatever the rule says
   (D7).
@@ -1232,11 +1279,11 @@ Resolved-address rules:
 | R6 | With a lookup delayed 200 ms, `proxy.connect_timeout = "500ms"`, and a blackholed matched address, the client gets `504 connection_timeout` after 500 ± 100 ms, so the budget covers lookup and connect. | `TestResolvedBudget` |
 | R7 | An upstream rule with `resolved_cidrs`: a name in range reaches the recording upstream with the client's raw target, one local lookup, and zero direct dials; a name matched by an earlier name rule makes no lookup. | `TestResolvedUpstreamRoute` |
 | R8 | A plain-HTTP connection pooled under an address rule with `allow_private` is not reused, after the name's answer changes, by a request to the same host and port that the default decides under the same interface list. | `TestResolvedPools` |
-| R9 | Under a rule with `interfaces = ["eth-a", "eth-b"]` (cases a–e) or `["eth-a", "wifi"]` (case f): (a) without `bind_private`, a matched private address is dialed unbound and no route query is made; with `bind_private`: (b) an address whose most specific route is the default route is dialed bound to `eth-a`, fails over to `eth-b` on `ENETUNREACH`, and logs `skipped=eth-a:unreachable`; (c) an address with a more specific route through an interface that no definition matches, as a `utun` would be, is dialed unbound with no bound dial; (d) a failed route query gives the same unbound dial; (e) with `eth-a` `link_down` and its specific route withdrawn, so that the query returns the default route, the address is bound to `eth-b` and connects, while with neither interface online it gets `503 no_interface` and no dial; (f) an on-link address whose specific route is through `wifi` is dialed unbound, with no `eth-a` dial, and `interface_state{interface="eth-a",state="demoted"}` stays 0. A `self` address stays unbound in every case. | `TestBindPrivate` |
+| R9 | Under a rule with `interfaces = ["eth-a", "eth-b"]` (cases a–e) or `["eth-a", "wifi"]` (case f): (a) without `bind_private`, a matched private address is dialed unbound and no route query is made; with `bind_private`: (b) an address whose most specific route is the default route is dialed bound to `eth-a`, fails over to `eth-b` on `ENETUNREACH`, and logs `skipped=eth-a:unreachable`; (c) an address with a more specific route through an interface that no definition matches, as a `utun` would be, is dialed unbound with no bound dial; (d) a failed route query gives the same unbound dial; (e) with `eth-a` `link_down` and its specific route withdrawn, so that the query returns the default route, the address is bound to `eth-b` and connects, while with neither interface online it gets `503 no_interface` and no dial; (f) an on-link address whose specific route is through `wifi` is dialed unbound, with no `eth-a` dial, and `interface_state{interface="eth-a",state="demoted"}` stays 0; (g) an address with no route at all (`RouteNone`) is dialed bound to `eth-a` (OI-0006 AF-R8); (h) a route source that fails with `ErrRoutesUnsupported`, as on Windows, binds the address to `eth-a`, and with neither interface online gets `503 no_interface` and no dial. A `self` address stays unbound in every case, with no route query. | `TestBindPrivate`; T0 `TestDialBindPrivate`, `TestBindsPrivate` |
 | R10 | `config.Explain` without addresses names the first rule that needs a lookup and the no-match decision; with addresses it names the matched address, prefix, dial set, and verdicts; with an injected lookup it resolves once. The `bind_private` clause moved to R14, which stage D checks (OI-0006 AF-R2). `cuttle explain --address` prints the D9 lines; `--address` or `--resolve` with an IP-literal target, or both together, exit 2. Test a URL renders "Resolves to" results on `GET` with zero lookups, and the "Look up" post resolves once through the instance's `Network`. | T0 `TestExplainResolved`; T1 `TestExplainCommand`, `TestAdminTestURLResolved` |
 | R11 | The rule editor round-trips `resolved_cidrs` through review and save in canonical order; a paste of 600 prefixes saves as one list and the input shows its count; the rules chain shows "resolves to" chips; `TestFormCoverage` lists the key. | T0 `TestFormCoverage`; T1 `TestAdminRuleResolved`; T2 `scripts/admin-check` with the W26 flow extended by a pasted prefix list |
-| R14 | `bind_private` on a non-`direct` rule and on a rule without its own `interfaces` fail with their key path and line, and the [0008 D6][d8-6] list warning is absent for a rule with `bind_private`. `config.Explain` for a `bind_private` rule says that private addresses are bound only when a default route alone covers them or no route does, with no route query (from R10). The rule editor round-trips the key, enabled only with "Only these interfaces", and the chain shows the "bind private" badge; `TestFormCoverage` lists the key. | T0 `TestConfigBindPrivate`, `TestExplainBindPrivate`, `TestFormCoverage`; T1 `TestAdminBindPrivate`; T2 `scripts/admin-check` |
-| R15 | The darwin reply decoder of OS-9 classifies canned `RTM_GET` replies: the IPv4 and IPv6 default routes, with an absent and with a zero mask, as `RouteDefault`; an on-link clone (`RTF_HOST`, `RTF_LLINFO`, `RTF_WASCLONED`, a link-layer gateway) as `RouteSpecific`; a gateway clone (`RTF_HOST`, `RTF_GATEWAY`, `RTF_WASCLONED`, `RTF_IFSCOPE`, no mask) as `RouteDefault` when the canned default reply has the same gateway and `rtm_index`, and as `RouteSpecific` when either differs or the default query returns `ESRCH`; a network route with a mask as `RouteSpecific`; `ESRCH` as `RouteNone`; and a truncated reply as an error. On darwin, a real query for `127.0.0.1` returns `RouteSpecific` with `lo0`'s index and sends no packet. | T0 `TestRouteReply` (darwin); T1 `TestRoutesSystem` (darwin) |
+| R14 | `bind_private` on a non-`direct` rule and on a rule without its own `interfaces` fail with their key path and line, and the [0008 D6][d8-6] list warning is absent for a rule with `bind_private` and `allow_private` or private `cidrs`, while such a rule with `allow_loopback`, with `cidrs` that are all loopback, or with non-public `cidrs` that include loopback gets the loopback-only warning (D11). `config.Explain` for a `bind_private` rule says that private addresses are bound only when a default route alone covers them or no route does, with no route query (from R10). The rule editor round-trips the key, enabled only with "Only these interfaces" (shown with the list, and dropped with it by "Use the default list" or another action), and the chain shows the "bind private" badge; `TestFormCoverage` lists the key. | T0 `TestConfigBindPrivate`, `TestExplainBindPrivate`, `TestFormCoverage`; T1 `TestAdminBindPrivate`; T2 `scripts/admin-check` (W26 flow) |
+| R15 | The darwin reply decoder of OS-9 classifies canned `RTM_GET` replies: the IPv4 and IPv6 default routes, with an absent and with a zero mask, as `RouteDefault`; an on-link clone (`RTF_HOST`, `RTF_LLINFO`, `RTF_WASCLONED`, a link-layer gateway) as `RouteSpecific`; a gateway clone (`RTF_HOST`, `RTF_GATEWAY`, `RTF_WASCLONED`, `RTF_IFSCOPE`, no mask) as `RouteDefault` when the canned default reply has the same gateway and `rtm_index`, and as `RouteSpecific` when either differs or the default query returns `ESRCH`; an IPv6 gateway clone whose link-local gateway is in the kernel's embedded-scope form as `RouteDefault` against a default whose gateway carries the scope in `sin6_scope_id`, and as `RouteSpecific` against another link-local gateway (OI-0006 AF-R7); a network route with a mask as `RouteDefault` through the default's own gateway and interface and as `RouteSpecific` through another (AF-R1), and an on-link subnet as `RouteSpecific`; `ESRCH`, from the write or in the reply, as `RouteNone`; and a truncated reply as an error. The request is an `RTM_GET` without `RTF_IFSCOPE`. On darwin, a real query for `127.0.0.1` returns `RouteSpecific` with `lo0`'s index and sends no packet, and concurrent read-only queries for loopback and documentation addresses, from 32 goroutines, each return the answer that the same address gets alone; a query skips other processes' replies, other queries' replies, and other message types, and asks again when its reply was dropped. | T0 `TestRouteReply`, `TestRouteMsg`, `TestRouteExchange`, `TestRouteConstantsDarwin` (darwin); T1 `TestRoutesSystem`, `TestRoutesSystemConcurrent` (darwin) |
 | R16 | A configuration with `bind_private` makes `proxy.New` fail when `Deps.Routes` is nil, and a reload that adds `bind_private` to a proxy built without `Routes` is refused, the running configuration stays, and the cause appears in `last_reload_error`, as [0008 I13][d8-ac] does for interface definitions. | `TestReloadBindPrivate` |
 | R12 | Decision lines carry `lookup` and `resolved` between `skipped` and `outcome` only when they apply, and lines of a configuration without address rules are unchanged. | T0 `TestDecisionLogResolved` |
 | R13 | Edge (upstream rule with `resolved_cidrs`) → gateway (direct rule with `resolved_cidrs`): a name resolving to `203.0.113.9` at both reaches the origin, with one lookup at each instance. When the gateway's answer is `198.18.0.9`, the gateway answers `403` with rule `remote-default`, and the client gets `502` with `received-status=403`. | `TestChainResolved` |

@@ -164,6 +164,30 @@ func TestDialPlan(t *testing.T) {
 		}
 	})
 
+	t.Run("default-routed private addresses join the bound groups", func(t *testing.T) {
+		// Design 0010 D6: each listed interface's group holds the public
+		// and default-routed private addresses of its families in the
+		// resolver's order; group 0 keeps only the other unbound ones.
+		m := testMonitor(t, nil)
+		dr := func(a string) iface.PlanAddr {
+			return iface.PlanAddr{Addr: netip.MustParseAddrPort(a), Unbound: true, DefaultRouted: true}
+		}
+		p := iface.BuildPlan([]string{"eth-a", "eth-b"}, m.PlanState, []iface.PlanAddr{
+			dr("10.20.0.5:443"), pa("10.20.0.7:443", true), pa("203.0.113.10:443", false), dr("[fd00::5]:443"), pa("127.0.0.1:443", true),
+		})
+		want := "0=10.20.0.7+127.0.0.1 eth-a=10.20.0.5+203.0.113.10 eth-b=10.20.0.5+203.0.113.10+fd00::5"
+		if got := groups(p); got != want || !p.Public {
+			t.Errorf("groups %q (public %v), want %q", got, p.Public, want)
+		}
+		// Such an address alone, with no listed interface online, gives
+		// no group, so it is never dialed unbound.
+		off := testMonitor(t, func(rows []iface.Link) { rows[0].Media, rows[1].Media = iface.MediaInactive, iface.MediaInactive })
+		p = iface.BuildPlan([]string{"eth-a", "eth-b"}, off.PlanState, []iface.PlanAddr{dr("10.20.0.5:443")})
+		if len(p.Groups) != 0 || p.Passed["eth-a"] != iface.ReasonLinkDown {
+			t.Errorf("offline: groups %q, passed %v", groups(p), p.Passed)
+		}
+	})
+
 	t.Run("rule list replaces the default list", func(t *testing.T) {
 		pol := policy.New(policy.Settings{
 			Default:    policy.Route{Action: policy.ActionDirect},

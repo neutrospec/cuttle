@@ -463,6 +463,9 @@ func (s *Server) explainView(cfg *config.Config, input string, q testQuery, st c
 		if e.AllowRemotePrivate {
 			flags = append(flags, "allow_remote_private")
 		}
+		if e.BindPrivate {
+			flags = append(flags, "bind_private")
+		}
 		tv.Direct = strings.Join(flags, ", ")
 		tv.Interfaces = e.InterfacesText()
 		tv.Address = e.AddressText()

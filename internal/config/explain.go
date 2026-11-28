@@ -335,6 +335,9 @@ func (e Explanation) ActionText() string {
 		if e.AllowRemotePrivate {
 			flags = append(flags, "allow_remote_private")
 		}
+		if e.BindPrivate {
+			flags = append(flags, "bind_private")
+		}
 		if len(flags) > 0 {
 			action += " (" + strings.Join(flags, ", ") + ")"
 		}
@@ -345,12 +348,19 @@ func (e Explanation) ActionText() string {
 }
 
 // InterfacesText is the interfaces line: the list in force and its source,
-// or system routing (design 0008 D15).
+// or system routing (design 0008 D15). Under a rule with bind_private the
+// list also takes the private addresses that only a default route covers,
+// or no route does; the route is known only at dial time, so the line
+// says so and nothing queries it (design 0010 D9).
 func (e Explanation) InterfacesText() string {
 	if e.InterfacesFrom == "" {
 		return "system routing"
 	}
-	return strings.Join(e.Interfaces, ", ") + " (" + e.InterfacesFrom + "); public addresses only"
+	scope := "public addresses only"
+	if e.BindPrivate {
+		scope = "public addresses, and private ones that only a default route or no route covers"
+	}
+	return strings.Join(e.Interfaces, ", ") + " (" + e.InterfacesFrom + "); " + scope
 }
 
 // AddressText is the address line of a direct route (design 0009 D8): for
