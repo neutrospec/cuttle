@@ -44,30 +44,32 @@ A closed task becomes one line under Closed:
 ### TASK-0031 — 0010 stage C: `allow_remote_private`
 
 - Milestone: none
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: implementer, isolated worktree branch
+- Workers: implementer, isolated worktree branch; fresh reviewer
 - Base: `e903126`; the worktree holds its pre-rebuild twin, so the
   candidate lands by squash
-- Candidate: none
-- Evidence: none
-- Findings: none; AF-R4, AH-R1, and AH-R2 apply to this stage
-- Next action: implementer — build stage C of design 0010 with G1–G4,
-  G6, and G7
+- Candidate: `7a5e95b` (tree `7234303`) on the implementer's branch
+- Evidence: T0, T1, and `scripts/admin-check` pass @ `7234303`; 24
+  mutation proofs caught; the design 0010 pairs apply to its 0010
+- Findings: none yet; AF-R4, AH-R1–AH-R3 settled by the candidate
+- Next action: reviewer — review `7a5e95b` against design 0010 stage C
 
 ### TASK-0032 — M5.1 Windows build and seams
 
 - Milestone: M5.1
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: implementer, isolated worktree branch
+- Workers: implementer, isolated worktree branch; fresh reviewer
 - Base: `e903126`; the worktree holds its pre-rebuild twin, so the
   candidate lands by squash
-- Candidate: none
-- Evidence: none
-- Findings: none; AG-R1, AG-R2, and AG-R4 apply to this stage
-- Next action: implementer — build M5.1 of design 0011 with H1–H3 and
-  H20, in parallel with TASK-0031
+- Candidate: `24177f2` (tree `d011012`) on the implementer's branch
+- Evidence: T0 with the Windows builds and vet, and T1, pass @ `6616786`,
+  which differs only in `docs/LESSONS.md`; 28 mutation proofs caught;
+  the H20 run with the real patterns is the orchestrator's
+- Findings: none yet; AG-R1, AG-R2, AG-R4, P-R3, and P-R7 settled by the
+  candidate
+- Next action: reviewer — review `24177f2` against design 0011 M5.1
 
 ## Closed
 
