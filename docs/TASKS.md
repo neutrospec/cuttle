@@ -44,17 +44,16 @@ A closed task becomes one line under Closed:
 ### TASK-0029 — 0010 stage A: `resolved_cidrs`
 
 - Milestone: none
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: implementer, isolated worktree branch
-- Base: the commit that opens this entry
-- Candidate: `dfc04a3` (tree `ec9ed4f`) on the implementer's branch
-- Evidence: T0, T1, and `scripts/admin-check` pass @ `ec9ed4f`; 11
+- Workers: implementer, isolated worktree branch; fresh reviewer
+- Base: `36f719b`
+- Candidate: `02ff7b4` (tree `ff55892`) on the implementer's branch
+- Evidence: T0, T1, and `scripts/admin-check` pass @ `ff55892`; 11
   mutation proofs caught
-- Findings: P1 (privacy, medium): added tests and docs repeat example
-  values of the real deployment; a possible `/rules/lookup` route clash
-  with a rule named `lookup` to check
-- Next action: implementer — fix P1, check the route, rerun the gates
+- Findings: P1 fixed in `02ff7b4`; no route clash for a rule named
+  `lookup` (`TestRuleNamedLookup`)
+- Next action: reviewer — review `02ff7b4` against design 0010 stage A
 
 ### TASK-0030 — Generalize the 0010 deployment description and rebuild unpushed history
 
