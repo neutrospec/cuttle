@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // starterTemplate is the starter configuration of design 0004 D5. NAME is
@@ -83,7 +85,8 @@ func StarterTemplate() string { return starterTemplate }
 
 // EnsureStarter writes the starter configuration to path if no file exists
 // there. It reports whether it wrote one. Missing directories are created
-// with mode 0700; the file gets mode 0600 through the atomic write. When
+// private to the user, mode 0700 or the directory DACL of design 0011 D5;
+// the file gets mode 0600 or the file DACL through the atomic write. When
 // the directory sync after the rename fails, the file is in place: it
 // reports true with an error that wraps ErrNotSynced, which the caller
 // reports as a warning (OI-0006 Z-R4).
@@ -97,7 +100,7 @@ func EnsureStarter(path string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+	if err := sysx.MkdirAllPrivate(filepath.Dir(target)); err != nil {
 		return false, err
 	}
 	data, err := Starter()

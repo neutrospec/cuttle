@@ -7,24 +7,33 @@ import (
 )
 
 // Rule is one of the file checks of design 0011 D5. On darwin each is the
-// mode and owner check of design 0006 D2 that it replaces.
+// mode and owner check of design 0006 D2 that it replaces; on Windows each
+// reads the owner and DACL and decides in checkSecurity, with the trusted
+// principals T: the user, SYSTEM, Administrators, CREATOR OWNER, and OWNER
+// RIGHTS.
 type Rule int
 
 const (
 	// NoForeignWrite: no other user can change the file. darwin: no group
-	// or other write bit, and owned by the user. For the configuration file
-	// and the .bak offered for restore.
+	// or other write bit, and owned by the user. Windows: owned by T, a
+	// DACL, and no allow entry with a write-class right for a SID outside
+	// T. For the configuration file and the .bak offered for restore.
 	NoForeignWrite Rule = iota
 	// OwnerOnly: no other user can read or change the file. darwin: mode
-	// 0600, and owned by the user. For the password file.
+	// 0600, and owned by the user. Windows: NoForeignWrite, and no allow
+	// entry with a read-class right for a SID outside T either. For the
+	// password file.
 	OwnerOnly
 	// PrivateDir: a directory that no other user can reach. darwin: a
-	// directory owned by the user with mode 0700. For the control socket
-	// directory and XDG_RUNTIME_DIR. Whether a symbolic link may name it
-	// stays the caller's decision on darwin.
+	// directory owned by the user with mode 0700; whether a symbolic link
+	// may name it stays the caller's decision. Windows: a directory that is
+	// not a reparse point and passes OwnerOnly with its inherit-only
+	// entries counted. For the control socket directory and
+	// XDG_RUNTIME_DIR.
 	PrivateDir
-	// TrustedOwner: owned by the user. For the existing statistics, log,
-	// and crash files that design 0011 D5 checks on Windows.
+	// TrustedOwner: darwin: owned by the user; Windows: owned by T. For the
+	// existing statistics, log, and crash files that design 0011 D5 checks
+	// on Windows before cuttle opens them to write.
 	TrustedOwner
 )
 
@@ -47,7 +56,9 @@ const (
 	// UnknownOwner: the owner could not be read.
 	UnknownOwner
 	// PlatformProblem: the platform's own finding, worded in Text. On
-	// Windows, M5.1 refuses every file this way (design 0011 D2).
+	// Windows every finding but NotDirectory and UnknownOwner has this
+	// kind, and Text names the account, its SID, and an icacls fix
+	// (design 0011 D5).
 	PlatformProblem
 )
 
@@ -87,48 +98,51 @@ func (p Problem) String() string {
 	return fmt.Sprintf("refused (problem %d)", int(p.Kind))
 }
 
-// NotImplementedOnWindows is the finding of every check on Windows until
-// design 0011 M5.2 replaces the stub with the owner and DACL rules of D5.
-const NotImplementedOnWindows = "file security checks are not implemented on Windows yet"
+// WindowsOnly is the finding of a Windows check on another host: a
+// Windows security descriptor can be read only on Windows, so CheckFileFor
+// and CheckPathFor refuse every file there, which lets the callers' tests
+// on macOS see a Windows refusal.
+const WindowsOnly = "Windows file security can be read only on Windows"
 
-// CheckFile applies rule to an open file, read with Fstat, so that the
-// check and the content belong to the same version of the file.
+// CheckFile applies rule to an open file, read from the handle, so that the
+// check and the content belong to the same version of the file: with
+// Fstat on darwin, and with GetSecurityInfo and GetFileInformationByHandle
+// on Windows (design 0011 D5).
 func CheckFile(f *os.File, rule Rule) (Problem, error) { return CheckFileFor(Host(), f, rule) }
 
 // CheckPath applies rule to the file that path names, following symbolic
-// links as os.Stat does. A missing file is an error that wraps
-// fs.ErrNotExist.
+// links as os.Stat does, except that PrivateDir on Windows reads the entry
+// itself and refuses a reparse point (design 0011 D5, OI-0006 AI-R4). A
+// missing file is an error that wraps fs.ErrNotExist.
 func CheckPath(path string, rule Rule) (Problem, error) { return CheckPathFor(Host(), path, rule) }
 
 // CheckFileFor is CheckFile with platform p's decision. The file is always
 // read on the running system, so another platform's decision is for tests
-// of the callers' wording and refusals.
+// of the callers' wording and refusals: the darwin decision on Windows finds
+// no owner, and the Windows decision on darwin refuses with WindowsOnly.
 func CheckFileFor(p Platform, f *os.File, rule Rule) (Problem, error) {
+	if p.GOOS == Windows.GOOS {
+		return windowsCheckFile(f, rule)
+	}
 	fi, err := f.Stat()
 	if err != nil {
 		return Problem{}, err
 	}
-	return check(p, fi, rule), nil
+	owner, known := fileOwner(fi)
+	return checkMode(fi, owner, known, os.Getuid(), rule), nil
 }
 
 // CheckPathFor is CheckPath with platform p's decision, as CheckFileFor.
 func CheckPathFor(p Platform, path string, rule Rule) (Problem, error) {
+	if p.GOOS == Windows.GOOS {
+		return windowsCheckPath(path, rule)
+	}
 	fi, err := os.Stat(path)
 	if err != nil {
 		return Problem{}, err
 	}
-	return check(p, fi, rule), nil
-}
-
-// check decides on the platform's data. On Windows, until M5.2, it refuses
-// every file, so that a Windows build refuses every configuration rather
-// than accept one unchecked (design 0011 D2).
-func check(p Platform, fi fs.FileInfo, rule Rule) Problem {
-	if p.GOOS == Windows.GOOS {
-		return Problem{Kind: PlatformProblem, Text: NotImplementedOnWindows}
-	}
 	owner, known := fileOwner(fi)
-	return checkMode(fi, owner, known, os.Getuid(), rule)
+	return checkMode(fi, owner, known, os.Getuid(), rule), nil
 }
 
 // checkMode is the darwin decision of design 0006 D2 for each rule, with

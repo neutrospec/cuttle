@@ -12,7 +12,9 @@ D4 (`POST /v1/stop`, AF_UNIX on Windows), D5–D7 (no umask, the stop
 request and the console-close budget, rotation that closes first,
 `crash.log`), and extends the D8 release procedure with Windows release
 assets. This record stays the macOS contract until the stages of 0011
-land and update it; M5.1 (TASK-0032) landed the Windows paths of D1.
+land and update it; M5.1 (TASK-0032) landed the Windows paths of D1, and
+M5.2 (TASK-0033) the private DACLs and checks of D2 and the Windows
+control socket rules of D4.
 
 ## Context
 
@@ -66,8 +68,9 @@ calls `os.UserConfigDir` or `os.UserCacheDir`.
   socket is `%XDG_RUNTIME_DIR%\cuttle\control.sock` when that directory
   passes the private-directory check and the path fits 107 bytes, and
   otherwise `%LOCALAPPDATA%\cuttle\control.sock`, never under `%TEMP%`.
-  Until 0011 M5.2 the Windows check refuses every directory, so the socket
-  stays under `%LOCALAPPDATA%`.
+  The private-directory check is the `PrivateDir` rule of
+  [0011 D5](0011-windows-platform.md#d5-private-files-and-directories), which refuses a symbolic
+  link or junction.
 - The service sees only default XDG paths unless the user copies non-default
   `XDG_*` values into `$HOMEBREW_USER_CONFIG_HOME/services/cuttle.env`,
   which Homebrew merges into the plist ([research 0001 §2][r1-2]). The
@@ -99,6 +102,18 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
   the directory the same way before they dial and exit 1 otherwise, so
   another user's directory, such as a planted `/tmp/cuttle`, can neither
   answer a status request nor receive a reload.
+- On Windows ([0011 D5](0011-windows-platform.md#d5-private-files-and-directories)) there is no
+  umask: files and directories that cuttle creates get a protected DACL
+  that grants full access to the user, SYSTEM, and Administrators only,
+  inheritable on directories. Four rules replace the mode checks: the
+  configuration file and the `.bak` must be owned by a trusted principal
+  and grant no other account a write-class right; the password file
+  must grant no other account a read-class right either; the socket
+  directory and `XDG_RUNTIME_DIR` must be directories, not reparse
+  points, that pass the password file's rule with inheritable entries
+  counted; and an existing statistics, log, or crash file must be owned by
+  a trusted principal before cuttle writes to it. The messages name the
+  account, its SID, and an `icacls` fix, never `chmod`.
 
 ### D3. Command line
 
@@ -193,6 +208,13 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
   exists and is not a socket, cuttle logs a warning and runs without it.
   The socket closes, and its file is removed, at the first step of
   shutdown (D6).
+- On Windows ([0011 D7](0011-windows-platform.md#d7-control-socket)) the socket is
+  an AF_UNIX socket that is not `chmod`ed: it takes its DACL from the
+  directory's inheritable owner-only entries. An entry at the socket path
+  that refuses connections is removed as stale, and logged at `info`,
+  when it is a socket or a regular file, because some Windows 10 builds
+  report socket files as regular files; a directory, a symbolic link, or
+  a junction is never removed.
 
 | Method | Path | Response |
 | --- | --- | --- |

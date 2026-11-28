@@ -385,7 +385,9 @@ Move resolved items to Closed with their resolving commit or evidence.
     nothing; without the file the gate passes.
   - Q-R1–Q-R8 (from the TASK-0010 review; M2.3 and docs): Q-R1
     (implementer): test that `prepareFile` tightens an existing 0644
-    `stats.db`, `-wal`, and `-shm` to 0600. Q-R2 (implementer): do not
+    `stats.db`, `-wal`, and `-shm` to 0600. Q-R1 is settled in TASK-0033:
+    `TestPrepareFileTightens` tightens 0644, 0664, and 0640 files to 0600
+    and creates no `-wal` or `-shm`. Q-R2 (implementer): do not
     count or log a flush failure caused by cancelling the service context
     at shutdown. Q-R3 (docs): 0005 D2 and S5 should say a newer schema's
     content is left untouched (its mode is tightened). Q-R4 (design): a
@@ -762,7 +764,12 @@ Move resolved items to Closed with their resolving commit or evidence.
     tend toward extra findings. Settle in M5.6.
   - AI-R4 (note for M5.2): `sysx.CheckPath` follows links, which darwin's
     runtime-dir check relies on; the Windows `PrivateDir` rule of 0011 D5
-    must read without following reparse points.
+    must read without following reparse points. Settled in TASK-0033: on
+    Windows `CheckPath` opens the entry with `FILE_FLAG_OPEN_REPARSE_POINT`
+    under `PrivateDir` and refuses a reparse point (`followLinks`,
+    `TestFollowLinks`, the reparse cases of `TestCheckSecurity`, and the
+    junction case of the Windows-only `TestPrivateFilesWindows`); darwin
+    keeps following links.
   - TASK-0031 settled AF-R4 and AH-R1–AH-R3: 0010 D1 lists the refusal
     with "own addresses unknown" and its warning, D7 names that detail as
     the one exception to the refused classes, and D1 and the changelog say
@@ -791,6 +798,32 @@ Move resolved items to Closed with their resolving commit or evidence.
   - AJ-R6 (nit, performance): `ownAddrs.fresh` reads interfaces under the
     readers' shared mutex, which serializes remote direct dials; look at it
     only if T3 measurements show contention.
+  - AK-R1 (from the TASK-0033 review, minor, test gap): `TestCheckSecurity`
+    has no case with a deny entry before a foreign allow entry, and none
+    that pins CREATOR GROUP (`S-1-3-1`) as untrusted; a scan that stops at
+    the first deny entry, or a trusted CREATOR GROUP, survives. The
+    reviewer checked two added cases that catch both.
+  - AK-R2 (minor, test gap): the owner check of an existing file in the
+    Windows `openPrivate` (`created`, the `OPEN_EXISTING` path) and
+    `makePrivate` has no test on any platform. Add a Windows test that
+    plants a file with an untrusted owner (`SeRestorePrivilege` on the
+    elevated runner), or move the create-or-open sequence into untagged
+    code with an injected `CreateFile`. Settle in M5.7 at the latest.
+  - AK-R3 (minor, design, defense in depth): on Windows the socket file's
+    own DACL protects the control socket, because Everyone may bypass
+    traverse checks; nothing checks it after `bind`. Check the socket file
+    with `OwnerOnly` after `net.Listen`, opened without following reparse
+    points, or at least cover an existing directory without inheritable
+    entries in W8.
+  - AK-R4 (nit): the junction case of `TestPrivateFilesWindows` only logs
+    when `mklink /J` fails; it should fail the test, and an `os.Symlink`
+    case can run on the elevated runners. Settle in M5.7.
+  - AK-R5 (nit, unverified): the D5 read class leaves out `FILE_EXECUTE`
+    and `GENERIC_EXECUTE`; if execute-only mappings are readable, add the
+    execute bits for files under `OwnerOnly`. Research first.
+  - Note for M5.3: the brief carries the D5 `crash.log` rule, the
+    `TrustedOwner` check through `OpenPrivate` with one warning when it
+    refuses.
   - TASK-0029 settled AF-R2 and AF-R3: the `bind_private` clause of R10
     moved to R14, with `TestExplainBindPrivate` for stage D; D9 and its
     example say that private addresses are bound when a default route
@@ -810,13 +843,14 @@ Move resolved items to Closed with their resolving commit or evidence.
     and its wording through the hook (`TestPasswordFileProblems`). P-R7:
     0002 D1 lists `golang.org/x/sys`, a direct requirement since M5.1.
 - Next action: orchestrator — include the open items (V5, V8, V11, V12, P1,
-  W1–W3, Z4, G2, P-R4–P-R6, Q-R1–Q-R4, Q-R6–Q-R8, S-R1–S-R2,
-  X-R1–X-R5, Z-R7, AE-R1, AF-R1, AF-R5–AF-R8, AG-R3, AI-R1–AI-R4, and
-  AJ-R1–AJ-R6) in the
+  W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6–Q-R8, S-R1–S-R2,
+  X-R1–X-R5, Z-R7, AE-R1, AF-R1, AF-R5–AF-R8, AG-R3, AI-R1–AI-R3,
+  AJ-R1–AJ-R6, and AK-R1–AK-R5) in the
   briefs of the stages they affect; the producer closes each item with
-  the commit that settles it. TASK-0031 settled G1, AF-R4, and
-  AH-R1–AH-R3; TASK-0032 settled AG-R1, AG-R2, AG-R4, P-R3, and P-R7;
-  TASK-0029 settled Z2, Z-R6, Z-R9, AF-R2, and AF-R3;
+  the commit that settles it. TASK-0033 settled AI-R4 and Q-R1;
+  TASK-0031 settled G1, AF-R4, and AH-R1–AH-R3; TASK-0032 settled AG-R1,
+  AG-R2, AG-R4, P-R3, and P-R7; TASK-0029 settled Z2, Z-R6, Z-R9, AF-R2,
+  and AF-R3;
   TASK-0024 settled Z-R5, AC-R3, AD-R1–AD-R3, and AD-R5; TASK-0023
   settled the W25 case of Y-R3, T-R2, AA-R4, AA-R8, AB-R2–AB-R4,
   AB-R6–AB-R8, AC-R1, AC-R2, and AC-R4; TASK-0022 settled

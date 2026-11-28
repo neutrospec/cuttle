@@ -411,6 +411,16 @@ write files this way:
 
 The target always exists, holding the old or the new content.
 
+On Windows ([0011 D6](0011-windows-platform.md#d6-atomic-write-directory-sync-and-log-rotation)), step 3 creates the
+temporary file with the protected file DACL of
+[0011 D5](0011-windows-platform.md#d5-private-files-and-directories) instead of mode 0600. The renames
+of steps 4 and 5 use `MoveFileEx` with `MOVEFILE_REPLACE_EXISTING` and
+`MOVEFILE_WRITE_THROUGH`, retried for up to 2 s while they fail with
+`ERROR_ACCESS_DENIED` or `ERROR_SHARING_VIOLATION`, and the directory sync
+does nothing, because write-through waits for the rename. A renamed file
+keeps its own DACL, so the target and `.bak` are private whatever the old
+target's DACL was, as they are 0600 whatever its mode was on macOS.
+
 ## Acceptance criteria
 
 | ID | Criterion | Check |

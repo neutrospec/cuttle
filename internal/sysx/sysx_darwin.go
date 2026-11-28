@@ -3,6 +3,7 @@ package sysx
 import (
 	"errors"
 	"io/fs"
+	"os"
 	"syscall"
 )
 
@@ -38,4 +39,51 @@ func fileOwner(fi fs.FileInfo) (int, bool) {
 		return 0, false
 	}
 	return int(st.Uid), true
+}
+
+// openPrivate is os.OpenFile with mode 0600; the umask of Umask077 keeps
+// it private.
+func openPrivate(path string, flag int) (*os.File, error) { return os.OpenFile(path, flag, 0o600) }
+
+// mkdirAllPrivate is os.MkdirAll with mode 0700.
+func mkdirAllPrivate(dir string) error { return os.MkdirAll(dir, 0o700) }
+
+// makePrivate drops the group and other permission bits of an existing
+// file, following symbolic links, as the statistics store did before the
+// seam (design 0006 D1).
+func makePrivate(path string) error {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if perm := fi.Mode().Perm(); perm&0o077 != 0 {
+		return os.Chmod(path, perm&0o700)
+	}
+	return nil
+}
+
+// renameReplace is os.Rename, which replaces the target atomically.
+func renameReplace(from, to string) error { return os.Rename(from, to) }
+
+// windowsCheckFile cannot read a Windows security descriptor on darwin; it
+// refuses the file with WindowsOnly, so that the callers' Windows wording
+// and refusals can be tested on macOS (CheckFileFor).
+func windowsCheckFile(f *os.File, _ Rule) (Problem, error) {
+	if _, err := f.Stat(); err != nil {
+		return Problem{}, err
+	}
+	return Problem{Kind: PlatformProblem, Text: WindowsOnly}, nil
+}
+
+// windowsCheckPath is windowsCheckFile for a path; a missing file is still
+// an error that wraps fs.ErrNotExist.
+func windowsCheckPath(path string, rule Rule) (Problem, error) {
+	stat := os.Stat
+	if !followLinks(rule) {
+		stat = os.Lstat
+	}
+	if _, err := stat(path); err != nil {
+		return Problem{}, err
+	}
+	return Problem{Kind: PlatformProblem, Text: WindowsOnly}, nil
 }

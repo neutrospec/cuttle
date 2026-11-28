@@ -150,6 +150,17 @@ commits and the research notes use older wording; the
   interface, which the canonical form keeps where comments written by
   hand are lost ([0009 D6][d9-6]).
 
+## Windows
+
+- **Private DACL.** The protected DACL that cuttle gives the files and
+  directories it creates on Windows, in place of modes 0600 and 0700: full
+  access for the user, SYSTEM, and Administrators, and no entry inherited
+  from the parent; on directories the entries are inherited by new files
+  and subdirectories ([0011 D5][d11-5]).
+- **Trusted principals.** The accounts that the Windows file checks
+  accept as owner or in a DACL: the user, SYSTEM, Administrators, CREATOR
+  OWNER, and OWNER RIGHTS ([0011 D5][d11-5]).
+
 ## Testing
 
 - **Mocks.** Controlled origins and upstream proxies in `internal/testenv`
@@ -200,6 +211,7 @@ notes, which keep their original wording.
 [d10-3]: design/0010-resolved-address-rules-and-remote-private-reach.md#d3-the-decision-lookup
 [d10-4]: design/0010-resolved-address-rules-and-remote-private-reach.md#d4-matching-addresses-and-the-dial-set
 [d10-7]: design/0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private
+[d11-5]: design/0011-windows-platform.md#d5-private-files-and-directories
 [d2-4]: design/0002-proxy-core-and-routing.md#d4-rules-and-evaluation-order
 [d2-8]: design/0002-proxy-core-and-routing.md#d8-decision-log
 [d3-1]: design/0003-upstream-chaining-and-exposure.md#d1-upstreams-and-disclosure-modes

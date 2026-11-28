@@ -1,7 +1,9 @@
 // Package control serves cuttle's control socket and is its client (design
 // 0006 D4): an HTTP/1.1 server on a Unix stream socket with mode 0600 in a
-// directory that the user owns with mode 0700. File-system permissions are
-// the access control; there is no password.
+// directory that the user owns with mode 0700, or on Windows an AF_UNIX
+// socket in a directory with the private DACL of design 0011 D5, whose
+// inheritable entries the socket file takes (D7). File-system permissions
+// are the access control; there is no password.
 package control
 
 import (
@@ -27,19 +29,23 @@ var (
 	// ErrRunning means another cuttle instance accepts connections on the
 	// socket; cuttle serve then exits with status 1.
 	ErrRunning = errors.New("another cuttle instance is running")
-	// ErrInsecureDir means the socket directory is not a directory that the
-	// user owns with mode 0700; cuttle then runs without the socket (design
-	// 0006 D2).
+	// ErrInsecureDir means the socket directory fails the PrivateDir
+	// check: on darwin, not a directory that the user owns with mode 0700;
+	// cuttle then runs without the socket (design 0006 D2, 0011 D7).
 	ErrInsecureDir = errors.New("control socket directory is not private")
 )
 
 // Listen prepares the socket at path and listens on it (design 0006 D2,
-// D4). A missing directory is created with mode 0700. A socket that accepts
-// a connection belongs to a running instance and gives ErrRunning; a stale
-// socket is removed.
-func Listen(path string) (net.Listener, error) {
+// D4; 0011 D7). A missing directory is created private to the user, with
+// mode 0700 or the directory DACL. A socket that accepts a connection
+// belongs to a running instance and gives ErrRunning; an entry that refuses
+// connections and passes staleSocket is removed, on Windows with an info
+// line to log, which may be nil. On darwin the new socket gets mode 0600;
+// on Windows it keeps the DACL it inherits from the directory.
+func Listen(path string, log *slog.Logger) (net.Listener, error) {
+	p := sysx.Host()
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := sysx.MkdirAllPrivate(dir); err != nil {
 		return nil, err
 	}
 	if err := CheckDir(dir); err != nil {
@@ -50,31 +56,55 @@ func Listen(path string) (net.Listener, error) {
 			c.Close()
 			return nil, fmt.Errorf("%w: %s accepts connections", ErrRunning, path)
 		}
-		if fi.Mode().Type() != fs.ModeSocket {
+		if !staleSocket(p, fi.Mode()) {
 			return nil, fmt.Errorf("%s exists and is not a socket", path)
 		}
 		if err := os.Remove(path); err != nil {
 			return nil, fmt.Errorf("remove stale socket: %w", err)
+		}
+		if p == sysx.Windows && log != nil {
+			log.Info("removed stale control socket", "path", path)
 		}
 	}
 	l, err := net.Listen("unix", path)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		l.Close()
-		return nil, err
+	if p != sysx.Windows {
+		if err := os.Chmod(path, 0o600); err != nil {
+			l.Close()
+			return nil, err
+		}
 	}
 	return l, nil
 }
 
+// staleSocket reports whether an entry at the socket path that refuses
+// connections may be removed as a stale socket, from its Lstat mode (design
+// 0011 D7). On darwin only a socket is. On Windows a regular file is too,
+// because some Windows 10 builds do not mark socket files as reparse
+// points, and stale sockets are common after a logoff; only trusted
+// principals can create files in the private directory. A directory, a
+// symbolic link, and a junction or other reparse point, which Go reports
+// as ModeIrregular, never are.
+func staleSocket(p sysx.Platform, mode fs.FileMode) bool {
+	switch t := mode.Type(); {
+	case t == fs.ModeSocket:
+		return true
+	case p == sysx.Windows:
+		return t == 0
+	}
+	return false
+}
+
 // CheckDir checks that the socket directory is a directory, not a symbolic
 // link, that passes the PrivateDir check: on darwin, owned by the user with
-// mode 0700 (design 0006 D2). The server checks it before it listens, and
-// the client before it dials, so another user's directory can neither
-// serve a status nor receive a reload. A missing directory gives an error
-// that wraps fs.ErrNotExist. On Windows, until design 0011 M5.2, every
-// directory fails (D2).
+// mode 0700 (design 0006 D2); on Windows, not a reparse point, owned by a
+// trusted principal, and with no entry, inheritable ones included, that
+// lets another account read or change it (design 0011 D5, D7). The server
+// checks it before it listens, and the client before it dials, so another
+// user's directory can neither serve a status nor receive a reload. A
+// missing directory gives an error that wraps fs.ErrNotExist.
 func CheckDir(dir string) error { return checkDir(dir, sysx.Host()) }
 
 // checkDir is CheckDir with platform p's decision.
@@ -88,7 +118,8 @@ func checkDir(dir string, p sysx.Platform) error {
 	}
 	// The Lstat above refused a link; the check reads the directory again,
 	// which only an account that may rename entries in its parent could
-	// swap in between.
+	// swap in between. On Windows the check reads the entry itself and
+	// refuses a reparse point, so a link swapped in fails there too.
 	pr, err := sysx.CheckPathFor(p, dir, sysx.PrivateDir)
 	if err != nil {
 		return err

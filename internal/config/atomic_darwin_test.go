@@ -39,3 +39,39 @@ func TestAtomicWriteFinalRename(t *testing.T) {
 		t.Errorf("temporary files left: %v", left)
 	}
 }
+
+// TestAtomicWritePrivate checks that the atomic write leaves the file and
+// its .bak private whatever the old target's mode was (design 0004 D7,
+// 0011 D6): the new content is renamed from a temporary file created with
+// mode 0600, so the target is a new file with that mode rather than the
+// old file rewritten in place. On Windows the same holds for the private
+// DACL, which TestPrivateFilesWindows checks.
+func TestAtomicWritePrivate(t *testing.T) {
+	old := syscall.Umask(0)
+	defer syscall.Umask(old)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(path, []byte("old"), 0o664); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil || before.Mode().Perm() != 0o664 {
+		t.Fatalf("setup: %v %v", before, err)
+	}
+	if err := WriteAtomic(path, []byte("new"), WriteOptions{Backup: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{path, path + ".bak"} {
+		fi, err := os.Stat(p)
+		if err != nil || fi.Mode().Perm() != 0o600 {
+			t.Errorf("%s: mode %v, %v; want 0600", filepath.Base(p), fi.Mode(), err)
+		}
+	}
+	after, _ := os.Stat(path)
+	if os.SameFile(before, after) {
+		t.Error("the target was rewritten in place")
+	}
+	if got, _ := os.ReadFile(path); string(got) != "new" {
+		t.Errorf("content %q", got)
+	}
+}

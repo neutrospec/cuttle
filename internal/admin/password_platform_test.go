@@ -9,9 +9,13 @@ import (
 	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
-// TestPasswordFileWindows checks that the Windows decision of M5.1 keeps
-// login disabled for a private password file (design 0011 D2).
+// TestPasswordFileWindows checks that the Windows decision keeps login
+// disabled with its finding: on a host other than Windows no descriptor
+// can be read, so every password file is refused (sysx.WindowsOnly).
 func TestPasswordFileWindows(t *testing.T) {
+	if sysx.Host() == sysx.Windows {
+		t.Skip("reads real descriptors on Windows; sysx.TestPrivateFilesWindows covers OwnerOnly")
+	}
 	path := filepath.Join(t.TempDir(), "admin-password")
 	if err := os.WriteFile(path, []byte("x\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -20,7 +24,7 @@ func TestPasswordFileWindows(t *testing.T) {
 		return sysx.CheckFileFor(sysx.Windows, f, r)
 	}}
 	st := p.load()
-	if want := "the password file cannot be checked: " + sysx.NotImplementedOnWindows; st.problem != want {
+	if want := "the password file is not private: " + sysx.WindowsOnly; st.problem != want {
 		t.Errorf("problem %q, want %q", st.problem, want)
 	}
 }
@@ -41,6 +45,8 @@ func TestPasswordFileProblems(t *testing.T) {
 		{sysx.Problem{Kind: sysx.WrongMode, Mode: 0o640}, "the password file has mode 0640, not 0600"},
 		{sysx.Problem{Kind: sysx.ForeignOwner, UID: os.Getuid() + 1}, "the password file is owned by another user"},
 		{sysx.Problem{Kind: sysx.UnknownOwner}, "the password file's owner is unknown"},
+		{sysx.Problem{Kind: sysx.PlatformProblem, Text: `BUILTIN\Users (S-1-5-32-545) can read it; run icacls "C:\x\admin-password" /remove:g "BUILTIN\Users"`},
+			`the password file is not private: BUILTIN\Users (S-1-5-32-545) can read it; run icacls "C:\x\admin-password" /remove:g "BUILTIN\Users"`},
 		{sysx.Problem{Kind: sysx.ProblemKind(42)}, "the password file cannot be checked: refused (problem 42)"},
 	} {
 		p := &passwordFile{path: path, check: func(*os.File, sysx.Rule) (sysx.Problem, error) { return c.pr, nil }}

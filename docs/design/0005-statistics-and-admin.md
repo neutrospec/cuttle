@@ -38,7 +38,9 @@ interface.
 Not recorded: malformed requests and rejected connections, which have no
 host and appear only in live counters and the log; ports; client
 addresses; paths and other request content. The database is a host-level
-browsing history for the retention period and is kept with mode 0600.
+browsing history for the retention period and is kept with mode 0600, or
+on Windows the private DACL of
+[0011 D5](0011-windows-platform.md#d5-private-files-and-directories) (D4).
 
 ### D2. Schema
 
@@ -170,6 +172,16 @@ rate.
   depends on SQLite. The first retention run at start (D3) is the write
   check.
 - Dashboard data lags traffic by at most one flush interval.
+- The database file is created with mode 0600 before SQLite opens it, so
+  SQLite gives its `-wal` and `-shm` files the same mode, and existing
+  files lose their group and other bits. On Windows
+  ([0011 D5](0011-windows-platform.md#d5-private-files-and-directories)) the database file is
+  created with the protected file DACL, and each existing file gets it
+  after its owner passes the trusted-owner rule; an owner outside the
+  trusted principals makes statistics `unavailable` with that reason.
+  SQLite creates `-wal` and `-shm` itself, so they inherit the directory's
+  DACL, and `cuttle serve` logs one warning when that directory fails the
+  private-directory rule.
 
 ### D5. Admin listener and Host allowlist
 
@@ -212,7 +224,11 @@ rate.
   needs no restart.
 - If the file is missing, unreadable, not mode 0600, or owned by another
   user, login is disabled and `/login` shows the command to run. There is
-  no default password.
+  no default password. On Windows the owner and DACL must pass the
+  owner-only rule of [0011 D5](0011-windows-platform.md#d5-private-files-and-directories): owned
+  by the user, SYSTEM, or Administrators, with a DACL, and with no entry
+  that lets another account read or change the file; the reason names the
+  account, its SID, and an `icacls` fix.
 - Verification compares in constant time. At most one Argon2id computation
   runs at a time, which bounds memory to about 19 MiB.
 

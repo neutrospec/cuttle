@@ -265,8 +265,10 @@ var ErrInsecureFile = errors.New("insecure configuration file")
 
 // CheckFileSecurity refuses a configuration file that another user could
 // change (design 0006 D2): on darwin, writable by group or others, or owned
-// by another user. On Windows, until design 0011 M5.2, it refuses every
-// file (D2).
+// by another user; on Windows, owned by an account outside the trusted
+// principals, without a DACL, or with an entry that lets another account
+// change it, worded with the account, its SID, and an icacls fix (design
+// 0011 D5).
 func CheckFileSecurity(path string) error { return checkFileSecurity(path, sysx.Host()) }
 
 // checkFileSecurity is CheckFileSecurity with platform p's decision.

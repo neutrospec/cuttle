@@ -276,7 +276,9 @@ func TestPathsWindows(t *testing.T) {
 	if n := len(atLimit + suffix); n != 107 {
 		t.Fatalf("at-limit socket path has %d bytes", n)
 	}
-	refuse := func(string) string { return "XDG_RUNTIME_DIR not private: " + sysx.NotImplementedOnWindows }
+	refuse := func(string) string {
+		return "XDG_RUNTIME_DIR not private: a symbolic link or junction, not a directory"
+	}
 	fallback := local + suffix
 	for _, c := range []struct {
 		name, value string
@@ -288,7 +290,7 @@ func TestPathsWindows(t *testing.T) {
 		{"good", `R:\run`, pass, Item{`R:\run` + suffix, "XDG_RUNTIME_DIR"}},
 		{"at the limit", atLimit, pass, Item{atLimit + suffix, "XDG_RUNTIME_DIR"}},
 		{"too long", long, pass, Item{fallback, "LOCALAPPDATA; XDG_RUNTIME_DIR path too long (108 bytes, limit 107)"}},
-		{"not private", `R:\run`, refuse, Item{fallback, "LOCALAPPDATA; XDG_RUNTIME_DIR not private: " + sysx.NotImplementedOnWindows}},
+		{"not private", `R:\run`, refuse, Item{fallback, "LOCALAPPDATA; XDG_RUNTIME_DIR not private: a symbolic link or junction, not a directory"}},
 	} {
 		p := resolveWin(map[string]string{"LOCALAPPDATA": local, "XDG_RUNTIME_DIR": c.value}, c.check)
 		if p.Control != c.want {
@@ -337,18 +339,22 @@ func TestPathsDarwinFlavor(t *testing.T) {
 	}
 }
 
-// TestRuntimeDirWindows checks that the Windows decision of M5.1 refuses
-// a private runtime directory, so the control socket stays under
-// LOCALAPPDATA (design 0011 D2, D4).
+// TestRuntimeDirWindows checks the runtime directory check with the
+// Windows decision: a Windows refusal falls back with the check's text
+// (design 0011 D4, D5); on a host other than Windows no descriptor can be
+// read, so every directory is refused (sysx.WindowsOnly).
 func TestRuntimeDirWindows(t *testing.T) {
+	if sysx.Host() == sysx.Windows {
+		t.Skip("reads real descriptors on Windows; sysx.TestPrivateFilesWindows covers PrivateDir")
+	}
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if why := checkRuntimeDirFor(dir, sysx.Darwin); sysx.Host() == sysx.Darwin && why != "" {
+	if why := checkRuntimeDirFor(dir, sysx.Darwin); why != "" {
 		t.Fatalf("darwin: %q", why)
 	}
-	if why := checkRuntimeDirFor(dir, sysx.Windows); why != "XDG_RUNTIME_DIR not private: "+sysx.NotImplementedOnWindows {
+	if why := checkRuntimeDirFor(dir, sysx.Windows); why != "XDG_RUNTIME_DIR not private: "+sysx.WindowsOnly {
 		t.Errorf("Windows: %q", why)
 	}
 }

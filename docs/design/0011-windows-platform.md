@@ -3,6 +3,9 @@
 **Status** — Proposed (TASK-0028, 2026-11-27). M5.1 (TASK-0032) split
 D3's `host_down` class from `net_down`, settled the binary scan's in-tree
 check, normalization, and platform check (D13), and named the landed
+interfaces. M5.2 (TASK-0033) gave the `icacls` fix for a directory its
+inheritable grant, stated which rules follow links and how `OpenPrivate`
+tells a new file from an existing one (D5), and named its landed
 interfaces.
 
 ## Context
@@ -354,7 +357,20 @@ portable code:
   `icacls "<path>" /inheritance:r /grant:r "<user account>:F"` when the
   entry is inherited, and `icacls "<path>" /remove:g "<account>"` when it
   is explicit. They never say `chmod`. `cuttle check` reports a refused
-  configuration file as an error, as [0006 D3][d6-3] does.
+  configuration file as an error, as [0006 D3][d6-3] does. For a
+  directory the grant is `"<user account>:(OI)(CI)F"`, so that the socket
+  file still inherits an owner-only entry after the fix; a SID without a
+  name appears as `*<SID>` (TASK-0033).
+- **Links.** `CheckPath` follows symbolic links and junctions as
+  `os.Stat` does, except under `PrivateDir`, which opens the entry itself
+  with `FILE_FLAG_OPEN_REPARSE_POINT` and refuses a reparse point; on
+  darwin `PrivateDir` keeps following links and leaves links to its
+  callers ([OI-0006](../OPEN_ISSUES.md) AI-R4, TASK-0033).
+- **New or existing.** `OpenPrivate` with `O_CREATE` and no `O_EXCL`
+  tries `CREATE_NEW` first and opens the existing file only when that
+  fails with `ERROR_FILE_EXISTS`, because `OPEN_ALWAYS` reports an
+  existing file only through `GetLastError`; the owner check then applies
+  to the file it opened rather than created (TASK-0033).
 - **The password cache key** compares the previous file with
   `os.SameFile`, its size, and its modification time, which replaces
   `Dev` and `Ino` on both platforms.
@@ -1385,8 +1401,17 @@ type SecurityInfo struct {
 	NullDACL      bool
 	Dir, Reparse  bool
 }
-func checkSecurity(si SecurityInfo, user string, rule Rule) string
+// Landed in M5.2 (TASK-0033): checkSecurity returns a finding, which
+// finding.problem words with the path and an account-name lookup.
+func checkSecurity(si SecurityInfo, user string, rule Rule) finding
+func (f finding) problem(path, user string, dir bool, name func(sid string) string) Problem
 func privateSDDL(user string, dir bool) string
+func followLinks(rule Rule) bool                // false only for PrivateDir
+const WindowsOnly = "Windows file security can be read only on Windows" // the Windows decision on another host
+var ErrUntrustedOwner error                     // OpenPrivate and MakePrivate on Windows: an existing file's owner outside T
+func openSpecFor(flag int) (openSpec, error)    // the CreateFile access and mode of OpenPrivate's flags
+type replacer struct{ rename; now; sleep }      // Replace's calls, injected by TestReplaceRetry
+func syncDirFor(p Platform, dir string) error
 
 // internal/netx
 
@@ -1409,6 +1434,18 @@ func ResolveFor(lookupEnv func(string) (string, bool), p sysx.Platform) (Paths, 
 func ValidateFor(c *Config, p sysx.Platform) Result
 
 // internal/control
+
+// Listen creates the directory with MkdirAllPrivate, checks it, and on
+// Windows logs the removal of a stale entry to log and does not chmod the
+// socket (D7, landed in M5.2).
+func Listen(path string, log *slog.Logger) (net.Listener, error)
+func staleSocket(p sysx.Platform, mode fs.FileMode) bool // H11
+
+// internal/stats
+
+// DirWarning is the Windows warning for a statistics directory that
+// fails PrivateDir; "" on darwin (D5, landed in M5.2).
+func DirWarning(path string) string
 
 // Server: POST /v1/stop answers 202 {"pid":…, "stopping":true} and then
 // calls Options.Stop once (D8).

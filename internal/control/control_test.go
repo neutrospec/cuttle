@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // shortDir returns a fresh 0700 directory under /tmp, so socket paths stay
@@ -39,13 +41,16 @@ func TestListenRefuses(t *testing.T) {
 		if testing.Short() {
 			t.Skip("dials the path")
 		}
+		if sysx.Host() == sysx.Windows {
+			t.Skip("on Windows a regular file that refuses connections is a stale socket (design 0011 D7); TestListenWindows covers it")
+		}
 		dir := filepath.Join(shortDir(t), "cuttle")
 		os.Mkdir(dir, 0o700)
 		path := filepath.Join(dir, "control.sock")
 		if err := os.WriteFile(path, []byte("keep me"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		l, err := Listen(path)
+		l, err := Listen(path, nil)
 		if err == nil {
 			l.Close()
 			t.Fatal("Listen replaced a regular file")
@@ -66,7 +71,7 @@ func TestListenRefuses(t *testing.T) {
 		if err := os.Symlink(target, dir); err != nil {
 			t.Fatal(err)
 		}
-		l, err := Listen(filepath.Join(dir, "control.sock"))
+		l, err := Listen(filepath.Join(dir, "control.sock"), nil)
 		if err == nil {
 			l.Close()
 			t.Fatal("Listen accepted a symbolic link")
@@ -83,7 +88,7 @@ func TestListenRefuses(t *testing.T) {
 		dir := filepath.Join(shortDir(t), "cuttle")
 		os.Mkdir(dir, 0o755)
 		os.Chmod(dir, 0o755)
-		l, err := Listen(filepath.Join(dir, "control.sock"))
+		l, err := Listen(filepath.Join(dir, "control.sock"), nil)
 		if err == nil {
 			l.Close()
 			t.Fatal("Listen accepted a 0755 directory")
@@ -98,7 +103,7 @@ func TestListenRefuses(t *testing.T) {
 			t.Skip("opens a socket")
 		}
 		dir := filepath.Join(shortDir(t), "cuttle")
-		l, err := Listen(filepath.Join(dir, "control.sock"))
+		l, err := Listen(filepath.Join(dir, "control.sock"), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -157,7 +162,7 @@ func TestListenSockets(t *testing.T) {
 		}
 		stale.(*net.UnixListener).SetUnlinkOnClose(false)
 		stale.Close()
-		l, err := Listen(path)
+		l, err := Listen(path, nil)
 		if err != nil {
 			t.Fatalf("stale socket not replaced: %v", err)
 		}
@@ -178,7 +183,7 @@ func TestListenSockets(t *testing.T) {
 		os.Mkdir(dir, 0o700)
 		path := filepath.Join(dir, "control.sock")
 		serveAt(t, path, "first")
-		l, err := Listen(path)
+		l, err := Listen(path, nil)
 		if err == nil {
 			l.Close()
 			t.Fatal("Listen took over a live socket")

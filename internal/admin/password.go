@@ -163,8 +163,9 @@ type passwordFile struct {
 }
 
 // load returns the file's current state. A file that is missing,
-// unreadable, not a regular file, not mode 0600, owned by another user, or
-// not a valid PHC string disables login (design 0005 D6).
+// unreadable, not a regular file, not private to the user (on darwin mode
+// 0600 and owned by the user, on Windows the OwnerOnly rule of design 0011
+// D5), or not a valid PHC string disables login (design 0005 D6).
 func (p *passwordFile) load() passwordState {
 	fi, err := os.Stat(p.path)
 	switch {
@@ -204,6 +205,10 @@ func (p *passwordFile) load() passwordState {
 		return passwordState{problem: "the password file's owner is unknown"}
 	case pr.Kind == sysx.ForeignOwner:
 		return passwordState{problem: "the password file is owned by another user"}
+	case pr.Kind == sysx.PlatformProblem:
+		// The Windows rule's finding names the account and an icacls fix
+		// (design 0011 D5).
+		return passwordState{problem: "the password file is not private: " + pr.Text}
 	default:
 		return passwordState{problem: "the password file cannot be checked: " + pr.String()}
 	}

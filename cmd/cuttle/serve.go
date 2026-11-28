@@ -210,7 +210,7 @@ func (s *serveState) run(stderr io.Writer, listen func(network, address string) 
 	if err := s.paths.ControlError(); err != nil {
 		s.log.Error("control socket unavailable; running without it", "error", err.Error())
 	} else {
-		ctl, err = control.Listen(s.paths.Control.Path)
+		ctl, err = control.Listen(s.paths.Control.Path, s.log)
 		switch {
 		case errors.Is(err, control.ErrRunning):
 			return fail("control socket", err)

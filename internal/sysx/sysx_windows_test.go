@@ -1,15 +1,22 @@
 package sysx
 
 import (
+	"errors"
+	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
+	"time"
+
+	"golang.org/x/sys/windows"
 )
 
-// TestWindowsCalls checks the Windows calls on a real file: until M5.2,
-// CheckFile and CheckPath refuse every file and directory under every rule
-// (design 0011 D2). It runs only on Windows.
+// TestWindowsCalls checks the Windows calls that need no descriptor: the
+// open flags, the link error, and the open-file limit. It runs only on
+// Windows.
 func TestWindowsCalls(t *testing.T) {
 	if Host() != Windows {
 		t.Fatalf("Host() = %+v", Host())
@@ -20,24 +27,282 @@ func TestWindowsCalls(t *testing.T) {
 	if n, ok := OpenFileLimit(); ok || n != 0 {
 		t.Errorf("OpenFileLimit() = %d, %v", n, ok)
 	}
-	dir := t.TempDir()
-	p := filepath.Join(dir, "file")
-	if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
+}
+
+// TestWindowsLiterals checks each Windows literal of the untagged files
+// against golang.org/x/sys/windows (design 0011 D2). x/sys/windows has no
+// FILE_DELETE_CHILD (0x40 in winnt.h); TestSecurityMasks checks it through
+// the write-class mask.
+func TestWindowsLiterals(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		got, want uint64
+	}{
+		{"FILE_READ_DATA", fileReadData, windows.FILE_READ_DATA},
+		{"FILE_WRITE_DATA", fileWriteData, windows.FILE_WRITE_DATA},
+		{"FILE_APPEND_DATA", fileAppendData, windows.FILE_APPEND_DATA},
+		{"FILE_READ_EA", fileReadEA, windows.FILE_READ_EA},
+		{"FILE_WRITE_EA", fileWriteEA, windows.FILE_WRITE_EA},
+		{"FILE_READ_ATTRIBUTES", fileReadAttributes, windows.FILE_READ_ATTRIBUTES},
+		{"FILE_WRITE_ATTRIBUTES", fileWriteAttributes, windows.FILE_WRITE_ATTRIBUTES},
+		{"DELETE", accessDelete, windows.DELETE},
+		{"READ_CONTROL", readControl, windows.READ_CONTROL},
+		{"WRITE_DAC", writeDAC, windows.WRITE_DAC},
+		{"WRITE_OWNER", writeOwner, windows.WRITE_OWNER},
+		{"SYNCHRONIZE", synchronize, windows.SYNCHRONIZE},
+		{"GENERIC_ALL", genericAll, windows.GENERIC_ALL},
+		{"GENERIC_WRITE", genericWrite, windows.GENERIC_WRITE},
+		{"GENERIC_READ", genericRead, windows.GENERIC_READ},
+		{"ACCESS_ALLOWED_ACE_TYPE", aceAllowed, windows.ACCESS_ALLOWED_ACE_TYPE},
+		{"ACCESS_DENIED_ACE_TYPE", aceDenied, windows.ACCESS_DENIED_ACE_TYPE},
+		{"OBJECT_INHERIT_ACE", aceObjectInherit, windows.OBJECT_INHERIT_ACE},
+		{"CONTAINER_INHERIT_ACE", aceContainerInherit, windows.CONTAINER_INHERIT_ACE},
+		{"INHERIT_ONLY_ACE", aceInheritOnly, windows.INHERIT_ONLY_ACE},
+		{"INHERITED_ACE", aceInherited, windows.INHERITED_ACE},
+		{"ERROR_ACCESS_DENIED", uint64(errorAccessDenied), uint64(windows.ERROR_ACCESS_DENIED)},
+		{"ERROR_SHARING_VIOLATION", uint64(errorSharingViolation), uint64(windows.ERROR_SHARING_VIOLATION)},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %#x, want %#x", c.name, c.got, c.want)
+		}
 	}
-	f, err := os.Open(p)
+	for sid, want := range map[string]windows.WELL_KNOWN_SID_TYPE{
+		sidSystem:         windows.WinLocalSystemSid,
+		sidAdministrators: windows.WinBuiltinAdministratorsSid,
+		sidCreatorOwner:   windows.WinCreatorOwnerSid,
+		sidOwnerRights:    windows.WinCreatorOwnerRightsSid,
+	} {
+		w, err := windows.CreateWellKnownSid(want)
+		if err != nil || w.String() != sid {
+			t.Errorf("%s: %v, %v", sid, w, err)
+		}
+	}
+}
+
+// checkPrivate checks that path has the D5 private DACL: protected, and
+// exactly full access for the user, SYSTEM, and Administrators, inherited
+// by new files and subdirectories when dir is true. It compares the entries
+// rather than SDDL text, which may carry the AI flag or an alias for the
+// user's SID.
+func checkPrivate(t *testing.T, path, user string, dir bool) {
+	t.Helper()
+	h, err := openHandle(path, readControl|fileReadAttributes, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
-	for _, rule := range []Rule{NoForeignWrite, OwnerOnly, PrivateDir, TrustedOwner} {
-		for _, path := range []string{p, dir} {
-			if got, err := CheckPath(path, rule); err != nil || got.Kind != PlatformProblem || got.Text != NotImplementedOnWindows {
-				t.Errorf("CheckPath(%s, %d) = %+v, %v", path, rule, got, err)
-			}
+	defer windows.CloseHandle(h)
+	si, err := handleSecurity(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var flags uint8
+	if dir {
+		flags = aceObjectInherit | aceContainerInherit
+	}
+	want := []ACE{{aceAllowed, flags, 0x1F01FF, user}, {aceAllowed, flags, 0x1F01FF, sidSystem}, {aceAllowed, flags, 0x1F01FF, sidAdministrators}}
+	if si.NullDACL || len(si.DACL) != len(want) {
+		t.Errorf("%s: DACL %+v, want %+v", path, si.DACL, want)
+		return
+	}
+	for i := range want {
+		if si.DACL[i] != want[i] {
+			t.Errorf("%s: entry %d is %+v, want %+v", path, i, si.DACL[i], want[i])
 		}
-		if got, err := CheckFile(f, rule); err != nil || got.Kind != PlatformProblem {
-			t.Errorf("CheckFile(%d) = %+v, %v", rule, got, err)
+	}
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ctl, _, err := sd.Control(); err != nil || ctl&windows.SE_DACL_PROTECTED == 0 {
+		t.Errorf("%s: DACL not protected (%s, %v)", path, sd, err)
+	}
+	if dir != si.Dir {
+		t.Errorf("%s: directory %v", path, si.Dir)
+	}
+}
+
+// dacl returns the DACL of path in SDDL, for failure messages.
+func dacl(t *testing.T, path string) string {
+	t.Helper()
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sd.String()
+}
+
+// setDACL replaces the DACL of path with the one in sddl, without
+// protection, so that the parent's inheritable entries stay.
+func setDACL(t *testing.T, path, sddl string) {
+	t.Helper()
+	sd, err := windows.SecurityDescriptorFromString(sddl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _, err := sd.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.UNPROTECTED_DACL_SECURITY_INFORMATION, nil, nil, d, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestPrivateFilesWindows checks the D5 creation and rules on real files
+// (design 0011 H5): a file made by OpenPrivate and a directory made by
+// MkdirAllPrivate read back with the D5 DACLs and pass their rules; a file
+// created inside the directory inherits a DACL that passes OwnerOnly;
+// write for Everyone fails NoForeignWrite with its SID and an icacls fix;
+// a junction fails PrivateDir; Replace leaves the target with the new
+// file's private DACL; MakePrivate sets it; SyncDir returns nil. It runs
+// only on Windows. GitHub's runners are administrators with UAC off, so the
+// standard-user case stays with the checklist's W7 (design 0011 D5).
+func TestPrivateFilesWindows(t *testing.T) {
+	user, err := currentUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+
+	dir := filepath.Join(root, "cuttle", "sub")
+	if err := MkdirAllPrivate(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{filepath.Dir(dir), dir} {
+		checkPrivate(t, d, user, true)
+		if pr, err := CheckPath(d, PrivateDir); err != nil || !pr.OK() {
+			t.Errorf("PrivateDir %s: %+v, %v", d, pr, err)
 		}
+	}
+	if err := MkdirAllPrivate(dir); err != nil {
+		t.Errorf("existing directory: %v", err)
+	}
+
+	p := filepath.Join(dir, "config.toml")
+	f, err := OpenPrivate(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString("x")
+	for _, rule := range []Rule{NoForeignWrite, OwnerOnly, TrustedOwner} {
+		if pr, err := CheckFile(f, rule); err != nil || !pr.OK() {
+			t.Errorf("CheckFile(%d): %+v, %v", rule, pr, err)
+		}
+	}
+	f.Close()
+	checkPrivate(t, p, user, false)
+	for _, rule := range []Rule{NoForeignWrite, OwnerOnly, TrustedOwner} {
+		if pr, err := CheckPath(p, rule); err != nil || !pr.OK() {
+			t.Errorf("CheckPath(%d): %+v, %v", rule, pr, err)
+		}
+	}
+	if pr, err := CheckPath(p, PrivateDir); err != nil || pr.Kind != NotDirectory {
+		t.Errorf("PrivateDir of a file: %+v, %v", pr, err)
+	}
+	if _, err := OpenPrivate(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL); !errors.Is(err, fs.ErrExist) {
+		t.Errorf("O_EXCL on an existing file: %v", err)
+	}
+	if _, err := CheckPath(filepath.Join(dir, "absent"), NoForeignWrite); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("missing file: %v", err)
+	}
+
+	inherited := filepath.Join(dir, "inherited")
+	if err := os.WriteFile(inherited, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if pr, err := CheckPath(inherited, OwnerOnly); err != nil || !pr.OK() {
+		t.Errorf("inherited DACL: %+v, %v (%s)", pr, err, dacl(t, inherited))
+	}
+
+	// The log's open: an existing file is appended to and keeps its DACL.
+	f, err = OpenPrivate(inherited, os.O_WRONLY|os.O_APPEND|os.O_CREATE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString("y")
+	f.Close()
+	if data, _ := os.ReadFile(inherited); string(data) != "xy" {
+		t.Errorf("append: %q", data)
+	}
+
+	loose := filepath.Join(root, "loose")
+	if err := os.WriteFile(loose, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	setDACL(t, loose, "D:(A;;FA;;;"+user+")(A;;0x120116;;;WD)")
+	pr, err := CheckPath(loose, NoForeignWrite)
+	if err != nil || pr.OK() || !strings.Contains(pr.Text, "S-1-1-0") || !strings.Contains(pr.Text, `icacls "`+loose+`"`) {
+		t.Errorf("write for Everyone: %+v, %v", pr, err)
+	}
+
+	// Replace keeps the temporary file's private DACL (design 0011 D6).
+	tmp := filepath.Join(root, ".loose.tmp")
+	f, err = OpenPrivate(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString("new")
+	f.Close()
+	if err := Replace(tmp, loose); err != nil {
+		t.Fatal(err)
+	}
+	checkPrivate(t, loose, user, false)
+	if data, _ := os.ReadFile(loose); string(data) != "new" {
+		t.Errorf("after Replace: %q", data)
+	}
+
+	stats := filepath.Join(root, "stats.db")
+	if err := os.WriteFile(stats, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	setDACL(t, stats, "D:(A;;FA;;;"+user+")(A;;FR;;;BU)")
+	if err := MakePrivate(stats); err != nil {
+		t.Fatal(err)
+	}
+	checkPrivate(t, stats, user, false)
+	if err := MakePrivate(filepath.Join(root, "absent")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("MakePrivate of a missing file: %v", err)
+	}
+
+	junction := filepath.Join(root, "junction")
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", junction, dir).CombinedOutput(); err != nil {
+		t.Logf("mklink /J: %v %s; junction case skipped", err, out)
+	} else if pr, err := CheckPath(junction, PrivateDir); err != nil || pr.OK() || !strings.Contains(pr.Text, "junction") {
+		t.Errorf("junction: %+v, %v", pr, err)
+	}
+
+	if err := SyncDir(root); err != nil {
+		t.Errorf("SyncDir: %v", err)
+	}
+}
+
+// TestReplaceSharingWindows checks that Replace waits for a reader that
+// holds the target without delete sharing, as os.Open does, and succeeds
+// once it closes (design 0011 D6). It runs only on Windows.
+func TestReplaceSharingWindows(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target")
+	if err := os.WriteFile(target, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tmp := filepath.Join(dir, "tmp")
+	if err := os.WriteFile(tmp, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := os.Open(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { time.Sleep(300 * time.Millisecond); r.Close() }()
+	start := time.Now()
+	if err := Replace(tmp, target); err != nil {
+		t.Fatalf("Replace: %v", err)
+	}
+	if d := time.Since(start); d < 200*time.Millisecond {
+		t.Logf("Replace did not wait (%v): the reader did not block it", d)
+	}
+	if data, _ := os.ReadFile(target); string(data) != "new" {
+		t.Errorf("target %q", data)
 	}
 }

@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // ErrConflict is returned by WriteAtomic when the file changed since the
@@ -32,9 +34,12 @@ type WriteOptions struct {
 // WriteAtomic replaces the file at path with data so that the target always
 // exists with the old or the new content (design 0004 D7). A symbolic link
 // at path stays in place: the link's target is replaced, and the temporary
-// file and .bak sit beside that target. An error that wraps ErrNotSynced
-// means that the file holds data; any other error means that it is
-// unchanged.
+// file and .bak sit beside that target. The new file and the .bak are
+// private to the user whatever the old target's mode or DACL was: they are
+// renamed from a temporary file that sysx.OpenPrivate created, and the
+// rename keeps its mode or DACL (design 0011 D5, D6). An error that wraps
+// ErrNotSynced means that the file holds data; any other error means that
+// it is unchanged.
 func WriteAtomic(path string, data []byte, opt WriteOptions) error {
 	target, err := resolveLinks(path)
 	if err != nil {
@@ -58,12 +63,12 @@ func WriteAtomic(path string, data []byte, opt WriteOptions) error {
 		}
 		// A failure here is left to the sync after the next rename, which
 		// covers this rename too.
-		syncDir(dir)
+		sysx.SyncDir(dir)
 	}
 	if err := writeReplace(dir, base, base, data); err != nil {
 		return err
 	}
-	if err := syncDir(dir); err != nil {
+	if err := sysx.SyncDir(dir); err != nil {
 		return fmt.Errorf("%w: %w", ErrNotSynced, err)
 	}
 	return nil
@@ -80,25 +85,16 @@ func BackupPath(path string) (string, error) {
 	return target + ".bak", nil
 }
 
-// syncDir makes the renames in dir durable.
-func syncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer d.Close()
-	return d.Sync()
-}
-
-// writeReplace writes data to a new temporary file in dir and renames it to
-// name. The caller syncs dir.
+// writeReplace writes data to a new private temporary file in dir and
+// renames it to name with sysx.Replace, which on Windows retries while a
+// scanner holds the target (design 0011 D6). The caller syncs dir.
 func writeReplace(dir, base, name string, data []byte) (err error) {
 	var rnd [6]byte
 	if _, err := rand.Read(rnd[:]); err != nil {
 		return err
 	}
 	tmp := filepath.Join(dir, "."+base+".tmp-"+hex.EncodeToString(rnd[:]))
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := sysx.OpenPrivate(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 	if err != nil {
 		return err
 	}
@@ -118,7 +114,7 @@ func writeReplace(dir, base, name string, data []byte) (err error) {
 	if err = f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(dir, name))
+	return sysx.Replace(tmp, filepath.Join(dir, name))
 }
 
 // resolveLinks follows symbolic links at path itself, including a link whose

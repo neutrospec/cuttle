@@ -204,8 +204,10 @@ func xdgDir(lookupEnv func(string) (string, bool), f flavor, name, def, prefix s
 
 // checkRuntimeDir returns "" when dir is a directory that passes the
 // PrivateDir check, on darwin owned by the user with mode 0700, and
-// otherwise the reason it is not used. A symbolic link to such a directory
-// passes, as os.Stat follows it.
+// otherwise the reason it is not used. On darwin a symbolic link to such a
+// directory passes, as os.Stat follows it; on Windows the PrivateDir rule
+// reads the entry itself and refuses a symbolic link or junction (design
+// 0011 D5, OI-0006 AI-R4).
 func checkRuntimeDir(dir string) string { return checkRuntimeDirFor(dir, sysx.Host()) }
 
 // checkRuntimeDirFor is checkRuntimeDir with platform p's decision.
@@ -257,8 +259,9 @@ func joinWindows(base string, elem ...string) string {
 	return b
 }
 
-// MkdirAll creates missing directories with mode 0700. Existing directories
-// keep their modes, as the XDG specification requires.
+// MkdirAll creates missing directories private to the user: mode 0700, or
+// the directory DACL of design 0011 D5 on Windows. Existing directories
+// keep their modes and DACLs, as the XDG specification requires.
 func MkdirAll(dir string) error {
-	return os.MkdirAll(dir, 0o700)
+	return sysx.MkdirAllPrivate(dir)
 }

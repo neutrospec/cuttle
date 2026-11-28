@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // Defaults from design 0006 D7: 10 MiB per file and five rotated files.
@@ -52,17 +54,26 @@ type Writer struct {
 	openFile func(name string, flag int, perm os.FileMode) (*os.File, error)
 }
 
-// Open opens path for appending, creating missing directories with mode
-// 0700 and the file with mode 0600.
+// Open opens path for appending, creating missing directories and the file
+// private to the user: modes 0700 and 0600, or on Windows the private DACLs
+// of design 0011 D5. On Windows an existing log file whose owner is outside
+// the trusted principals is refused (sysx.ErrUntrustedOwner), which stops
+// cuttle serve at start; a rotation that meets one counts as a failure.
 func Open(path string, maxBytes int64, keep int) (*Writer, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := sysx.MkdirAllPrivate(filepath.Dir(path)); err != nil {
 		return nil, err
 	}
-	w := &Writer{Errors: os.Stderr, path: path, max: maxBytes, keep: keep, rename: os.Rename, openFile: os.OpenFile}
+	w := &Writer{Errors: os.Stderr, path: path, max: maxBytes, keep: keep, rename: os.Rename, openFile: openPrivate}
 	if err := w.open(); err != nil {
 		return nil, err
 	}
 	return w, nil
+}
+
+// openPrivate is the writer's default open: sysx.OpenPrivate, which creates
+// the file with mode 0600 on darwin, as os.OpenFile with that mode did.
+func openPrivate(name string, flag int, _ os.FileMode) (*os.File, error) {
+	return sysx.OpenPrivate(name, flag)
 }
 
 func (w *Writer) open() error {

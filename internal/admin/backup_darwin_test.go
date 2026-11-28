@@ -144,11 +144,18 @@ func TestAdminBackup(t *testing.T) {
 		return pr, err
 	}
 	refused("another owner", "config.toml.bak is owned by another user, so it is not offered.")
-	// The Windows decision of M5.1 refuses every file (design 0011 D2).
+	// The Windows decision cannot read a descriptor on macOS and refuses
+	// every file (design 0011 D5); a Windows finding is worded with its
+	// text, which names the account and an icacls fix.
 	f.s.checkFile = func(file *os.File, rule sysx.Rule) (sysx.Problem, error) {
 		return sysx.CheckFileFor(sysx.Windows, file, rule)
 	}
-	refused("Windows", "config.toml.bak is not offered: "+sysx.NotImplementedOnWindows+".")
+	refused("Windows", "config.toml.bak is not offered: "+sysx.WindowsOnly+".")
+	f.s.checkFile = func(*os.File, sysx.Rule) (sysx.Problem, error) {
+		return sysx.Problem{Kind: sysx.PlatformProblem, Text: `Everyone (S-1-1-0) can change it; run icacls "C:\x\config.toml.bak" /remove:g "Everyone"`}, nil
+	}
+	// html/template writes each quote as &#34;.
+	refused("Windows finding", `config.toml.bak is not offered: Everyone (S-1-1-0) can change it; run icacls &#34;C:\x\config.toml.bak&#34; /remove:g &#34;Everyone&#34;.`)
 	f.s.checkFile = sysx.CheckFile
 
 	// Over 256 KiB.

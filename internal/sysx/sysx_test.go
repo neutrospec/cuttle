@@ -1,7 +1,10 @@
 package sysx
 
 import (
+	"errors"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
@@ -83,22 +86,40 @@ func TestCheckMode(t *testing.T) {
 	}
 }
 
-// TestCheckWindowsStub checks that every rule refuses every file on
-// Windows until M5.2 (design 0011 D2): a private file and a private
-// directory owned by the user fail with the not-implemented text, so a
-// Windows build refuses every configuration rather than accept one
-// unchecked.
-func TestCheckWindowsStub(t *testing.T) {
+// TestCheckWindowsOtherHost checks the Windows decision on a host other
+// than Windows: no descriptor can be read there, so CheckFileFor and
+// CheckPathFor refuse every file and directory under every rule with
+// WindowsOnly, and a missing path is still its own error (design 0011 D2).
+func TestCheckWindowsOtherHost(t *testing.T) {
+	if Host() == Windows {
+		t.Skip("reads real descriptors on Windows; TestPrivateFilesWindows covers it")
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "f")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
 	for _, rule := range []Rule{NoForeignWrite, OwnerOnly, PrivateDir, TrustedOwner} {
-		for _, mode := range []fs.FileMode{0o600, fs.ModeDir | 0o700} {
-			got := check(Windows, fakeInfo{mode}, rule)
-			if got.OK() || got.Kind != PlatformProblem || got.Text != NotImplementedOnWindows {
-				t.Errorf("rule %d, mode %v: %+v", rule, mode, got)
-			}
-			if got.String() != "file security checks are not implemented on Windows yet" {
-				t.Errorf("rule %d: %q", rule, got.String())
+		for _, path := range []string{file, dir} {
+			got, err := CheckPathFor(Windows, path, rule)
+			if err != nil || got != (Problem{Kind: PlatformProblem, Text: WindowsOnly}) {
+				t.Errorf("CheckPathFor(Windows, %s, %d) = %+v, %v", path, rule, got, err)
 			}
 		}
+		if got, err := CheckFileFor(Windows, f, rule); err != nil || got.Text != WindowsOnly || got.OK() {
+			t.Errorf("CheckFileFor(Windows, %d) = %+v, %v", rule, got, err)
+		}
+		if _, err := CheckPathFor(Windows, filepath.Join(dir, "absent"), rule); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("missing path, rule %d: %v", rule, err)
+		}
+	}
+	if WindowsOnly != "Windows file security can be read only on Windows" {
+		t.Errorf("WindowsOnly = %q", WindowsOnly)
 	}
 }
 

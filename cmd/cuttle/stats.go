@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"time"
 
 	"github.com/neutrospec/cuttle/internal/config"
@@ -44,6 +45,12 @@ func (s *serveState) openStats(cfg *config.Config, live *stats.Live) {
 		return
 	}
 	s.stats = st
+	// On Windows the -wal and -shm files inherit the directory's DACL
+	// (design 0011 D5); on darwin DirWarning is always empty.
+	if w := stats.DirWarning(s.paths.Stats.Path); w != "" {
+		s.log.Warn("statistics directory is not private; new statistics files there are readable by other accounts",
+			"path", filepath.Dir(s.paths.Stats.Path), "reason", w)
+	}
 }
 
 // statsRecorder is the recorder the proxy records into, nil without

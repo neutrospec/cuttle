@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/neutrospec/cuttle/internal/sysx"
 	_ "modernc.org/sqlite" // pure Go, no cgo (design 0002 D1)
 )
 
@@ -73,11 +74,12 @@ type Store struct {
 // readerConns bounds the read-only connections.
 const readerConns = 2
 
-// OpenStore opens or creates the database at path with mode 0600, sets the
-// per-connection PRAGMAs, and creates or checks the schema. A database with
-// a newer user_version gives ErrNewerSchema and is left untouched.
+// OpenStore opens or creates the database at path private to the user,
+// sets the per-connection PRAGMAs, and creates or checks the schema. A
+// database with a newer user_version gives ErrNewerSchema and is left
+// untouched.
 func OpenStore(ctx context.Context, path string) (*Store, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := sysx.MkdirAllPrivate(filepath.Dir(path)); err != nil {
 		return nil, err
 	}
 	if err := prepareFile(path); err != nil {
@@ -122,31 +124,50 @@ func openDB(path string, conns int, key, value string) (*sql.DB, error) {
 	return db, nil
 }
 
-// prepareFile creates the database file with mode 0600 before SQLite opens
-// it, so the -wal and -shm files, which SQLite creates with the database
-// file's mode, are 0600 too. An existing file and its -wal and -shm files
-// lose any group and other permissions (design 0006 D1).
+// prepareFile creates the database file private to the user before SQLite
+// opens it, so the -wal and -shm files, which SQLite creates with the
+// database file's mode on darwin, are 0600 too; on Windows they inherit
+// from the directory instead (DirWarning). An existing file and its -wal
+// and -shm files become private: on darwin they lose any group and other
+// permissions (design 0006 D1), and on Windows they get the file DACL after
+// their owner passes the TrustedOwner rule (design 0011 D5); an untrusted
+// owner makes the statistics unavailable with that reason.
 func prepareFile(path string) error {
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	f, err := sysx.OpenPrivate(path, os.O_RDWR|os.O_CREATE)
 	if err != nil {
 		return err
 	}
 	f.Close()
 	for _, p := range []string{path, path + "-wal", path + "-shm"} {
-		fi, err := os.Stat(p)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
+		if err := sysx.MakePrivate(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
-		}
-		if fi.Mode().Perm()&0o077 != 0 {
-			if err := os.Chmod(p, fi.Mode().Perm()&0o700); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
+}
+
+// DirWarning returns why new statistics files in the directory of path
+// may be readable by other accounts, or "": on Windows SQLite creates the
+// -wal and -shm files itself, so they inherit the directory's DACL, and a
+// directory that fails the PrivateDir rule makes cuttle serve log one
+// warning (design 0011 D5). On darwin they take the database file's mode,
+// and it returns "" without a check.
+func DirWarning(path string) string { return dirWarningFor(sysx.Host(), path, sysx.CheckPath) }
+
+// dirWarningFor is DirWarning with platform p's rule and the check passed
+// in.
+func dirWarningFor(p sysx.Platform, path string, check func(string, sysx.Rule) (sysx.Problem, error)) string {
+	if p != sysx.Windows {
+		return ""
+	}
+	pr, err := check(filepath.Dir(path), sysx.PrivateDir)
+	switch {
+	case err != nil:
+		return err.Error()
+	case !pr.OK():
+		return pr.String()
+	}
+	return ""
 }
 
 // migrate creates the schema in a new database and refuses a newer one
