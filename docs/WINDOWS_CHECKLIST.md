@@ -699,4 +699,4 @@ project records the results in its
 | W13 | A10, A20 |
 | W14 | A8 |
 | W15 | B2 |
-| W16 | Not a tester step: the optional Windows CI job of design 0011 D14 |
+| W16 | Not a tester step: the Windows CI job of design 0011 D14 |

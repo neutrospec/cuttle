@@ -54,6 +54,20 @@ A closed task becomes one line under Closed:
 - Next action: implementer — build stage A of design 0010 with R1–R8 and
   R10–R13
 
+### TASK-0030 — Generalize the 0010 deployment description and rebuild unpushed history
+
+- Milestone: none
+- Status: implement
+- Iteration: 1/3
+- Workers: designer, isolated worktree branch
+- Base: the commit that opens this entry
+- Candidate: none
+- Evidence: none
+- Findings: none
+- Next action: designer — generalize the deployment description in 0010
+  and prepare a rebuild of the unpushed history that carries only the
+  generalized text; the orchestrator moves `main` before the next push
+
 ## Closed
 
 The history was rewritten on 2026-11-25 (TASK-0003) to remove local
@@ -65,9 +79,10 @@ rewritten ones.
 - TASK-0028 — Windows support: research 0004 and design 0011 — landed
   `1e6a8b7` (squashed), gates: none @ `cfa1a32` (landed tree differs only
   in tracking records); iteration 3 of 3; the user decided GitHub release
-  assets, no signing, and an outside Windows tester; open user questions
-  0011 Q1–Q4; follow-ups AG-R1–AG-R4 in OI-0006; M5.1 starts after
-  TASK-0029
+  assets, no signing, and an outside Windows tester; on 2026-11-28 the
+  user answered 0011 Q1–Q4: test the draft's zips, build the Windows CI
+  job, attach no macOS binaries, enable immutable releases; follow-ups
+  AG-R1–AG-R4 in OI-0006; M5.1 starts after TASK-0029
 - TASK-0027 — PAC-equivalent gateway routing: design 0010 — landed
   `2bb768d`, gates: none @ `d25e6fd` (landed tree differs only in
   tracking records); iteration 3 of 3; the user answered Q1 (build

@@ -152,7 +152,7 @@ rule.
 | M5.4 — Interface selection unavailable | On Windows, `[[interface]]`, every `interfaces` list, and `bind_private` are configuration errors with one clear message, `cuttle interfaces` says the feature is unavailable, the admin UI hides interface fields and explains why, and the UI says "this PC". Criteria: 0011 H12–H14. |
 | M5.5 — Windows guide | `docs/WINDOWS.md` and the README give installation, console use, the per-user logon task with its 72-hour, battery, and priority settings fixed, upgrade, removal, the gateway's firewall rule, clients, unsigned binaries, and the limits. |
 | M5.6 — Release tooling | A workflow on each tag builds reproducible zips, smoke-tests them on `windows-2025` and `windows-11-arm`, attests them, and creates a draft release; `scripts/release-asset-check` checks the draft's assets for local values, with a binary scan against a baseline, and for the tagged `Main.Version`; the outside tester tests the draft's own zips when design 0011 D15 asks for it, and the user approves publication. A defect in the tagged tree ships as the next patch version. Criteria: 0011 H15–H17. |
-| M5.7 — Windows CI (optional) | `go test -short ./...` runs on both Windows runners after each push to `main`. Criteria: 0011 H18. |
+| M5.7 — Windows CI | `go test -short ./...` runs on both Windows runners after each push to `main`. Criteria: 0011 H18. |
 
 M5 closes when every stage has landed with its evidence, the smoke job
 has passed on both runners, and Part A of the checklist passes on at

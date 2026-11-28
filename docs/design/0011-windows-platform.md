@@ -68,7 +68,7 @@ Windows.
 | Interfaces | Refused with a clear message (D9) | Interface selection after checks W1–W6 (D16) |
 | Background | A console window, or a per-user logon task that the guide documents (D11) | A Windows service, service registration code, the Event Log |
 | Distribution | Zip assets on the GitHub release, built by a workflow (D13) | Scoop, WinGet, MSI, code signing |
-| Evidence | macOS T0 cross-checks and unit tests (D14), the release smoke job (D13), the outside tester (D15) | Windows CI (optional, D14), T1 on Windows |
+| Evidence | macOS T0 cross-checks and unit tests (D14), Windows CI (D14), the release smoke job (D13), the outside tester (D15) | T1 on Windows |
 
 - **Versions.** Windows 11 and Windows 10 22H2. Go needs Windows 10, the
   control socket's AF_UNIX needs 1803, and no Windows Server version is a
@@ -1194,8 +1194,8 @@ The tap's steps do not change and may run alongside them.
 1. Before the tag: `CHANGELOG.md` has the version's section, and the
    commit to tag is on `main` and has passed T0 including the Windows
    cross-checks. Before the first Windows release, the user sets the
-   repository's default workflow permission to read and, if Q4 is
-   accepted, enables immutable releases.
+   repository's default workflow permission to read and enables
+   immutable releases (Q4).
 2. The approved push of `vX.Y.Z`, followed by its post-push
    `scripts/publish-scan` of `origin`, starts `windows-release.yml`. When
    it succeeds, a draft release exists.
@@ -1258,7 +1258,7 @@ test -z "$out"
 - `GOOS=windows go test` is not run on macOS; a Windows test binary needs
   Windows.
 
-**Optional Windows CI** (stage M5.7, the user's decision, Q2):
+**Windows CI** (stage M5.7; the user chose to build it, Q2):
 `.github/workflows/windows-test.yml` on `push` to `main` and on
 `workflow_dispatch`, with the matrix `windows-2025` and `windows-11-arm`:
 Go 1.27.4 pinned, `go vet ./...`, `go build ./...`, and
@@ -1289,8 +1289,8 @@ administrators with UAC off (D5). Socket tests keep their files under
   records the results in the [compatibility matrix](../COMPATIBILITY.md)
   under a new Windows section, and defects become findings of the task
   that owns the code.
-- **The tester tests the draft's own zips** (option (b) of Q1, the
-  recommendation). The tag is pushed, the workflow builds the draft, the
+- **The tester tests the draft's own zips** (option (b) of Q1, which
+  the user chose). The tag is pushed, the workflow builds the draft, the
   asset check passes, and the user sends the draft's zips and
   `SHA256SUMS` to the tester; the draft is published only after Part A
   passes (D13, release procedure steps 3–6). Publishing a draft does not
@@ -1499,7 +1499,7 @@ mocks unless marked otherwise.
 | H15 | `tools/release` writes zips whose entries are exactly `cuttle.exe`, `LICENSE`, and `README.txt` in that order with the commit time; two runs on the same inputs give identical bytes; `SHA256SUMS` lists both zips, sorted; `notes` extracts a sample changelog's section, rewrites relative links to the tag, appends the Windows paragraph, and fails for a missing version. | T0 `TestReleaseZip`, `TestReleaseNotes` |
 | H16 | `tools/release verify` accepts binaries that `build` made at a clean tagged `HEAD` and refuses ones whose `Main.Version` is not the tag, among them a build made before the tag, which carries a pseudo-version; ones built from a dirty tree (`+dirty`, `vcs.modified=true`), without `-trimpath`, with cgo, or for the other architecture. `build` refuses an output directory inside the checkout. `scripts/release-asset-check --dir` passes on assets that `build` made and fails on a planted pattern match in `README.txt`, an extra asset, a wrong `SHA256SUMS` line, an extra zip entry, and a binary with a planted matching string that the baseline lacks; `--published` with a `SHA256SUMS` other than the assets' fails. The D13 binary scan exits 1 for a new text and for an accepted text that occurs in the tree, 0 when every new text is accepted and outside the tree, and 2 for a missing, unreadable, or empty input, an empty or invalid pattern, an unclean tree, a failing baseline build, and scratch copies whose first-pass or `-o` `grep` call is replaced by a command that exits 2; no run that exits 2 prints a pass line. | T1 `TestReleaseVerify`, `TestReleaseAssetCheck` |
 | H17 | After the workflow lands, a `dry_run` dispatch on `main` passes build and smoke on `windows-2025` and `windows-11-arm`, smoke including the refused `S-1-5-11` grant and `stats` `enabled`. At each release, the release job refuses a tag that already has a release, the draft holds exactly the three assets with attestations, the asset check passes on the draft, and after publication it passes with the draft's kept `SHA256SUMS`. | Post-landing and at each release (D13) |
-| H18 | Windows CI, if built: `go test -short ./...` passes on both runners, and every skipped test names its reason. | Post-landing (D14), optional |
+| H18 | Windows CI: `go test -short ./...` passes on both runners, and every skipped test names its reason. | Post-landing (D14) |
 | H19 | Part A of the Windows checklist passes on at least one Windows 11 machine as a standard user, on the draft zips of the first Windows release, before the draft is published, with the results in the compatibility matrix. | T2, manual, outside tester (D15) |
 | H20 | On the M5.1 candidate, the orchestrator runs the D13 binary scan on `GOOS=windows` builds for both architectures, made with `-trimpath -ldflags='-s -w'`, with the `.env` patterns and a clean worktree at the candidate, and records its exit status and distinct-text counts and, for each new text, only its triage case, a generic description, its module or `GOROOT` package, and a count, never the text or the pattern; accepted texts go into `CUTTLE_RELEASE_ACCEPTED_TEXTS` in `.env`. The method is thus proven before a release depends on it. | M5.1, manual, orchestrator |
 
@@ -1517,7 +1517,7 @@ are not released.
 | M5.4 — Interface selection unavailable and wording | Validation, with `bind_private` if stage D of 0010 has landed; `cuttle interfaces`, status and explain, the admin UI, `HostNoun`, the starter's block (D9) | H12, H13, H14 | T0, T1, T2 admin check |
 | M5.5 — Windows guide | `docs/WINDOWS.md` from D10–D12, the README's Windows install section, the changelog | Review against D10–D12 | none (docs) |
 | M5.6 — Release tooling | `tools/release`, `windows-release.yml`, `scripts/release-asset-check` with the binary scan, the release procedure in 0006 D8 and AGENTS.md (D13); one `dry_run` dispatch on `main` after landing | H15, H16, H17 (dry run) | T0, T1; post-landing dry run |
-| M5.7 — Windows CI (optional, Q2) | `windows-test.yml`, Windows forms or skips of Unix-only tests (D14) | H5, H18 | Post-landing |
+| M5.7 — Windows CI (Q2) | `windows-test.yml`, Windows forms or skips of Unix-only tests (D14) | H5, H18 | Post-landing |
 
 M5.1 starts after TASK-0029, stage A of design 0010, has landed,
 because both change `internal/netx` and `internal/config`. M5.1 comes
@@ -1592,15 +1592,20 @@ record in 0006, 0007, and 0008, and the roadmap proposal.
 - **`.env.example`** (M5.1): `CUTTLE_RELEASE_ACCEPTED_TEXTS`, the texts
   that the binary scan's triage accepted, with a placeholder (D13).
 - **Repository settings** (the user, before the first Windows release):
-  the default workflow permission set to read, and immutable releases if
-  Q4 is accepted.
+  the default workflow permission set to read, and immutable releases
+  (Q4).
 - **README.md:** Windows install and limits, pointing to the guide; the
   gate's Windows commands under Development.
 - **GLOSSARY:** "Outside tester", "Stop request", "Private DACL", and
   "Release assets".
 - **COMPATIBILITY.md:** a Windows section at M5 close.
 
-## Open questions for the user
+## Questions for the user
+
+The user answered all four on 2026-11-28: option (b) for Q1, as D15
+describes; yes to Q2, so M5.7 is built; no macOS binaries (Q3); and yes
+to Q4, so immutable releases are enabled before the first Windows
+release. The questions are kept as asked.
 
 - **Q1. How should the first Windows release be tested?** Go stamps the
   release version into the binary from the tag, so a binary built before
@@ -1654,7 +1659,7 @@ record in 0006, 0007, and 0008, and the roadmap proposal.
   defect in the tagged tree costs that version its Windows assets: the
   fix ships as the next patch version (D13, D15).
 - Windows defects surface after landing, through the smoke job, the
-  optional CI job, and the outside tester; the macOS gates only show that
+  CI job, and the outside tester; the macOS gates only show that
   cuttle builds for Windows and that its Windows decisions are right in
   isolation.
 - Unsigned binaries do not run where Smart App Control is on.
