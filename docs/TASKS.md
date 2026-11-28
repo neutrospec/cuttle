@@ -64,12 +64,17 @@ description; no gate reads design records.
   follow-ups AT-R1–AT-R5 in OI-0006
 - TASK-0040 — M5.6 release tooling — landed `d73456e`, gates: T0 T1 @
   `7f35318` (landed tree differs only in tracking records); iteration 2
-  of 3; H17 follows an approved push and dispatch; follow-up AS-R1 in
-  OI-0006
+  of 3; the H17 dry run passed on 2026-11-29 (`windows-release` run
+  46202843327 on `main` at `df9dbc6`: build and smoke passed on both
+  runners, smoke with the `S-1-5-11` grant refused and `stats` `enabled`,
+  attest and release skipped, no release created), and the rest of H17
+  follows at the first tag; follow-up AS-R1 in OI-0006
 - TASK-0039 — M5.7 Windows CI — landed `717fb13`, gates: T0 T1 @ `9ec1bea`,
   T0 on the landed tree, which differs only in documentation and tracking
-  records; iteration 1 of 3; H18 follows an approved push of `main`;
-  follow-ups AR-R1–AR-R5 in OI-0006
+  records; iteration 1 of 3; H18 passed after the push of `main` at
+  `df9dbc6` on 2026-11-29 (`windows-test` run 46181141796: 234 passed,
+  0 failed, and 129 top-level tests skipped on each runner, every skip
+  with its reason); follow-ups AR-R1–AR-R5 in OI-0006
 - TASK-0037 — M5.5 Windows guide — landed `5c9de19`, gates: none @ the landed
   tree (docs only; T0 passes on it); iteration 2 of 3; follow-ups
   AP-R1–AP-R2 and AQ-R1–AQ-R3 in OI-0006, AQ before the first Windows

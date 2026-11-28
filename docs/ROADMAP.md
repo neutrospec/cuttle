@@ -144,7 +144,9 @@ Windows, and the binaries are not signed. Scope (orchestrator,
 registration code, and the gateway role with an administrator's firewall
 rule. Release (user, 2026-11-28): the next release waits until M5 is
 complete and ships design 0010's rule keys together with the first
-Windows assets.
+Windows assets. Repository settings (orchestrator, at the user's request,
+2026-11-29): the default workflow permission of `neutrospec/cuttle` is
+read and immutable releases are enabled.
 
 | Stage | Done when |
 | --- | --- |
