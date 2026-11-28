@@ -41,21 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0041 — Refuse an unusable `XDG_RUNTIME_DIR` in the client commands
-
-- Milestone: M5 (before the release)
-- Status: review
-- Iteration: 1/3
-- Workers: implementer, isolated worktree branch; fresh reviewer
-- Base: `3f31b15`
-- Candidate: `3d8a061` (tree `7d12b12`) on the implementer's branch
-- Evidence: T0 and T1 pass @ `7d12b12`; 204 unchanged-case outputs
-  byte-identical to the base on macOS; 15 mutation proofs caught; the
-  base binary stopped a sandbox instance through the fallback, the
-  candidate refused
-- Findings: none yet
-- Next action: reviewer — review `3d8a061`
-
 ## Closed
 
 The history was rewritten on 2026-11-25 (TASK-0003) to remove local
@@ -72,6 +57,11 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0041 — Refuse an unusable `XDG_RUNTIME_DIR` in the client
+  commands — landed `cfd7401` (one commit onto `main` after TASK-0040, with
+  the checklist A4 wording), gates: T0 T1 @ `2aea6e8`, run on the landed
+  tree; the reviewed tree `7d12b12` passed T0 and T1; iteration 1 of 3;
+  follow-ups AT-R1–AT-R5 in OI-0006
 - TASK-0040 — M5.6 release tooling — landed `d73456e`, gates: T0 T1 @
   `7f35318` (landed tree differs only in tracking records); iteration 2
   of 3; H17 follows an approved push and dispatch; follow-up AS-R1 in
