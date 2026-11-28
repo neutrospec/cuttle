@@ -41,18 +41,31 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0036 — M5.4 interface selection unavailable on Windows, and wording
+### TASK-0037 — M5.5 Windows guide
 
-- Milestone: M5.4
-- Status: review
+- Milestone: M5.5
+- Status: implement
 - Iteration: 1/3
-- Workers: implementer, isolated worktree branch; fresh reviewer
-- Base: `ddf0b78`
-- Candidate: `94be3e2` (tree `7a14ab1`) on the implementer's branch
-- Evidence: T0, T1, and `scripts/admin-check` pass @ `7a14ab1`; 29
-  mutation proofs caught
-- Findings: none yet; AJ-R3 and AM-R1 settled by the candidate
-- Next action: reviewer — review `94be3e2` against design 0011 M5.4
+- Workers: docs, isolated worktree branch
+- Base: the commit that opens this entry
+- Candidate: none
+- Evidence: none
+- Findings: none
+- Next action: docs — write `docs/WINDOWS.md` and the README's Windows
+  section from design 0011 D10–D12
+
+### TASK-0038 — Windows wording in the admin UI and CLI
+
+- Milestone: M5 (before M5.6)
+- Status: implement
+- Iteration: 1/3
+- Workers: implementer, isolated worktree branch
+- Base: the commit that opens this entry
+- Candidate: none
+- Evidence: none
+- Findings: none; AN-R1 and AN-R2 are the scope
+- Next action: implementer — replace the macOS-only texts that Windows
+  shows, without changing macOS output
 
 ## Closed
 
@@ -70,6 +83,10 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0036 — M5.4 interface selection unavailable on Windows, and
+  wording — landed `96622e1`, gates: T0 T1 T2 @ `7a14ab1`, T0 on the landed
+  tree, which differs only in documentation and tracking records;
+  iteration 1 of 3; follow-ups AN-R1–AN-R4 in OI-0006
 - TASK-0035 — M5.3 stop request and shutdown — landed `ca93550` (one commit
   onto `main` after TASK-0034), gates: T0 T1 T2 @ `fcbd1c3`, run on the
   landed tree; the reviewed tree `c1e48ac` passed T0 and T1; iteration 1
