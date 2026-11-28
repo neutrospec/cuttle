@@ -944,11 +944,19 @@ Move resolved items to Closed with their resolving commit or evidence.
     `paths.flavorFor`; production passes `Host()` everywhere. With AN-R4
     in M5.7: either every `…For(p)` uses `OrHost`, or the zero Platform is
     documented as valid only in config and admin.
+  - AP-R1 (from the TASK-0037 review, nit, research first): Smart App
+    Control in Evaluation can turn itself On later, after which unsigned
+    cuttle and its logon task stop starting; research 0004 does not cover
+    it. Confirm, then add it to the guide's unsigned-binaries section.
+  - AP-R2 (nit, research first): the guide and 0011 D11 say revocation
+    fetches do not go through cuttle; research 0004 §12 infers that with
+    the system proxy pointing at cuttle they arrive as plain `http://`
+    requests. Settle the wording with the research.
 - Next action: orchestrator — include the open items (V5, V8, V11, V12, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AG-R3, AI-R1–AI-R3, AJ-R2, AJ-R4–AJ-R6, AK-R2
   (the `makePrivate` half), AK-R3–AK-R5, AL-R1–AL-R3, AM-R2, AN-R4,
-  and AO-R1–AO-R2) in the
+  AO-R1–AO-R2, and AP-R1–AP-R2) in the
   briefs of the stages they affect; the producer closes each item with
   the commit that settles it. TASK-0038 settled AN-R1–AN-R3;
   TASK-0036 settled AJ-R3 and AM-R1;
