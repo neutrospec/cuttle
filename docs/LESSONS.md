@@ -610,3 +610,14 @@ removes entries. Append new entries at the end, oldest first.
 - What to do instead: search the whole directory with `/usr/bin/grep -rl
   '<func>' <module>/lib`, then read the file whose `//go:build` line
   matches the target.
+
+### 2026-11-28 — reviewer — a stale `Main.Version` at a tag and `GOPROXY=off`
+
+- Task: TASK-0040 review, rebuilding release zips at a scratch tag.
+- Attempts: 2.
+- What failed: a build at the tag stamped a pseudo-version; the cause was
+  taken to be the module cache in general.
+- What to do instead: Go 1.27.4 reuses a cached pseudo-version for a
+  commit only with `GOPROXY=off` (`cmd/go/internal/modfetch/cache.go:480`,
+  `readDiskStatByHash`). Check `GOPROXY` first; a fresh `GOMODCACHE`, or
+  any proxy other than `off`, avoids it.

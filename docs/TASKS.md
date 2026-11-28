@@ -44,19 +44,36 @@ A closed task becomes one line under Closed:
 ### TASK-0040 — M5.6 release tooling
 
 - Milestone: M5.6
-- Status: review
-- Iteration: 1/3
-- Workers: implementer, isolated worktree branch; fresh reviewer
+- Status: implement
+- Iteration: 2/3
+- Workers: implementer, isolated worktree branch
 - Base: `4482de2`
-- Candidate: `583c665` (tree `ad1f694`) on the implementer's branch
-- Evidence: T0 and T1 pass @ `ad1f694`; `actionlint` passes; two scratch
-  builds at a scratch tag are byte-identical; 24 mutation proofs caught;
+- Candidate: `583c665` (tree `ad1f694`), approved with non-blocking
+  findings
+- Evidence: T0, T1, and `actionlint` pass @ `ad1f694`; the reviewer's two
+  scratch builds were byte-identical and 6 more mutations were killed;
   H17 waits for an approved push and dispatch
-- Findings: a local rehearsal reached the installed service's control
-  socket through a too-long sandbox `XDG_RUNTIME_DIR` (status read, stop
-  answered 404, service unchanged); LESSONS entry committed
-- Next action: reviewer — review `583c665` against design 0011 D13 and
-  D15
+- Findings: release-safety items taken in this round: the attestation
+  command's claim, `--published` requiring an immutable release, a
+  dispatch guard for `main`, the setup-go pin, the smoke job's
+  architecture check, the `GH_TOKEN` scope, and the job digest binding
+- Next action: implementer — integrate onto `main` and fix those items;
+  then a re-check
+
+### TASK-0041 — Refuse an unusable `XDG_RUNTIME_DIR` in the client commands
+
+- Milestone: M5 (before the release)
+- Status: implement
+- Iteration: 1/3
+- Workers: implementer, isolated worktree branch
+- Base: the commit that opens this entry
+- Candidate: none
+- Evidence: none
+- Findings: from TASK-0040: a set but unusable `XDG_RUNTIME_DIR` makes
+  `cuttle stop`, `status`, and `reload` fall back to the default control
+  socket, which can belong to another instance
+- Next action: implementer — make the client commands refuse, and serve
+  run without the socket, when the variable is set but unusable
 
 ## Closed
 
