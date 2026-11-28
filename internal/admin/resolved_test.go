@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/neutrospec/cuttle/internal/config"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // resolvedPageConfig has an upstream rule by name and the gateway's
@@ -301,7 +302,7 @@ func TestRuleNamedLookup(t *testing.T) {
 // fileDoc returns the model of a configuration text.
 func fileDoc(t *testing.T, text string) *config.Doc {
 	t.Helper()
-	d, _, r := config.DocOf([]byte(text), "config.toml")
+	d, _, r := config.DocOfFor([]byte(text), "config.toml", sysx.Darwin)
 	if d == nil {
 		t.Fatalf("invalid file: %v", r.Errors)
 	}

@@ -8,10 +8,13 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 func TestWriterRotatesBeforeLimit(t *testing.T) {
@@ -33,7 +36,7 @@ func TestWriterRotatesBeforeLimit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if fi.Size() > 1000 || fi.Mode().Perm() != 0o600 {
+		if fi.Size() > 1000 || !private(t, filepath.Join(filepath.Dir(path), name), fi, sysx.OwnerOnly, 0o600) {
 			t.Errorf("%s: size %d mode %v", name, fi.Size(), fi.Mode())
 		}
 	}
@@ -41,9 +44,25 @@ func TestWriterRotatesBeforeLimit(t *testing.T) {
 		t.Errorf(".6 exists")
 	}
 	fi, _ := os.Stat(filepath.Dir(path))
-	if fi.Mode().Perm() != 0o700 {
+	if !private(t, filepath.Dir(path), fi, sysx.PrivateDir, 0o700) {
 		t.Errorf("dir mode %v", fi.Mode())
 	}
+}
+
+// private reports whether the file at path, whose status is fi, is
+// private to the user: with mode perm on darwin, and on Windows, which has
+// no modes, with the rule that replaces it (design 0011 D5).
+func private(t *testing.T, path string, fi fs.FileInfo, rule sysx.Rule, perm fs.FileMode) bool {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		return fi.Mode().Perm() == perm
+	}
+	pr, err := sysx.CheckPath(path, rule)
+	if err != nil || !pr.OK() {
+		t.Logf("%s: %v %v", path, pr, err)
+		return false
+	}
+	return true
 }
 
 func TestLoggerFormat(t *testing.T) {

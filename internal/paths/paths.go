@@ -77,7 +77,7 @@ var (
 )
 
 func flavorFor(p sysx.Platform) flavor {
-	if p.GOOS == sysx.Windows.GOOS {
+	if p.OrHost().GOOS == sysx.Windows.GOOS {
 		return windowsFlavor
 	}
 	return darwinFlavor

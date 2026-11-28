@@ -5,8 +5,9 @@ and 3).
 
 **Windows** — [0011 D14](0011-windows-platform.md#d14-gates) (proposed,
 TASK-0028) adds Windows cross-builds, `go vet`, and dependency checks to
-the D7 T0 commands, proposes an optional Windows CI job that runs after
-pushes to `main`, and adds the outside tester's
+the D7 T0 commands, a Windows CI job that runs after pushes to `main`
+(the D1 layer, built in M5.7, TASK-0039, which also links the Windows test
+binaries in T0), and the outside tester's
 [checklist](../WINDOWS_CHECKLIST.md) at M5 close; T1 and T2 stay on
 macOS.
 
@@ -37,6 +38,7 @@ and the client checks at M1 and M3 close.
 | Binary | Tests that build `./cmd/cuttle` and run it as a process: first run, CLI, control socket, signals | T1 |
 | Client | Headless Chrome and curl against cuttle binaries and `tools/mockenv` at M1 close; Chrome, Safari, and curl at M3 close | T2 |
 | Performance | Throughput, latency, and resource measurements | T3 |
+| Windows CI | The unit tests (`go test -short`) with `go vet` and `go build` on Windows Server 2025 (amd64) and Windows 11 on Arm64, through `.github/workflows/windows-test.yml` after a push to `main` ([0011 D14](0011-windows-platform.md#d14-gates), TASK-0039) | Evidence after landing |
 
 Integration and binary tests call `testing.Short()` and skip under `-short`.
 
@@ -205,6 +207,7 @@ out=$(git ls-files '*.pem' '*.key' '*.crt' '*.p12')
 test -z "$out"
 deps=$(mktemp)
 wdeps=$(mktemp)
+wtest=$(mktemp -d)
 go list -deps ./cmd/cuttle >"$deps"
 rc=0
 grep -E 'internal/testenv|^golang\.org/x/net/' "$deps" || rc=$?
@@ -215,6 +218,8 @@ CGO_ENABLED=0 go build -o /dev/null ./cmd/cuttle
 for arch in amd64 arm64; do
 	GOOS=windows GOARCH=$arch CGO_ENABLED=0 go build ./...
 	GOOS=windows GOARCH=$arch go vet ./...
+	GOOS=windows GOARCH=$arch CGO_ENABLED=0 go test -c -o "$wtest/$arch/" ./...
+	rm -rf "${wtest:?}/$arch"
 done
 GOOS=windows GOARCH=amd64 go list -deps ./cmd/cuttle >"$wdeps"
 rc=0
@@ -245,10 +250,13 @@ The last block, the Windows cross-checks of
 [0011 D14](0011-windows-platform.md#d14-gates) since M5.1 (TASK-0032),
 builds and vets every package for windows/amd64 and windows/arm64 without
 cgo. `go vet` type-checks the test files as well, so every test compiles
-for Windows; `tools/mockenv` is darwin-only and drops out there. The
-Windows `cmd/cuttle` then gets the same dependency and cgo checks.
-`GOOS=windows go test` does not run on macOS, because a Windows test
-binary needs Windows.
+for Windows; `tools/mockenv` is darwin-only and drops out there. Since
+M5.7 (TASK-0039), `go test -c` also links every package's Windows test
+binary for both architectures into a temporary directory that the gate
+removes, so a test that type-checks but does not link fails T0 rather than
+the Windows CI job. The Windows `cmd/cuttle` then gets the same dependency
+and cgo checks. `GOOS=windows go test` does not run on macOS, because a
+Windows test binary needs Windows; the Windows CI layer of D1 runs them.
 
 T1:
 

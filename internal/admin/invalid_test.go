@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/neutrospec/cuttle/internal/testenv"
 )
 
 const fileErrorsBanner = "The configuration file has errors, so the configuration pages are read-only."
@@ -101,6 +103,7 @@ func TestAdminInvalidFile(t *testing.T) {
 
 	// A file that cannot be read: its own banner, and 409 for a text
 	// review.
+	testenv.SkipOnWindows(t, "os.Chmod 0000 sets only the read-only attribute on Windows, so the file stays readable")
 	if err := os.Chmod(f.be.path, 0o000); err != nil {
 		t.Fatal(err)
 	}

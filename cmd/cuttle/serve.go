@@ -103,8 +103,9 @@ func prepareServe(lookup env, cfgFlag string, stderr io.Writer) (*serveState, er
 }
 
 // prepareServeFor is prepareServe with platform pf's starter file and
-// validation.
+// validation; the zero Platform is sysx.Host().
 func prepareServeFor(pf sysx.Platform, lookup env, cfgFlag string, stderr io.Writer) (*serveState, error) {
+	pf = pf.OrHost()
 	p, err := paths.Resolve(lookup)
 	if err != nil {
 		return nil, err
@@ -427,12 +428,12 @@ func crashPath(p paths.Paths) string { return filepath.Join(filepath.Dir(p.Log.P
 // interface selection; and none elsewhere, so that no monitor runs and the
 // self address class refreshes every 10 s (design 0011 D9). Validation has
 // then refused every definition, which the proxy could not start without
-// a source.
+// a source. The zero Platform is sysx.Host().
 func interfaceSourceFor(p sysx.Platform, injected iface.Source, log *slog.Logger) iface.Source {
 	switch {
 	case injected != nil:
 		return injected
-	case !p.InterfaceSelection:
+	case !p.OrHost().InterfaceSelection:
 		return nil
 	}
 	return iface.System{Logger: log}

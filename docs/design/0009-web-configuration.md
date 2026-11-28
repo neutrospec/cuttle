@@ -134,7 +134,7 @@ where macOS says `this Mac`. The Live page has no Interface column, and
 the Connect hint says "all addresses together" without interfaces. The
 restart line of the banner and the toast reads "Restart cuttle (`cuttle
 stop`, then start it again) to use the new values.", the forms' footers
-name Ctrl-Enter where macOS names Command-Enter, and the disabled sign-in
+name Ctrl+Enter where macOS names Command-Enter, and the disabled sign-in
 page asks for an owner-only access list where macOS asks for mode 0600
 (TASK-0038).
 

@@ -14,6 +14,7 @@ import (
 	"github.com/neutrospec/cuttle/internal/logx"
 	"github.com/neutrospec/cuttle/internal/netx"
 	"github.com/neutrospec/cuttle/internal/stats"
+	"github.com/neutrospec/cuttle/internal/sysx"
 	"github.com/neutrospec/cuttle/internal/testenv"
 )
 
@@ -253,7 +254,7 @@ func TestBindPrivate(t *testing.T) {
 func TestReloadBindPrivate(t *testing.T) {
 	with := bindConfig(`["eth-a", "eth-b"]`, true)
 	without := bindConfig(`["eth-a", "eth-b"]`, false)
-	cfg, r := config.Parse([]byte(with), "test.toml")
+	cfg, r := config.ParseFor([]byte(with), "test.toml", sysx.Darwin)
 	if cfg == nil {
 		t.Fatalf("config: %v", r.Err())
 	}

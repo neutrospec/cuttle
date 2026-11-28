@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/neutrospec/cuttle/internal/config"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // TestIssueFieldMap checks the key-path mapping of design 0009 D7 (W5):
@@ -78,7 +79,7 @@ func TestIssueFieldMap(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, r := config.Parse(data, p)
+		_, r := config.ParseFor(data, p, sysx.Darwin)
 		for _, is := range append(slices.Clone(r.Errors), r.Warnings...) {
 			if strings.HasPrefix(is.Msg, "TOML syntax") {
 				continue // a syntax error names the parser's last key; text ops list it by line
@@ -97,7 +98,7 @@ func TestIssueFieldMap(t *testing.T) {
 	t.Logf("%d issues from %d samples", seen, len(paths))
 
 	// A rule form: the edited rule is the second of the candidate.
-	doc, _, _ := config.DocOf([]byte(exampleConfig), "x")
+	doc, _, _ := config.DocOfFor([]byte(exampleConfig), "x", sysx.Darwin)
 	rep := &config.Report{
 		Errors: []config.Issue{
 			{Key: "rule[2].domains[2]", Msg: `"*.x" is not a domain`},

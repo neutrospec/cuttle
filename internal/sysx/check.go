@@ -121,7 +121,7 @@ func CheckPath(path string, rule Rule) (Problem, error) { return CheckPathFor(Ho
 // of the callers' wording and refusals: the darwin decision on Windows finds
 // no owner, and the Windows decision on darwin refuses with WindowsOnly.
 func CheckFileFor(p Platform, f *os.File, rule Rule) (Problem, error) {
-	if p.GOOS == Windows.GOOS {
+	if p.OrHost().GOOS == Windows.GOOS {
 		return windowsCheckFile(f, rule)
 	}
 	fi, err := f.Stat()
@@ -134,7 +134,7 @@ func CheckFileFor(p Platform, f *os.File, rule Rule) (Problem, error) {
 
 // CheckPathFor is CheckPath with platform p's decision, as CheckFileFor.
 func CheckPathFor(p Platform, path string, rule Rule) (Problem, error) {
-	if p.GOOS == Windows.GOOS {
+	if p.OrHost().GOOS == Windows.GOOS {
 		return windowsCheckPath(path, rule)
 	}
 	fi, err := os.Stat(path)

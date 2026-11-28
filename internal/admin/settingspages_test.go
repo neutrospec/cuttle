@@ -9,12 +9,13 @@ import (
 	"time"
 
 	"github.com/neutrospec/cuttle/internal/config"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // docOf returns the model of a valid file.
 func docOf(t *testing.T, text string) *config.Doc {
 	t.Helper()
-	d, _, r := config.DocOf([]byte(text), "x")
+	d, _, r := config.DocOfFor([]byte(text), "x", sysx.Darwin)
 	if d == nil {
 		t.Fatalf("invalid file: %v\n%s", r.Errors, text)
 	}

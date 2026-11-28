@@ -31,14 +31,15 @@ var (
 	}
 	windowsWording = wording{
 		restart:      "Restart cuttle (`cuttle stop`, then start it again) to use the new values.",
-		reviewKey:    "Ctrl-Enter",
+		reviewKey:    "Ctrl+Enter",
 		passwordRule: "have an owner-only access list",
 	}
 )
 
-// wordingFor returns platform p's texts.
+// wordingFor returns platform p's texts; the zero Platform is
+// sysx.Host().
 func wordingFor(p sysx.Platform) wording {
-	if p.GOOS == sysx.Windows.GOOS {
+	if p.OrHost().GOOS == sysx.Windows.GOOS {
 		return windowsWording
 	}
 	return darwinWording

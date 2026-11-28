@@ -10,6 +10,7 @@ import (
 
 	"github.com/neutrospec/cuttle/internal/config"
 	"github.com/neutrospec/cuttle/internal/stats"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // routeForm loads Route a host for host and returns its form as a
@@ -61,7 +62,7 @@ action = "block"
 `
 	p.write(withPorts)
 	p.f.be.mu.Lock()
-	p.f.be.cfg, _, _ = config.Load(p.f.be.path)
+	p.f.be.cfg, _, _ = config.LoadFor(p.f.be.path, sysx.Darwin)
 	p.f.be.mu.Unlock()
 
 	// Route… on the three traffic pages, returning to the page.

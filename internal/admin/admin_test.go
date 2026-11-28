@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/neutrospec/cuttle/internal/sysx"
+	"github.com/neutrospec/cuttle/internal/testenv"
 )
 
 const (
@@ -62,10 +64,12 @@ func newFixture(t *testing.T, withPassword bool) *fixture {
 }
 
 // newFixtureAt is newFixture for a server whose browsers reach it at
-// listen.
+// listen. Its validation and wording are darwin's on every host, so that
+// the tests that expect interface selection also pass on Windows (OI-0006
+// AN-R4); the operating-system calls stay the host's.
 func newFixtureAt(t *testing.T, withPassword bool, listen string) *fixture {
 	t.Helper()
-	return newFixtureOn(t, withPassword, listen, sysx.Platform{})
+	return newFixtureOn(t, withPassword, listen, sysx.Darwin)
 }
 
 // newFixtureOn is newFixtureAt for a server with platform p's validation
@@ -491,13 +495,18 @@ func TestAdminNoPassword(t *testing.T) {
 	f.setPassword(testPassword)
 	disable := map[string]func(){
 		"missing": func() { os.Remove(f.pwPath) },
-		"0644":    func() { os.Chmod(f.pwPath, 0o644) },
+		"0644":    func() { testenv.LetOthersRead(t, f.pwPath, 0o644) },
 		"0400":    func() { os.Chmod(f.pwPath, 0o400) },
 		"invalid": func() { os.WriteFile(f.pwPath, []byte("$argon2id$v=19$m=19456,t=2,p=1$AAAA$BBBB\n"), 0o600) },
 		"bcrypt": func() {
 			os.WriteFile(f.pwPath, []byte("$2b$10$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234\n"), 0o600)
 		},
 		"dir": func() { os.Remove(f.pwPath); os.Mkdir(f.pwPath, 0o700) },
+	}
+	if runtime.GOOS == "windows" {
+		// A mode that is too strict has no Windows form: the OwnerOnly
+		// rule refuses only access for other accounts (design 0011 D5).
+		delete(disable, "0400")
 	}
 	for name, fn := range disable {
 		os.RemoveAll(f.pwPath)
@@ -826,11 +835,11 @@ func TestAdminSessionEnd(t *testing.T) {
 		if !b.signedIn() {
 			t.Fatal("login failed")
 		}
-		os.Chmod(f.pwPath, 0o644)
+		testenv.LetOthersRead(t, f.pwPath, 0o644)
 		if b.signedIn() {
 			t.Fatal("alive after the password file became 0644")
 		}
-		os.Chmod(f.pwPath, 0o600)
+		testenv.MakePrivateAgain(t, f.pwPath)
 		if b.signedIn() {
 			t.Fatal("an ended session came back")
 		}

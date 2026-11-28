@@ -84,6 +84,7 @@ var windowsExample = regexp.MustCompile(`(?m)^interfaces = .*\n|\[\[interface\]\
 // statistics name no interface.
 func (f *fixture) withExampleOn(p sysx.Platform) {
 	f.t.Helper()
+	p = p.OrHost()
 	text := exampleConfig
 	if !p.InterfaceSelection {
 		text = windowsExample

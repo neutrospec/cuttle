@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/neutrospec/cuttle/internal/config"
+	"github.com/neutrospec/cuttle/internal/testenv"
 )
 
 const newPassword = "a new and longer passphrase"
@@ -103,9 +104,8 @@ func TestAdminPasswordChange(t *testing.T) {
 	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/account" {
 		t.Fatalf("change: %d %q:\n%s", res.StatusCode, res.Header.Get("Location"), body)
 	}
-	fi, err := os.Stat(f.pwPath)
-	if err != nil || fi.Mode().Perm() != 0o600 || !strings.HasPrefix(readFile(t, f.pwPath), "$argon2id$v=19$m=19456,t=2,p=1$") {
-		t.Fatalf("password file: %v %v %q", err, fi.Mode(), readFile(t, f.pwPath))
+	if !testenv.CheckPrivateFile(t, f.pwPath) || !strings.HasPrefix(readFile(t, f.pwPath), "$argon2id$v=19$m=19456,t=2,p=1$") {
+		t.Fatalf("password file %q", readFile(t, f.pwPath))
 	}
 	if f.s.backoff.failures != 0 {
 		t.Errorf("the shared failure count stayed %d", f.s.backoff.failures)
@@ -174,6 +174,7 @@ func (b *browser) login2(pw string) {
 // stays signed in. A directory with mode 0300 allows the rename but not
 // the open of the directory.
 func TestPasswordWriteNotSynced(t *testing.T) {
+	testenv.SkipOnWindows(t, testenv.NoDirSyncFailure)
 	if os.Geteuid() == 0 {
 		t.Skip("root opens any directory")
 	}

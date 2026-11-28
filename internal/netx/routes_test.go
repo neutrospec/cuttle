@@ -9,7 +9,6 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -356,7 +355,7 @@ func TestDialBindPrivate(t *testing.T) {
 	// Every attempt fails over, so the whole plan runs.
 	for _, ifn := range []string{"", "eth-a", "eth-b"} {
 		for _, a := range n.names["office.example"] {
-			n.set(ifn, a.String(), syscall.ENETUNREACH)
+			n.set(ifn, a.String(), PlatformErrno(ErrClassNetUnreachable))
 		}
 	}
 	dl := &Dialer{Network: n, Timeout: 2 * time.Second, Stagger: 10 * time.Millisecond, AttemptTimeout: 500 * time.Millisecond,

@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,6 +37,15 @@ const (
 	SessionCookie = "cuttle_session"
 	LoginCookie   = "cuttle_login"
 )
+
+// staticTypes are the media types of the files under /static/. They are
+// fixed rather than taken from mime.TypeByExtension, which on Windows
+// reads the registry, where .js or .css may name another type.
+var staticTypes = map[string]string{
+	".css": "text/css; charset=utf-8",
+	".js":  "text/javascript; charset=utf-8",
+	".svg": "image/svg+xml",
+}
 
 // maxFormBytes bounds the body of the login and logout forms.
 const maxFormBytes = 16 << 10
@@ -221,6 +231,9 @@ func New(opt Options) *Server {
 		if strings.HasSuffix(r.URL.Path, "/") {
 			http.NotFound(w, r) // no directory listings
 			return
+		}
+		if t, ok := staticTypes[path.Ext(r.URL.Path)]; ok {
+			w.Header().Set("Content-Type", t)
 		}
 		files.ServeHTTP(w, r)
 	})

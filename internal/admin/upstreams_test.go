@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/neutrospec/cuttle/internal/config"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // upstreamForm loads the upstream editor at path and returns its form.
@@ -106,7 +107,7 @@ func TestAdminUpstreams(t *testing.T) {
 	}
 	p.apply(body)
 	body = p.review(with(p.upstreamForm("/upstreams/lab"), "ifaces", "system"), http.StatusOK)
-	if nd, _, _ := config.DocOf([]byte(applyForm(t, body).Get("text")), "x"); nd.Upstreams[1].Interfaces.Set {
+	if nd, _, _ := config.DocOfFor([]byte(applyForm(t, body).Get("text")), "x", sysx.Darwin); nd.Upstreams[1].Interfaces.Set {
 		t.Error("System routing kept the interface list")
 	}
 
@@ -116,7 +117,7 @@ func TestAdminUpstreams(t *testing.T) {
 		t.Errorf("rename summary: %s", s)
 	}
 	cand := applyForm(t, body).Get("text")
-	nd, _, _ := config.DocOf([]byte(cand), "x")
+	nd, _, _ := config.DocOfFor([]byte(cand), "x", sysx.Darwin)
 	if nd == nil || nd.Proxy.Default != "upstream:lab-b" || nd.Rules[3].Action != "upstream:lab-b" || strings.Contains(cand, "upstream:lab\"") {
 		t.Fatalf("rename candidate:\n%s", cand)
 	}
@@ -128,7 +129,7 @@ func TestAdminUpstreams(t *testing.T) {
 	}
 
 	// A delete of an upstream in use is refused with its users.
-	d, _, _ := config.DocOf([]byte(p.file()), "x")
+	d, _, _ := config.DocOfFor([]byte(p.file()), "x", sysx.Darwin)
 	g, _ := d.Upstream("gateway")
 	del := newFormFrom(p.f.s.ops[opUpstreamDelete], upstreamValues(g), "gateway", config.Digest([]byte(p.file())), "/upstreams")
 	post := urlValues(del.Hidden())
@@ -172,7 +173,7 @@ func TestAdminUpstreams(t *testing.T) {
 		j := i + strings.Index(noUps[i:], "\n\n") + 2
 		noUps = noUps[:i] + noUps[j:]
 	}
-	if cfg, r := config.Parse([]byte(noUps), "x"); cfg == nil {
+	if cfg, r := config.ParseFor([]byte(noUps), "x", sysx.Darwin); cfg == nil {
 		t.Fatalf("sample without upstreams: %v", r.Errors)
 	}
 	p.write(noUps)

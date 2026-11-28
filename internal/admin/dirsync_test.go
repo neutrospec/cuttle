@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/neutrospec/cuttle/internal/testenv"
 )
 
 // TestAdminSettingsDirSync checks OI-0006 U-R1 (design 0009 W14) on the
@@ -15,6 +17,7 @@ import (
 // could not be synced. A configuration directory with mode 0300 allows the
 // renames but not the open of the directory.
 func TestAdminSettingsDirSync(t *testing.T) {
+	testenv.SkipOnWindows(t, testenv.NoDirSyncFailure)
 	if os.Geteuid() == 0 {
 		t.Skip("root opens any directory")
 	}

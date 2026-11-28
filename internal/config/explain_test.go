@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/neutrospec/cuttle/internal/policy"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // explainConfig has a rule of each kind for TestExplain: a direct rule
@@ -65,12 +66,12 @@ action = "block"
 // allow_direct, a rule's interface list, and the literal-address
 // verdicts, which read "refused" with their class.
 func TestExplain(t *testing.T) {
-	cfg, r := Parse([]byte(explainConfig), "explain.toml")
+	cfg, r := ParseFor([]byte(explainConfig), "explain.toml", sysx.Darwin)
 	if cfg == nil {
 		t.Fatalf("invalid sample: %v", r.Errors)
 	}
 	direct := strings.Replace(explainConfig, "ports = [443]", "ports = [443]\nallow_direct = true\ndefault = \"direct\"", 1)
-	remoteDirect, r := Parse([]byte(direct), "direct.toml")
+	remoteDirect, r := ParseFor([]byte(direct), "direct.toml", sysx.Darwin)
 	if remoteDirect == nil {
 		t.Fatalf("invalid sample: %v", r.Errors)
 	}
@@ -145,7 +146,7 @@ func TestReservedNewName(t *testing.T) {
 		"upstream":  "name = \"t\"\n[proxy]\ndefault = \"upstream:new\"\n[[upstream]]\nname = \"new\"\naddress = \"192.0.2.1:3128\"\ndisclosure = \"via\"\n",
 		"interface": "name = \"t\"\n[proxy]\ndefault = \"direct\"\n[[interface]]\nname = \"new\"\ndevice = \"en7\"\n",
 	} {
-		_, r := Parse([]byte(text), "x.toml")
+		_, r := ParseFor([]byte(text), "x.toml", sysx.Darwin)
 		found := false
 		for _, e := range r.Errors {
 			if e.Key == kind+"[1].name" && strings.Contains(e.Msg, "is reserved for the admin UI's page that adds one") {

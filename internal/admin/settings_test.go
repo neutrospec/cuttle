@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/neutrospec/cuttle/internal/config"
+	"github.com/neutrospec/cuttle/internal/testenv"
 )
 
 var baseRE = regexp.MustCompile(`name="base" value="([0-9a-f]{64})"`)
@@ -218,9 +219,7 @@ func TestAdminSettingsForm(t *testing.T) {
 		t.Errorf(".bak %q", bak)
 	}
 	for _, p := range []string{f.be.path, f.be.path + ".bak"} {
-		if fi, _ := os.Stat(p); fi.Mode().Perm() != 0o600 {
-			t.Errorf("%s: mode %v", p, fi.Mode())
-		}
+		testenv.CheckPrivateFile(t, p)
 	}
 	if f.be.reloadCount() != 1 || f.be.Config().Proxy.Default.String() != "block" {
 		t.Errorf("reload: %d, default %v", f.be.reloadCount(), f.be.Config().Proxy.Default)

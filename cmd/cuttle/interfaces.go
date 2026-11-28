@@ -33,8 +33,10 @@ const interfacesUnavailable = "interface selection is not available on Windows; 
 // configuration's definitions, reading the system directly without a
 // running service (design 0008 D15). It never runs another program. Where
 // p has no interface selection it parses its flags, as usage errors still
-// exit 2, and then fails without reading anything (design 0011 D9).
+// exit 2, and then fails without reading anything (design 0011 D9). The
+// zero Platform is sysx.Host().
 func cmdInterfaces(p sysx.Platform, args []string, lookup env, stdout, stderr io.Writer) int {
+	p = p.OrHost()
 	fl := newFlags("interfaces", stderr)
 	allUsage := "list every interface, lo0 and utun included"
 	if !p.InterfaceSelection {

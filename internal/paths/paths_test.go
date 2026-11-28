@@ -21,6 +21,9 @@ func envMap(m map[string]string) func(string) (string, bool) {
 // against design 0006 D1, and the runtime directory fallback to $TMPDIR
 // (P1). It uses only temporary directories and never the real home.
 func TestPaths(t *testing.T) {
+	if sysx.Host() == sysx.Windows {
+		t.Skip("not on Windows: the darwin rules on real directories need HOME, /tmp, and mode bits; TestPathsWindows covers the Windows rules")
+	}
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
 	tmpdir := filepath.Join(root, "tmp")

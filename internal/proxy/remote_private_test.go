@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/neutrospec/cuttle/internal/config"
+	"github.com/neutrospec/cuttle/internal/sysx"
 	"github.com/neutrospec/cuttle/internal/testenv"
 )
 
@@ -233,7 +234,7 @@ func TestRemotePrivateReach(t *testing.T) {
 
 	// Turning allow_direct off always validates and revokes the flagged
 	// rules at once.
-	cfg, r := config.Parse([]byte(fmt.Sprintf(remotePrivateConfig, "false", "block")), "test.toml")
+	cfg, r := config.ParseFor([]byte(fmt.Sprintf(remotePrivateConfig, "false", "block")), "test.toml", sysx.Darwin)
 	if cfg == nil {
 		t.Fatalf("allow_direct = false: %v", r.Err())
 	}

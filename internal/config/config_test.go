@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/neutrospec/cuttle/internal/policy"
+	"github.com/neutrospec/cuttle/internal/testenv"
 )
 
 // expectation is one header line of a sample file:
@@ -261,6 +263,15 @@ func TestCheckFileSecurity(t *testing.T) {
 	if err := CheckFileSecurity(path); err != nil {
 		t.Fatalf("0600: %v", err)
 	}
+	if runtime.GOOS == "windows" {
+		// No modes: write for Everyone is the Windows form of a group- or
+		// other-writable file (design 0011 D5).
+		refusal := testenv.LetOthersWrite(t, path, 0)
+		if err := CheckFileSecurity(path); !errors.Is(err, ErrInsecureFile) || !strings.Contains(err.Error(), refusal) {
+			t.Errorf("write for Everyone: %v", err)
+		}
+		return
+	}
 	for _, mode := range []os.FileMode{0o620, 0o602, 0o660} {
 		if err := os.Chmod(path, mode); err != nil {
 			t.Fatal(err)
@@ -277,9 +288,26 @@ func TestCheckFileSecurity(t *testing.T) {
 	}
 }
 
+// statOpen returns the status of the file at path read from an open
+// handle.
+func statOpen(t *testing.T, path string) os.FileInfo {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fi
+}
+
 // TestAtomicWrite checks design 0004 D7 (K7).
 func TestAtomicWrite(t *testing.T) {
 	t.Run("concurrent reader", func(t *testing.T) {
+		testenv.SkipOnWindows(t, "os.ReadFile opens without delete sharing on Windows, so a reader that never pauses blocks the replace (design 0011 D6)")
 		dir := t.TempDir()
 		path := filepath.Join(dir, "config.toml")
 		a := bytes.Repeat([]byte("a"), 200<<10)
@@ -348,6 +376,12 @@ func TestAtomicWrite(t *testing.T) {
 			t.Fatal(err)
 		}
 		before, _ := os.Stat(target)
+		if runtime.GOOS == "windows" {
+			// os.Stat reads a Windows file's ID only when os.SameFile
+			// needs it, by then from the replaced file; an open file's
+			// Stat reads it at once.
+			before = statOpen(t, target)
+		}
 		if err := WriteAtomic(link, []byte("new"), WriteOptions{ExpectSHA256: Digest([]byte("old")), Backup: true}); err != nil {
 			t.Fatal(err)
 		}
@@ -355,7 +389,7 @@ func TestAtomicWrite(t *testing.T) {
 		if err != nil || fi.Mode()&os.ModeSymlink == 0 {
 			t.Fatalf("link replaced: %v %v", fi, err)
 		}
-		if dest, _ := os.Readlink(link); dest != "../dotfiles/cuttle.toml" {
+		if dest, _ := os.Readlink(link); dest != filepath.FromSlash("../dotfiles/cuttle.toml") {
 			t.Errorf("link now points to %q", dest)
 		}
 		after, _ := os.Stat(target)
@@ -371,11 +405,10 @@ func TestAtomicWrite(t *testing.T) {
 		if _, err := os.Stat(link + ".bak"); err == nil {
 			t.Errorf(".bak written beside the link")
 		}
-		if after.Mode().Perm() != 0o600 {
-			t.Errorf("mode %v", after.Mode())
-		}
+		testenv.CheckPrivateFile(t, target)
 		// A temporary file is created beside the target, not the link: make
-		// the link's directory read-only and write again.
+		// the link's directory read-only and write again. On Windows the
+		// directory stays writable, and the write passes either way.
 		if err := os.Chmod(cfgdir, 0o500); err != nil {
 			t.Fatal(err)
 		}
@@ -410,6 +443,7 @@ func TestAtomicWrite(t *testing.T) {
 	})
 
 	t.Run("failure leaves target", func(t *testing.T) {
+		testenv.SkipOnWindows(t, "a 0500 directory that cannot be written; "+testenv.UnixModes)
 		dir := t.TempDir()
 		path := filepath.Join(dir, "config.toml")
 		if err := os.WriteFile(path, []byte("keep"), 0o600); err != nil {
@@ -434,6 +468,7 @@ func TestAtomicWrite(t *testing.T) {
 // previous content. A directory with mode 0300 allows the renames but not
 // the open.
 func TestAtomicWriteDirSync(t *testing.T) {
+	testenv.SkipOnWindows(t, testenv.NoDirSyncFailure)
 	if os.Geteuid() == 0 {
 		t.Skip("root opens any directory")
 	}
@@ -494,14 +529,10 @@ func TestEnsureStarter(t *testing.T) {
 		t.Fatalf("EnsureStarter: %v %v", wrote, err)
 	}
 	for _, d := range []string{filepath.Join(root, "xdg"), filepath.Join(root, "xdg", "cuttle")} {
-		fi, err := os.Stat(d)
-		if err != nil || fi.Mode().Perm() != 0o700 {
-			t.Errorf("%s: %v %v", d, fi.Mode(), err)
-		}
+		testenv.CheckPrivateDir(t, d)
 	}
-	fi, err := os.Stat(path)
-	if err != nil || fi.Mode().Perm() != 0o600 {
-		t.Fatalf("file mode %v %v", fi.Mode(), err)
+	if !testenv.CheckPrivateFile(t, path) {
+		t.FailNow()
 	}
 	first, _ := os.ReadFile(path)
 	wrote, err = EnsureStarter(path)
@@ -519,6 +550,7 @@ func TestEnsureStarter(t *testing.T) {
 // ErrNotSynced for the caller's warning. A directory with mode 0300
 // allows the rename but not the open of the directory.
 func TestEnsureStarterNotSynced(t *testing.T) {
+	testenv.SkipOnWindows(t, testenv.NoDirSyncFailure)
 	if os.Geteuid() == 0 {
 		t.Skip("root opens any directory")
 	}

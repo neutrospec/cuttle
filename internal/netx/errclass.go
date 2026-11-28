@@ -87,7 +87,7 @@ var (
 
 // errnoTable returns the platform's table.
 func errnoTable(p sysx.Platform) []errnoEntry {
-	if p.GOOS == sysx.Windows.GOOS {
+	if p.OrHost().GOOS == sysx.Windows.GOOS {
 		return winsockErrnos
 	}
 	return darwinErrnos

@@ -5,15 +5,28 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+// skipNoDirSync skips the calling test on Windows, where neither cause
+// of a failed directory sync exists: a mode of 0300 does not keep a
+// directory from being opened, and sysx.SyncDir does nothing (design 0011
+// D6), so no write reports ErrNotSynced.
+func skipNoDirSync(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("not on Windows: a 0300 directory that cannot be opened for its sync; sysx.SyncDir does nothing on Windows (design 0011 D6)")
+	}
+}
 
 // TestWritesNotSynced checks OI-0006 Z-R4 on the command line: when the
 // directory sync after the rename fails, cuttle admin passwd and cuttle
 // init succeed with a warning, because the file is in place. A directory
 // with mode 0300 allows the rename but not the open of the directory.
 func TestWritesNotSynced(t *testing.T) {
+	skipNoDirSync(t)
 	if os.Geteuid() == 0 {
 		t.Skip("root opens any directory")
 	}
@@ -50,6 +63,7 @@ func TestWritesNotSynced(t *testing.T) {
 // serve treat the file as written, log the warning, and go on to load it,
 // as init does (OI-0006 Z-R4).
 func TestServeStarterNotSynced(t *testing.T) {
+	skipNoDirSync(t)
 	if os.Geteuid() == 0 {
 		t.Skip("root opens any directory")
 	}

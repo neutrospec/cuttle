@@ -186,9 +186,10 @@ var (
 		connect:  "Name lookup and connect, all addresses and interfaces together; 100ms to 10m.",
 		liveHead: `<th>Source</th><th>Interface</th><th class="n">Age</th>`,
 	}
+	// html/template writes the plus sign of Ctrl+Enter as &#43;.
 	windowsTexts = platformTexts{
 		restart:  "Restart cuttle (<code>cuttle stop</code>, then start it again) to use the new values.",
-		review:   "Nothing is written until you apply the review. Ctrl-Enter reviews.",
+		review:   "Nothing is written until you apply the review. Ctrl&#43;Enter reviews.",
 		rule:     "The password file must have an owner-only access list and belong to the user that runs\ncuttle.",
 		connect:  "Name lookup and connect, all addresses together; 100ms to 10m.",
 		liveHead: `<th>Source</th><th class="n">Age</th>`,

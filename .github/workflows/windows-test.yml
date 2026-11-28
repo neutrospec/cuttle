@@ -1,0 +1,87 @@
+# Windows CI of design 0011 D14 (docs/design/0011-windows-platform.md):
+# vet, build, and the short tests on Windows Server 2025 (amd64) and
+# Windows 11 on Arm64, with the pinned Go. It runs after a push to main and
+# on demand; its result is evidence after landing (criterion H18).
+name: windows-test
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      # The setup-go toolchain only, never a download that go.mod asks for.
+      GOTOOLCHAIN: local
+      # The Windows binaries are built without cgo (design 0011 D1); the
+      # race detector, which needs cgo, is not used (D14).
+      CGO_ENABLED: "0"
+    steps:
+      # The tests compare files byte for byte with LF line endings.
+      - name: Check out with LF line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27.4"
+          cache: false
+
+      # Socket tests keep their files under %TEMP% on C:, because the
+      # images' D: drive moves to ReFS on 2026-11-30 and AF_UNIX there is
+      # unverified (D14). The tests get a directory there that only the
+      # runner's account, SYSTEM, and Administrators can reach, as the
+      # private directory rules of D5 expect of a profile's temporary
+      # directory (assumption V1, which the Windows checklist's W7 checks).
+      - name: Private temporary directory on drive C
+        run: |
+          if (-not $env:TEMP.StartsWith('C:\', [StringComparison]::OrdinalIgnoreCase)) {
+            throw "TEMP is not on C: ($env:TEMP)"
+          }
+          icacls $env:TEMP
+          $dir = Join-Path $env:TEMP 'cuttle-test'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          icacls $dir /inheritance:r /grant:r "*${sid}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"
+          if ($LASTEXITCODE -ne 0) { throw "icacls failed with $LASTEXITCODE" }
+          icacls $dir
+          "TEMP=$dir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "TMP=$dir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Go version and environment
+        run: |
+          go version
+          go env GOOS GOARCH CGO_ENABLED GOTOOLCHAIN GOCACHE
+          echo "TEMP=$env:TEMP"
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go build
+        run: go build ./...
+
+      # The tests without -race (D14), with the skip list and its reasons at
+      # the end of the log and in the job summary.
+      - name: go test
+        run: go run ./tools/testsummary go test -short -count=1 -json ./...

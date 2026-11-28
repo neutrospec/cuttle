@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // macInSample finds hardware addresses in the sample files in every form
@@ -84,7 +86,7 @@ func TestConfigInterfaces(t *testing.T) {
 		if want[0].kind != "want" {
 			t.Fatalf("%s: invalid sample with %q", path, want[0].kind)
 		}
-		cfg, r := Parse(data, path)
+		cfg, r := ParseFor(data, path, sysx.Darwin)
 		if cfg != nil || len(r.Errors) == 0 {
 			t.Errorf("%s: accepted", path)
 			continue
@@ -95,7 +97,7 @@ func TestConfigInterfaces(t *testing.T) {
 	}
 	for _, path := range warn {
 		want, data := readExpectations(t, path)
-		cfg, r := Parse(data, path)
+		cfg, r := ParseFor(data, path, sysx.Darwin)
 		if cfg == nil || len(r.Errors) > 0 {
 			t.Errorf("%s: rejected:\n%s", path, issues(r.Errors))
 			continue
@@ -106,7 +108,7 @@ func TestConfigInterfaces(t *testing.T) {
 
 	// Two upstreams with one address and different names and lists pass.
 	data, _ := os.ReadFile(valid[0])
-	cfg, r := Parse(data, valid[0])
+	cfg, r := ParseFor(data, valid[0], sysx.Darwin)
 	if cfg == nil {
 		t.Fatalf("%s: rejected:\n%s", valid[0], issues(r.Errors))
 	}
@@ -136,13 +138,13 @@ func TestConfigInterfaces(t *testing.T) {
 	}
 
 	// interface_demotion = "0s" disables demotion.
-	cfg, r = Parse([]byte("name = \"cuttle-test\"\n[proxy]\ndefault = \"direct\"\ninterface_demotion = \"0s\"\n"), "zero.toml")
+	cfg, r = ParseFor([]byte("name = \"cuttle-test\"\n[proxy]\ndefault = \"direct\"\ninterface_demotion = \"0s\"\n"), "zero.toml", sysx.Darwin)
 	if cfg == nil || cfg.Proxy.InterfaceDemotion != 0 {
 		t.Errorf("demotion 0s: %v", r.Err())
 	}
 
 	// Other syntax messages keep their position and the parser's text.
-	_, r = Parse([]byte("name = \"cuttle-test\"\n[proxy]\ndefault = direct\n"), "plain.toml")
+	_, r = ParseFor([]byte("name = \"cuttle-test\"\n[proxy]\ndefault = direct\n"), "plain.toml", sysx.Darwin)
 	if len(r.Errors) != 1 || r.Errors[0].Line != 3 || r.Errors[0].Key != "proxy.default" ||
 		!strings.HasPrefix(r.Errors[0].Msg, "TOML syntax: ") || r.Errors[0].Msg == interfaceSyntaxHint {
 		t.Errorf("plain syntax error: %v", issues(r.Errors))
@@ -177,7 +179,7 @@ func TestConfigEchoesOperatorText(t *testing.T) {
 		{head + "\"00:00:5e:00:53:23\" = 1\n", "proxy.00:00:5e:00:53:23", "unknown key"},
 		{head + "[notes]\nadapter = 00-00-5e-00-53-10\n", "notes.adapter", "TOML syntax: "},
 	} {
-		_, r := Parse([]byte(c.text), "echo.toml")
+		_, r := ParseFor([]byte(c.text), "echo.toml", sysx.Darwin)
 		found := false
 		for _, is := range r.Errors {
 			if is.Key == c.key && strings.Contains(is.Msg, c.want) {
@@ -189,8 +191,9 @@ func TestConfigEchoesOperatorText(t *testing.T) {
 		}
 	}
 	// A repeated pattern keeps the rule names and the pattern as written.
-	_, r := Parse([]byte(head+"[[rule]]\nname = \"0123456789ab\"\ndomains = [\"00-00-5e-00-53-29.example\"]\naction = \"direct\"\n"+
-		"[[rule]]\nname = \"b\"\ndomains = [\"00-00-5e-00-53-29.example\"]\naction = \"block\"\n"), "echo.toml")
+	_, r := ParseFor([]byte(head+"[[rule]]\nname = \"0123456789ab\"\ndomains = [\"00-00-5e-00-53-29.example\"]\naction = \"direct\"\n"+
+		"[[rule]]\nname = \"b\"\ndomains = [\"00-00-5e-00-53-29.example\"]\naction = \"block\"\n"), "echo.toml", sysx.Darwin)
+
 	if len(r.Warnings) != 1 || !strings.Contains(r.Warnings[0].Msg, `"00-00-5e-00-53-29.example" repeats rule "0123456789ab"`) {
 		t.Errorf("repeat warning: %s", issues(r.Warnings))
 	}

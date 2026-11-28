@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/neutrospec/cuttle/internal/config"
+	"github.com/neutrospec/cuttle/internal/sysx"
 	"github.com/neutrospec/cuttle/internal/testenv"
 )
 
@@ -193,7 +194,7 @@ func (s *screens) rowOrder() string {
 // fileRules returns the names of the file's rules in order.
 func (s *screens) fileRules() string {
 	s.t.Helper()
-	d, _, r := config.DocOf([]byte(readFile(s.t, s.f.be.path)), "x")
+	d, _, r := config.DocOfFor([]byte(readFile(s.t, s.f.be.path)), "x", sysx.Darwin)
 	if d == nil {
 		s.t.Fatalf("invalid file: %v", r.Errors)
 	}
@@ -466,7 +467,7 @@ func TestAdminScreensRules(t *testing.T) {
 	s.click(`#rule-form [data-primary]`)
 	s.wait("the review", `document.getElementById("review-dialog").open && document.querySelector("#review-dialog .summary")`)
 	s.apply()
-	if d, _, _ := config.DocOf([]byte(readFile(t, s.f.be.path)), "x"); d == nil || strings.Join(d.Rules[0].Interfaces.V, ",") != "eth-a,wifi" {
+	if d, _, _ := config.DocOfFor([]byte(readFile(t, s.f.be.path)), "x", sysx.Darwin); d == nil || strings.Join(d.Rules[0].Interfaces.V, ",") != "eth-a,wifi" {
 		t.Errorf("rule interfaces after apply: %+v", d.Rules[0].Interfaces)
 	}
 	s.clean("rule interface list")

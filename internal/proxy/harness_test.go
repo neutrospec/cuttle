@@ -19,6 +19,7 @@ import (
 	"github.com/neutrospec/cuttle/internal/config"
 	"github.com/neutrospec/cuttle/internal/logx"
 	"github.com/neutrospec/cuttle/internal/stats"
+	"github.com/neutrospec/cuttle/internal/sysx"
 	"github.com/neutrospec/cuttle/internal/testenv"
 )
 
@@ -161,7 +162,7 @@ func (e *env) start(cfgText string, opt envOptions) {
 	t := e.t
 	t.Helper()
 	n := e.net
-	cfg, r := config.Parse([]byte(cfgText), "test.toml")
+	cfg, r := config.ParseFor([]byte(cfgText), "test.toml", sysx.Darwin)
 	if cfg == nil {
 		t.Fatalf("config: %v", r.Err())
 	}
@@ -470,7 +471,7 @@ func byTarget(t *testing.T, ds []map[string]string, kind, target string) map[str
 
 func mustParse(t *testing.T, text string) *config.Config {
 	t.Helper()
-	cfg, r := config.Parse([]byte(text), "test.toml")
+	cfg, r := config.ParseFor([]byte(text), "test.toml", sysx.Darwin)
 	if cfg == nil {
 		t.Fatalf("config: %v", r.Err())
 	}

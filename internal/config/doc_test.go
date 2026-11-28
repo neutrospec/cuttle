@@ -11,6 +11,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 var updateGolden = flag.Bool("update", false, "rewrite the golden files of the canonical form")
@@ -30,7 +32,7 @@ func validSamples(t testing.TB) map[string][]byte {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if cfg, _ := Parse(data, p); cfg != nil {
+			if cfg, _ := ParseFor(data, p, sysx.Darwin); cfg != nil {
 				out[p] = data
 			}
 		}
@@ -56,12 +58,12 @@ func sameConfig(a, b *Config) bool {
 // fidelity.
 func checkCanonical(t *testing.T, name string, data []byte) {
 	t.Helper()
-	doc, cfg, r := DocOf(data, name)
+	doc, cfg, r := DocOfFor(data, name, sysx.Darwin)
 	if doc == nil {
 		t.Fatalf("%s: DocOf refused a file that Parse accepts:\n%s", name, issues(r.Errors))
 	}
 	enc := doc.Encode()
-	doc2, cfg2, r2 := DocOf(enc, name)
+	doc2, cfg2, r2 := DocOfFor(enc, name, sysx.Darwin)
 	if doc2 == nil {
 		t.Fatalf("%s: the canonical form is invalid:\n%s\n%s", name, issues(r2.Errors), enc)
 	}
@@ -106,7 +108,7 @@ func FuzzCanonical(f *testing.F) {
 	starter, _ := Starter()
 	f.Add(starter)
 	f.Fuzz(func(t *testing.T, data []byte) {
-		if cfg, _ := Parse(data, "fuzz"); cfg == nil {
+		if cfg, _ := ParseFor(data, "fuzz", sysx.Darwin); cfg == nil {
 			return
 		}
 		checkCanonical(t, "fuzz", data)
@@ -122,7 +124,7 @@ func TestCanonicalGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, _, r := DocOf(data, "handwritten.toml")
+	doc, _, r := DocOfFor(data, "handwritten.toml", sysx.Darwin)
 	if doc == nil {
 		t.Fatalf("handwritten.toml:\n%s", issues(r.Errors))
 	}
@@ -227,7 +229,7 @@ func TestCanonicalEscaping(t *testing.T) {
 	// Through DocOf, with a valid note.
 	note := `say "hi" \ 東京 # 🦑`
 	src := "name = \"cuttle-test\"\n[proxy]\ndefault = \"direct\"\n[[rule]]\nname = \"x\"\nnote = '" + note + "'\nhosts = [\"x.example\"]\naction = \"block\"\n"
-	doc, _, r := DocOf([]byte(src), "note.toml")
+	doc, _, r := DocOfFor([]byte(src), "note.toml", sysx.Darwin)
 	if doc == nil {
 		t.Fatalf("note.toml:\n%s", issues(r.Errors))
 	}
@@ -275,7 +277,7 @@ func TestNoteValidation(t *testing.T) {
 			{"newline", "note = \"\"\"secret\nhere\"\"\"\n", "contains a control character", "secret"},
 			{"integer", "note = 12345\n", "must be a string, not an integer", "12345"},
 		} {
-			cfg, r := Parse([]byte(build(kind, c.line)), "note.toml")
+			cfg, r := ParseFor([]byte(build(kind, c.line)), "note.toml", sysx.Darwin)
 			if c.msg == "" {
 				if cfg == nil {
 					t.Errorf("%s, %s: refused:\n%s", kind, c.name, issues(r.Errors))
@@ -292,7 +294,7 @@ func TestNoteValidation(t *testing.T) {
 		}
 	}
 	// note is not a key of the other tables.
-	if cfg, r := Parse([]byte(head+"note = \"x\"\n"), "note.toml"); cfg != nil || r.Errors[0].Key != "proxy.note" {
+	if cfg, r := ParseFor([]byte(head+"note = \"x\"\n"), "note.toml", sysx.Darwin); cfg != nil || r.Errors[0].Key != "proxy.note" {
 		t.Errorf("proxy.note: %v", r.Err())
 	}
 }
@@ -310,7 +312,7 @@ func TestNoteSyntaxError(t *testing.T) {
 		{"interface, unquoted", head + "[[interface]]\nname = \"eth-a\"\nnote = secretword\n"},
 		{"inline rule", head + "rule = [{name = \"x\", note = secretword}]\n"},
 	} {
-		_, r := Parse([]byte(c.text), "note.toml")
+		_, r := ParseFor([]byte(c.text), "note.toml", sysx.Darwin)
 		// Under [[interface]] the interface hint, as fixed, comes first.
 		want := noteSyntaxHint
 		if strings.HasPrefix(c.name, "interface") {
@@ -320,7 +322,7 @@ func TestNoteSyntaxError(t *testing.T) {
 			t.Errorf("%s: %s", c.name, issues(r.Errors))
 		}
 	}
-	_, r := Parse([]byte(head+"[[rule]]\nname = secretword\n"), "x.toml")
+	_, r := ParseFor([]byte(head+"[[rule]]\nname = secretword\n"), "x.toml", sysx.Darwin)
 	if len(r.Errors) != 1 || r.Errors[0].Msg == noteSyntaxHint || !strings.HasPrefix(r.Errors[0].Msg, "TOML syntax: ") {
 		t.Errorf("a syntax error outside a note: %s", issues(r.Errors))
 	}

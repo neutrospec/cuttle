@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/neutrospec/cuttle/internal/config"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // TestAdminDraftConflict checks each row of the concurrency table of
@@ -58,7 +59,7 @@ func TestAdminDraftConflict(t *testing.T) {
 		t.Error("the review does not carry the base")
 	}
 	p.apply(body)
-	d, _, _ := config.DocOf([]byte(p.file()), "x")
+	d, _, _ := config.DocOfFor([]byte(p.file()), "x", sysx.Darwin)
 	if r, _ := d.Rule("restricted"); r.Note.V != "theirs" || len(r.Domains.V) != 3 {
 		t.Errorf("after apply: %+v", r)
 	}
@@ -209,7 +210,7 @@ func TestAdminFieldStateRoundTrip(t *testing.T) {
 	p.write(remoteConfig)
 	want := func(body string, ports bool) {
 		t.Helper()
-		d, _, r := config.DocOf([]byte(applyForm(t, body).Get("text")), "x")
+		d, _, r := config.DocOfFor([]byte(applyForm(t, body).Get("text")), "x", sysx.Darwin)
 		if d == nil {
 			t.Fatalf("candidate invalid: %v", r.Errors)
 		}
@@ -272,7 +273,7 @@ func TestAdminFieldStateRoundTrip(t *testing.T) {
 	}
 	body = p.review(with(start, "ports", "default", "ports_list", "8080", "sources", "10.8.0.0/24", "max", "64"), http.StatusOK)
 	want(body, false)
-	if d, _, _ := config.DocOf([]byte(applyForm(t, body).Get("text")), "x"); d.Remote.Ports.Set {
+	if d, _, _ := config.DocOfFor([]byte(applyForm(t, body).Get("text")), "x", sysx.Darwin); d.Remote.Ports.Set {
 		t.Errorf("Default kept ports: %+v", d.Remote.Ports)
 	}
 	// "These ports" with an empty list is a form error.

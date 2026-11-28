@@ -20,10 +20,15 @@ import (
 )
 
 // shortDir returns a fresh 0700 directory under /tmp, so socket paths stay
-// far below the Unix limit (design 0007 D4).
+// far below the Unix limit (design 0007 D4). On Windows, which has no /tmp,
+// it is under %TEMP%, on C: on the CI runners (design 0011 D14).
 func shortDir(t *testing.T) string {
 	t.Helper()
-	d, err := os.MkdirTemp("/tmp", "cuttle-")
+	base := "/tmp"
+	if sysx.Host() == sysx.Windows {
+		base = ""
+	}
+	d, err := os.MkdirTemp(base, "cuttle-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,6 +93,9 @@ func TestListenRefuses(t *testing.T) {
 	})
 
 	t.Run("directory mode 0755", func(t *testing.T) {
+		if sysx.Host() == sysx.Windows {
+			t.Skip("not on Windows: os.Chmod 0755 does not change a DACL; TestListenWindows covers a directory that grants Users read access")
+		}
 		dir := filepath.Join(shortDir(t), "cuttle")
 		os.Mkdir(dir, 0o755)
 		os.Chmod(dir, 0o755)

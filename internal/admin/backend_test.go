@@ -14,6 +14,7 @@ import (
 	"github.com/neutrospec/cuttle/internal/control"
 	"github.com/neutrospec/cuttle/internal/iface"
 	"github.com/neutrospec/cuttle/internal/stats"
+	"github.com/neutrospec/cuttle/internal/sysx"
 	"github.com/neutrospec/cuttle/internal/testenv"
 )
 
@@ -80,7 +81,7 @@ func newFakeBackend(t *testing.T) *fakeBackend {
 	if err := os.WriteFile(b.path, []byte(fakeConfig), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg, _, err := config.Load(b.path)
+	cfg, _, err := config.LoadFor(b.path, sysx.Darwin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +123,9 @@ func (b *fakeBackend) Stats() *stats.Stats {
 	return b.st
 }
 
-// Reload loads the file as cuttle serve does and keeps the result.
+// Reload loads the file as cuttle serve does and keeps the result. It
+// validates as darwin does on every host, as newFixtureAt's pages do
+// (OI-0006 AN-R4).
 func (b *fakeBackend) Reload() (control.ReloadResult, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -138,7 +141,7 @@ func (b *fakeBackend) Reload() (control.ReloadResult, bool) {
 		b.lastErr = err.Error()
 		return res, false
 	}
-	cfg, r, err := config.Load(b.path)
+	cfg, r, err := config.LoadFor(b.path, sysx.Darwin)
 	if err != nil {
 		for _, e := range r.Errors {
 			res.Errors = append(res.Errors, e.String())

@@ -111,9 +111,10 @@ var usageNoInterfaces = []string{
 `,
 }
 
-// usageFor returns platform p's command list.
+// usageFor returns platform p's command list; the zero Platform is
+// sysx.Host(), as everywhere a Platform is taken.
 func usageFor(p sysx.Platform) string {
-	if p.InterfaceSelection {
+	if p.OrHost().InterfaceSelection {
 		return usage
 	}
 	return strings.NewReplacer(usageNoInterfaces...).Replace(usage)
@@ -132,8 +133,10 @@ func run(args []string, lookup env, stdout, stderr io.Writer) int {
 
 // runFor is run with platform p's validation, starter file, and interface
 // commands (design 0011 D9), so that tests on macOS run the Windows forms;
-// the operating-system calls stay the host's.
+// the operating-system calls stay the host's. The zero Platform is
+// sysx.Host().
 func runFor(p sysx.Platform, args []string, lookup env, stdout, stderr io.Writer) int {
+	p = p.OrHost()
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usageFor(p))
 		return exitUsage

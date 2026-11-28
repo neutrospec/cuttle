@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/neutrospec/cuttle/internal/config"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // TestAddOpReservedNames checks OI-0006 AA-R5: a form op whose field is
@@ -113,7 +114,7 @@ func TestAdminApplyAfterReviewAgain(t *testing.T) {
 	if res := p.apply(body); res.Header.Get("Location") != "/rules/restricted" {
 		t.Errorf("apply after Review again returns to %q", res.Header.Get("Location"))
 	}
-	d, _, _ := config.DocOf([]byte(p.file()), "x")
+	d, _, _ := config.DocOfFor([]byte(p.file()), "x", sysx.Darwin)
 	if r, _ := d.Rule("restricted"); r.Note.V != "mine" {
 		t.Errorf("the edit is missing: %+v", r)
 	}

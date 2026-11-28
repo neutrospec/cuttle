@@ -11,7 +11,8 @@ import "runtime"
 // Platform describes the target where cuttle's behavior differs (design
 // 0011 D2). Validation, the CLI, the admin UI, path resolution, and error
 // classification take a Platform wherever they differ; tests pass Darwin or
-// Windows.
+// Windows. Every function that takes a Platform reads the zero Platform as
+// Host() (OrHost; OI-0006 AN-R2, AO-R2).
 type Platform struct {
 	// GOOS is "darwin" or "windows".
 	GOOS string
@@ -33,9 +34,9 @@ var (
 // Host returns the platform cuttle runs on.
 func Host() Platform { return hostFor(runtime.GOOS) }
 
-// OrHost returns p, or Host() for the zero Platform: the validation of
-// internal/config and the pages of internal/admin read a zero Platform as
-// the platform cuttle runs on (OI-0006 AN-R2).
+// OrHost returns p, or Host() for the zero Platform, which every function
+// that takes a Platform reads as the platform cuttle runs on (OI-0006
+// AN-R2, AO-R2).
 func (p Platform) OrHost() Platform {
 	if p == (Platform{}) {
 		return Host()

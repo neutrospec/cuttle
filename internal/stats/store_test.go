@@ -6,12 +6,16 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // clock is an injected clock.
@@ -112,12 +116,21 @@ func TestStoreSchema(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if fi.Mode().Perm() != 0o600 {
+		if runtime.GOOS == "windows" {
+			// No modes: the OwnerOnly rule replaces 0600 (design 0011
+			// D5); -wal and -shm inherit the directory's private DACL.
+			if pr, err := sysx.CheckPath(p, sysx.OwnerOnly); err != nil || !pr.OK() {
+				t.Errorf("%s: %v %v", filepath.Base(p), pr, err)
+			}
+		} else if fi.Mode().Perm() != 0o600 {
 			t.Errorf("%s: mode %04o", filepath.Base(p), fi.Mode().Perm())
 		}
 	}
-	fi, _ := os.Stat(filepath.Dir(path))
-	if fi.Mode().Perm() != 0o700 {
+	if runtime.GOOS == "windows" {
+		if pr, err := sysx.CheckPath(filepath.Dir(path), sysx.PrivateDir); err != nil || !pr.OK() {
+			t.Errorf("directory: %v %v", pr, err)
+		}
+	} else if fi, _ := os.Stat(filepath.Dir(path)); fi.Mode().Perm() != 0o700 {
 		t.Errorf("directory mode %04o", fi.Mode().Perm())
 	}
 
@@ -127,8 +140,34 @@ func TestStoreSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Closed before the temporary directory is removed, which Windows
+	// refuses while SQLite holds the files open.
+	defer s.Close()
 	if rows, _ := s.Rows(ctx); len(rows) != 1 {
 		t.Errorf("reopened: %+v", rows)
+	}
+}
+
+// TestDSN checks the SQLite URI of both platforms: a darwin path as it is,
+// and a Windows path with slashes and a leading slash before the drive, so
+// that SQLite reads file:///C:/... rather than a URI authority (design 0011
+// D4).
+func TestDSN(t *testing.T) {
+	q := url.Values{}
+	q.Add("_pragma", "busy_timeout(5000)")
+	for _, c := range []struct {
+		path    string
+		windows bool
+		want    string
+	}{
+		{"/Users/u/.local/state/cuttle/stats.db", false, "file:///Users/u/.local/state/cuttle/stats.db?_pragma=busy_timeout%285000%29"},
+		{`C:\Users\u v\AppData\Local\cuttle\stats.db`, true, "file:///C:/Users/u%20v/AppData/Local/cuttle/stats.db?_pragma=busy_timeout%285000%29"},
+		{`C:\Users\RUNNER~1\AppData\Local\Temp\x#y\stats.db`, true, "file:///C:/Users/RUNNER~1/AppData/Local/Temp/x%23y/stats.db?_pragma=busy_timeout%285000%29"},
+		{`\\server\share\cuttle\stats.db`, true, "file:////server/share/cuttle/stats.db?_pragma=busy_timeout%285000%29"},
+	} {
+		if got := dsnFor(c.path, q, c.windows); got != c.want {
+			t.Errorf("dsnFor(%q, %v) = %q, want %q", c.path, c.windows, got, c.want)
+		}
 	}
 }
 

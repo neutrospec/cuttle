@@ -16,7 +16,11 @@ refusal treats a `bind_private` of any value and an `interface` value
 that is not a non-empty array, which pages lose their interface parts
 and how a form save keeps the interface keys and timings, and named its
 landed interfaces. M5.5 (TASK-0037) wrote the
-[Windows guide](../WINDOWS.md) from D10–D12.
+[Windows guide](../WINDOWS.md) from D10–D12. M5.7 (TASK-0039) added the
+Windows CI job and the link of the Windows test binaries in T0, stated
+how the job prints its skip list and keeps its temporary files private
+on C: (D14), made the zero Platform the host's in every function that
+takes one, and named its landed interfaces.
 
 ## Context
 
@@ -596,7 +600,7 @@ every platform the drain of [0006 D6][d6-6].
   | Text | macOS | Windows |
   | --- | --- | --- |
   | Restart line of the restart banner and a save's toast | Restart with `brew services restart cuttle` to use the new values. | Restart cuttle (`cuttle stop`, then start it again) to use the new values. |
-  | Review shortcut of the settings forms and Advanced | Command-Enter reviews. | Ctrl-Enter reviews. |
+  | Review shortcut of the settings forms and Advanced | Command-Enter reviews. | Ctrl+Enter reviews. |
   | Password file rule on the disabled sign-in page | must have mode 0600 | must have an owner-only access list |
   | Live page | an Interface column | no Interface column |
   | Connect hint | all addresses and interfaces together | all addresses together |
@@ -1268,10 +1272,14 @@ runner.
 ```sh
 # next to the existing deps=$(mktemp), whose trap now removes both files:
 wdeps=$(mktemp)
-trap 'rm -f "$deps" "$wdeps"' EXIT
+wtest=$(mktemp -d) # M5.7
+trap 'rm -f "$deps" "$wdeps"; rm -rf "$wtest"' EXIT
 for arch in amd64 arm64; do
 	GOOS=windows GOARCH=$arch CGO_ENABLED=0 go build ./...
 	GOOS=windows GOARCH=$arch go vet ./...
+	# M5.7:
+	GOOS=windows GOARCH=$arch CGO_ENABLED=0 go test -c -o "$wtest/$arch/" ./...
+	rm -rf "${wtest:?}/$arch"
 done
 GOOS=windows GOARCH=amd64 go list -deps ./cmd/cuttle >"$wdeps"
 rc=0
@@ -1285,6 +1293,10 @@ test -z "$out"
   Windows (D2). The existing `trap` gains `$wdeps` rather than being
   replaced, so `$deps` is still removed, and the capture rules of
   0007 D7 apply.
+- Since M5.7, `go test -c` also links every package's Windows test binary
+  for both architectures, which the Windows CI job then runs, so a test
+  that type-checks but does not link fails T0 on macOS. The binaries go to
+  a temporary directory that the gate removes after each architecture.
 - The unit tests of the Windows logic are untagged and run in the
   existing `go test -short ./...` on macOS.
 - T0 applies to every change that touches Go code, as today. T1 and T2
@@ -1307,6 +1319,52 @@ windows/amd64 and does not exist on windows/arm64. The runners are
 administrators with UAC off (D5). Socket tests keep their files under
 `%TEMP%` on `C:`, because the images' `D:` drive moves to ReFS on
 2026-11-30 and AF_UNIX there is unverified.
+
+As built in M5.7 (TASK-0039):
+
+- **Hygiene.** `actions/checkout` and `actions/setup-go` are pinned to
+  full commit SHAs with their versions in comments, `permissions:
+  contents: read`, no secrets, `persist-credentials: false`,
+  `cache: false`, a concurrency group per ref, a 30-minute timeout, and
+  `fail-fast: false`, so one runner's failure does not hide the other's
+  result. `GOTOOLCHAIN=local` and `CGO_ENABLED=0` match the release build
+  (D13).
+- **Checkout.** `core.autocrlf` is false before the checkout, because the
+  tests compare files and golden samples byte for byte with LF endings.
+- **Temporary files.** The job fails unless `%TEMP%` is on `C:`, prints
+  its DACL, and points `TEMP` and `TMP` at a subdirectory whose protected
+  DACL grants full access to the runner's account, SYSTEM, and
+  Administrators only. Tests that write a configuration with
+  `os.WriteFile` into `t.TempDir()` then see the inherited DACL that V1
+  expects of a profile; V1 itself stays with W7.
+- **Skip list.** `go run ./tools/testsummary go test -short -count=1
+  -json ./...` runs the tests and prints each package's result and the
+  output of each failed test as they come, and at the end the totals and
+  every skipped test and subtest with the lines it logged, in the log and
+  in the job summary. It exits 1 when `go test` fails, a test or package
+  fails, or no test ran.
+- **Windows forms and skips.** Tests that need interface selection pass
+  `sysx.Darwin`, since the zero Platform and the host functions (`Parse`,
+  `Load`, `DocOf`, `run`, `prepareServe`, `admin.New`) give Windows
+  validation there; every function that takes a Platform reads the zero
+  value as `Host()` (OI-0006 AN-R4, AO-R2). Mode checks become the D5
+  rules (`testenv.CheckPrivateFile`, `CheckPrivateDir`), group or other
+  write and read become `icacls` grants to Everyone and Users
+  (`testenv.LetOthersWrite`, `LetOthersRead`), XDG_RUNTIME_DIR comes from
+  `testenv.RuntimeDir`, and injected socket errors use
+  `netx.PlatformErrno`. Tests that need a directory sync to fail, a
+  directory that chmod makes unwritable or unreadable, the darwin path
+  rules on real directories, a reader that never pauses during a replace,
+  or the `no_interface` class, which has no Winsock code, skip on Windows
+  with that reason.
+- **Product fixes found by the reading.** The statistics database's SQLite
+  URI is `file:///C:/…` on Windows (`stats.dsnFor`); `url.URL` had
+  percent-encoded the backslashes into `file://C:%5C…`, which SQLite
+  refuses as a URI authority, so statistics were unavailable. The admin
+  UI serves its static files with fixed media types, because
+  `mime.TypeByExtension` reads the Windows registry, where `.js` and
+  `.css` may name other types. The Windows review shortcut reads
+  `Ctrl+Enter` (OI-0006 AO-R1).
 
 ### D15. Outside tester and milestone close
 
@@ -1403,8 +1461,9 @@ type Platform struct {
 
 var Darwin, Windows Platform // fixed values for tests
 func Host() Platform         // the running platform
-// OrHost is Host() for the zero Platform, which config and admin read as
-// the running platform (TASK-0038, OI-0006 AN-R2).
+// OrHost is Host() for the zero Platform, which every function that takes
+// a Platform reads as the running platform (TASK-0038, OI-0006 AN-R2;
+// TASK-0039, AO-R2).
 func (p Platform) OrHost() Platform
 
 func Umask077()                       // darwin: syscall.Umask(0o077); windows: nothing
@@ -1568,6 +1627,29 @@ func (p *Proxy) ShutdownWithin(ctx context.Context, handlers time.Duration) erro
 // internal/logx, M5.3 (TASK-0035): the rename and open of the rotation,
 // injected by TestRotateClosesFirst.
 func openWith(path string, maxBytes int64, keep int, rename, openFile) (*Writer, error)
+
+// M5.7 (TASK-0039)
+
+// internal/stats: the SQLite URI of the database; on Windows file:///C:/…,
+// without which SQLite read the drive as the URI's authority.
+func dsnFor(path string, q url.Values, windows bool) string
+
+// internal/testenv: the Windows forms and skips of the tests (D14). Each
+// does the darwin step on darwin: a 0700 directory under /tmp, chmod, and
+// the mode checks; on Windows the directory DACL under %TEMP%, icacls
+// grants to Everyone (write) and Users (read) and their removal, and the
+// OwnerOnly and PrivateDir rules.
+func RuntimeDir(t testing.TB) string
+func SkipOnWindows(t testing.TB, reason string)
+const NoDirSyncFailure, UnixModes string // shared skip reasons
+func LetOthersWrite(t testing.TB, path string, mode fs.FileMode) string
+func LetOthersRead(t testing.TB, path string, mode fs.FileMode)
+func MakePrivateAgain(t testing.TB, path string)
+func CheckPrivateFile(t testing.TB, path string) bool
+func CheckPrivateDir(t testing.TB, dir string) bool
+
+// tools/testsummary: runs go test -json and prints the failures, the
+// totals, and the skip list with reasons (D14).
 ```
 
 The names are a guide for the implementer; the behavior is what the

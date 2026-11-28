@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/neutrospec/cuttle/internal/policy"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // explainResolvedConfig is the gateway of design 0010 D13 in small: a
@@ -60,7 +61,7 @@ action = "block"
 // literal, and a name matched by name explain as before; and
 // ExplainLookup makes one lookup and reports its failure.
 func TestExplainResolved(t *testing.T) {
-	cfg, r := Parse([]byte(explainResolvedConfig), "x.toml")
+	cfg, r := ParseFor([]byte(explainResolvedConfig), "x.toml", sysx.Darwin)
 	if cfg == nil {
 		t.Fatalf("invalid sample: %v", r.Errors)
 	}

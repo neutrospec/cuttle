@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/neutrospec/cuttle/internal/config"
+	"github.com/neutrospec/cuttle/internal/sysx"
 	"github.com/neutrospec/cuttle/internal/testenv"
 )
 
@@ -105,7 +106,7 @@ func formFlows(t *testing.T, chrome *testenv.Chrome, p *testenv.ChromePage, base
 		if err != nil {
 			t.Fatal(err)
 		}
-		d, _, rep := config.DocOf(data, cfgPath)
+		d, _, rep := config.DocOfFor(data, cfgPath, sysx.Darwin)
 		if d == nil {
 			t.Fatalf("invalid file: %v", rep.Errors)
 		}

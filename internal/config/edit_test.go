@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // editBase has three rules, two upstreams, and two interface definitions,
@@ -62,7 +64,7 @@ action = "upstream:egress"
 
 func editDoc(t *testing.T) *Doc {
 	t.Helper()
-	d, _, r := DocOf([]byte(editBase), "edit.toml")
+	d, _, r := DocOfFor([]byte(editBase), "edit.toml", sysx.Darwin)
 	if d == nil {
 		t.Fatalf("edit base:\n%s", issues(r.Errors))
 	}
@@ -80,7 +82,7 @@ func ruleNames(d *Doc) string {
 // mustValid encodes d and checks that the candidate is valid.
 func mustValid(t *testing.T, what string, d *Doc) *Config {
 	t.Helper()
-	cfg, r := Parse(d.Encode(), "candidate.toml")
+	cfg, r := ParseFor(d.Encode(), "candidate.toml", sysx.Darwin)
 	if cfg == nil {
 		t.Fatalf("%s: candidate invalid:\n%s\n%s", what, issues(r.Errors), d.Encode())
 	}

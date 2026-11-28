@@ -13,6 +13,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/neutrospec/cuttle/internal/config"
 	"github.com/neutrospec/cuttle/internal/policy"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 var (
@@ -298,12 +299,12 @@ func TestAdminRuleEdits(t *testing.T) {
 	form.Set("ifaces", "only")
 	form.Set("ifaces_list", "wifi\neth-a")
 	p.apply(p.review(form, http.StatusOK))
-	d, _, _ := config.DocOf([]byte(p.file()), "x")
+	d, _, _ := config.DocOfFor([]byte(p.file()), "x", sysx.Darwin)
 	if r := d.Rules[0]; r.AllowLoopback.Set || !r.AllowPrivate.V || !slices.Equal(r.Interfaces.V, []string{"wifi", "eth-a"}) {
 		t.Fatalf("direct flags and list: %+v", r)
 	}
 	body = p.review(with(p.ruleForm("/rules/loopback"), "action", "upstream", "upstream", "lab"), http.StatusOK)
-	nd, _, _ := config.DocOf([]byte(applyForm(t, body).Get("text")), "x")
+	nd, _, _ := config.DocOfFor([]byte(applyForm(t, body).Get("text")), "x", sysx.Darwin)
 	if r := nd.Rules[0]; r.Action != "upstream:lab" || r.AllowPrivate.Set || r.Interfaces.Set {
 		t.Errorf("direct to upstream keeps direct keys: %+v", r)
 	}
@@ -446,8 +447,8 @@ func TestAdminRuleEdits(t *testing.T) {
 // their order.
 func sameRules(t *testing.T, a, b string) {
 	t.Helper()
-	da, _, _ := config.DocOf([]byte(a), "a")
-	db, _, _ := config.DocOf([]byte(b), "b")
+	da, _, _ := config.DocOfFor([]byte(a), "a", sysx.Darwin)
+	db, _, _ := config.DocOfFor([]byte(b), "b", sysx.Darwin)
 	if da == nil || db == nil || len(da.Rules) != len(db.Rules) {
 		t.Fatal("rules differ in number")
 	}
@@ -669,7 +670,7 @@ var resultRE = regexp.MustCompile(`(?s)<div class="test-res" data-block="rules-t
 func TestAdminTestURL(t *testing.T) {
 	p := newPipeline(t)
 	p.write(testURLConfig)
-	cfg, r := config.Parse([]byte(testURLConfig), "x")
+	cfg, r := config.ParseFor([]byte(testURLConfig), "x", sysx.Darwin)
 	if cfg == nil {
 		t.Fatalf("invalid sample: %v", r.Errors)
 	}
@@ -864,7 +865,7 @@ func TestAdminEditorInterfaceLists(t *testing.T) {
 		}
 		form = edit(form, "add", "", "add:ifaces_list", "wifi")
 		body := p.review(form, http.StatusOK)
-		d, _, _ := config.DocOf([]byte(applyForm(t, body).Get("text")), "x")
+		d, _, _ := config.DocOfFor([]byte(applyForm(t, body).Get("text")), "x", sysx.Darwin)
 		if got := c.entity(d); !got.Set || strings.Join(got.V, ",") != "eth-a,wifi" {
 			t.Errorf("%s: candidate list %+v", c.path, got)
 		}
@@ -872,13 +873,13 @@ func TestAdminEditorInterfaceLists(t *testing.T) {
 		// As the script posts it: the hidden inputs in their new order.
 		form = formByID(t, p.get(c.path), c.form)
 		form["ifaces_list"] = []string{"wifi", "eth-a"}
-		d, _, _ = config.DocOf([]byte(applyForm(t, p.review(form, http.StatusOK)).Get("text")), "x")
+		d, _, _ = config.DocOfFor([]byte(applyForm(t, p.review(form, http.StatusOK)).Get("text")), "x", sysx.Darwin)
 		if got := c.entity(d); strings.Join(got.V, ",") != "wifi,eth-a" {
 			t.Errorf("%s: the script's order %+v", c.path, got)
 		}
 		// The choice that leaves the key unset, with the list still posted.
 		form = with(formByID(t, p.get(c.path), c.form), "ifaces", c.unset)
-		d, _, _ = config.DocOf([]byte(applyForm(t, p.review(form, http.StatusOK)).Get("text")), "x")
+		d, _, _ = config.DocOfFor([]byte(applyForm(t, p.review(form, http.StatusOK)).Get("text")), "x", sysx.Darwin)
 		if got := c.entity(d); got.Set {
 			t.Errorf("%s: %s kept the list %+v", c.path, c.unset, got)
 		}

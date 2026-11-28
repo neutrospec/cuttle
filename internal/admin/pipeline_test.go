@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/neutrospec/cuttle/internal/config"
+	"github.com/neutrospec/cuttle/internal/sysx"
+	"github.com/neutrospec/cuttle/internal/testenv"
 )
 
 // pipeline is a signed-in browser on a server with the example
@@ -155,7 +157,7 @@ func rebuild(t *testing.T, body string) (old, new string) {
 // model.
 func encodeWith(t *testing.T, text string, edit func(d *config.Doc)) string {
 	t.Helper()
-	d, _, r := config.DocOf([]byte(text), "x")
+	d, _, r := config.DocOfFor([]byte(text), "x", sysx.Darwin)
 	if d == nil {
 		t.Fatalf("invalid: %v", r.Errors)
 	}
@@ -316,7 +318,7 @@ func TestAdminDraftReview(t *testing.T) {
 	}
 	b.WriteString("]\n")
 	big := b.String()
-	if cfg, r := config.Parse([]byte(big), "big"); cfg == nil || len(big) > config.MaxFileSize {
+	if cfg, r := config.ParseFor([]byte(big), "big", sysx.Darwin); cfg == nil || len(big) > config.MaxFileSize {
 		t.Fatalf("big sample: %d bytes, %v", len(big), r.Errors)
 	}
 	p.write(big)
@@ -363,9 +365,7 @@ func TestAdminApply(t *testing.T) {
 		t.Errorf("after apply: .bak or reloads %d", f.be.reloadCount())
 	}
 	for _, path := range []string{f.be.path, f.be.path + ".bak"} {
-		if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
-			t.Errorf("%s: mode %v", path, fi.Mode())
-		}
+		testenv.CheckPrivateFile(t, path)
 	}
 	body = p.get("/settings")
 	for _, want := range []string{`<div class="toast warn" role="alert" data-toast="warn">`, "<strong>Saved and reloaded. Restart required.</strong>",
@@ -445,6 +445,7 @@ func TestAdminApply(t *testing.T) {
 	}
 
 	// The directory cannot be synced: saved with the warning, reloaded.
+	testenv.SkipOnWindows(t, testenv.NoDirSyncFailure)
 	if os.Geteuid() == 0 {
 		t.Skip("root opens any directory")
 	}

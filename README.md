@@ -300,9 +300,9 @@ scripts/gate t0   # gofmt, go mod tidy -diff, vet, build, unit tests,
                   # no tracked keys, cmd/cuttle free of test-only packages
                   # and golang.org/x/net, no cgo files in its packages,
                   # a build without cgo, and the Windows cross-checks:
-                  # build and vet for windows/amd64 and windows/arm64, and
-                  # the same dependency and cgo checks for the Windows
-                  # cmd/cuttle
+                  # build, vet, and link the test binaries for
+                  # windows/amd64 and windows/arm64, and the same
+                  # dependency and cgo checks for the Windows cmd/cuttle
 scripts/gate t1   # every test with -race, including integration and
                   # binary tests; needs /usr/bin/curl (or CUTTLE_CURL)
 scripts/admin-check  # T2: headless Chrome signs in to the admin UI of a
@@ -315,16 +315,40 @@ The Windows cross-checks of
 as:
 
 ```sh
+tests=$(mktemp -d)
 for arch in amd64 arm64; do
 	GOOS=windows GOARCH=$arch CGO_ENABLED=0 go build ./...
 	GOOS=windows GOARCH=$arch go vet ./...
+	GOOS=windows GOARCH=$arch CGO_ENABLED=0 go test -c -o "$tests/$arch/" ./...
 done
+rm -rf "$tests"
 ```
 
 `go vet` type-checks the test files as well, so every test compiles for
-Windows; `tools/mockenv` builds only on macOS. Windows support is
-milestone M5 of the [roadmap](docs/ROADMAP.md), and Windows zips are
-attached to releases starting with the one that completes it.
+Windows, and `go test -c` links each package's Windows test binary into
+the temporary directory; `tools/mockenv` builds only on macOS. Windows
+support is milestone M5 of the [roadmap](docs/ROADMAP.md), and Windows
+zips are attached to releases starting with the one that completes it.
+
+The Windows CI job,
+[.github/workflows/windows-test.yml](.github/workflows/windows-test.yml)
+([design 0011 D14](docs/design/0011-windows-platform.md#d14-gates)), runs
+`go vet ./...`, `go build ./...`, and the short tests on Windows Server 2025
+(amd64) and Windows 11 on Arm64 with Go 1.27.4, without `-race`, after a
+push to `main` and on a manual dispatch. It runs the tests through
+`tools/testsummary`, which ends the log and the job summary with every
+skipped test and its reason:
+
+```sh
+go run ./tools/testsummary go test -short -count=1 -json ./...
+```
+
+A test that relies on Unix modes, `/tmp`, signals, process groups, curl,
+Chrome, or the macOS interface and routing sockets either has a Windows
+form or skips there with a reason that names the assumption, through
+`testenv.SkipOnWindows` where the package may import `internal/testenv`.
+Tests that expect interface selection pass `sysx.Darwin` rather than the
+zero Platform, which is the host's everywhere.
 
 Tests use only loopback, generated certificates in temporary directories,
 mock origins, and a test network instead of DNS

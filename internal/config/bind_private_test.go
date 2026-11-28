@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/neutrospec/cuttle/internal/policy"
+	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
 // TestConfigBindPrivate checks R14 of design 0010: bind_private on a rule
@@ -27,7 +28,7 @@ func TestConfigBindPrivate(t *testing.T) {
 	}
 	for _, path := range invalid {
 		want, data := readExpectations(t, path)
-		cfg, r := Parse(data, path)
+		cfg, r := ParseFor(data, path, sysx.Darwin)
 		if cfg != nil || len(r.Errors) == 0 {
 			t.Errorf("%s: accepted", path)
 			continue
@@ -41,7 +42,7 @@ func TestConfigBindPrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, r := Parse(data, "bind.toml")
+	cfg, r := ParseFor(data, "bind.toml", sysx.Darwin)
 	if cfg == nil || len(r.Warnings) > 0 {
 		t.Fatalf("valid sample: errors:\n%swarnings:\n%s", issues(r.Errors), issues(r.Warnings))
 	}
@@ -54,7 +55,7 @@ func TestConfigBindPrivate(t *testing.T) {
 	}
 	for _, path := range warn {
 		want, data := readExpectations(t, path)
-		cfg, r := Parse(data, path)
+		cfg, r := ParseFor(data, path, sysx.Darwin)
 		if cfg == nil {
 			t.Errorf("%s: rejected:\n%s", path, issues(r.Errors))
 			continue
@@ -66,7 +67,7 @@ func TestConfigBindPrivate(t *testing.T) {
 	}
 
 	// Canonical order: name, ..., allow_private, interfaces, bind_private.
-	d, _, rep := DocOf(data0(t, "testdata/bind/valid/bind.toml"), "bind.toml")
+	d, _, rep := DocOfFor(data0(t, "testdata/bind/valid/bind.toml"), "bind.toml", sysx.Darwin)
 	if d == nil {
 		t.Fatalf("DocOf: %v", rep.Err())
 	}
@@ -77,7 +78,7 @@ func TestConfigBindPrivate(t *testing.T) {
 	if !strings.Contains(out, "allow_private = true\ninterfaces = [\"eth-a\", \"eth-b\"]\nbind_private = true\n") {
 		t.Errorf("canonical form:\n%s", out)
 	}
-	if again, r := Parse([]byte(out), "canonical.toml"); again == nil || !again.Rules[0].BindPrivate {
+	if again, r := ParseFor([]byte(out), "canonical.toml", sysx.Darwin); again == nil || !again.Rules[0].BindPrivate {
 		t.Errorf("canonical form does not parse with the key: %v", r.Err())
 	}
 	// A cleared key is not written.
@@ -103,7 +104,7 @@ func data0(t *testing.T, path string) []byte {
 // explanation makes no route query, since it has no route source at all.
 // Without the key the line keeps "public addresses only".
 func TestExplainBindPrivate(t *testing.T) {
-	cfg, r := Parse(data0(t, "testdata/bind/valid/bind.toml"), "bind.toml")
+	cfg, r := ParseFor(data0(t, "testdata/bind/valid/bind.toml"), "bind.toml", sysx.Darwin)
 	if cfg == nil {
 		t.Fatalf("config: %v", r.Err())
 	}
@@ -145,7 +146,7 @@ func TestExplainBindPrivate(t *testing.T) {
 	}
 
 	// Without the key: the same list, public addresses only.
-	cfg, r = Parse([]byte(strings.Replace(string(data0(t, "testdata/bind/valid/bind.toml")), "bind_private = true\n", "", 1)), "plain.toml")
+	cfg, r = ParseFor([]byte(strings.Replace(string(data0(t, "testdata/bind/valid/bind.toml")), "bind_private = true\n", "", 1)), "plain.toml", sysx.Darwin)
 	if cfg == nil {
 		t.Fatalf("config: %v", r.Err())
 	}

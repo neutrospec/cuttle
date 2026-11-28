@@ -6,10 +6,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -160,9 +162,10 @@ func setDACL(t *testing.T, path, sddl string) {
 // MkdirAllPrivate read back with the D5 DACLs and pass their rules; a file
 // created inside the directory inherits a DACL that passes OwnerOnly;
 // write for Everyone fails NoForeignWrite with its SID and an icacls fix;
-// a junction fails PrivateDir; Replace leaves the target with the new
-// file's private DACL; MakePrivate sets it; SyncDir returns nil. It runs
-// only on Windows. GitHub's runners are administrators with UAC off, so the
+// a junction and a symbolic link to the directory fail PrivateDir; Replace
+// leaves the target with the new file's private DACL; MakePrivate sets it;
+// SyncDir returns nil. It runs only on Windows. GitHub's runners are
+// administrators with UAC off, which may create symbolic links, so the
 // standard-user case stays with the checklist's W7 (design 0011 D5).
 func TestPrivateFilesWindows(t *testing.T) {
 	user, err := currentUser()
@@ -271,15 +274,119 @@ func TestPrivateFilesWindows(t *testing.T) {
 		t.Errorf("MakePrivate of a missing file: %v", err)
 	}
 
+	// A junction and a symbolic link to the private directory are reparse
+	// points, which PrivateDir refuses (OI-0006 AI-R4, AK-R4).
 	junction := filepath.Join(root, "junction")
 	if out, err := exec.Command("cmd", "/c", "mklink", "/J", junction, dir).CombinedOutput(); err != nil {
-		t.Logf("mklink /J: %v %s; junction case skipped", err, out)
+		t.Errorf("mklink /J: %v %s", err, out)
 	} else if pr, err := CheckPath(junction, PrivateDir); err != nil || pr.OK() || !strings.Contains(pr.Text, "junction") {
 		t.Errorf("junction: %+v, %v", pr, err)
+	}
+	symlink := filepath.Join(root, "symlink")
+	if err := os.Symlink(dir, symlink); err != nil {
+		t.Errorf("os.Symlink: %v", err)
+	} else if pr, err := CheckPath(symlink, PrivateDir); err != nil || pr.OK() || !strings.Contains(pr.Text, "symbolic link") {
+		t.Errorf("symbolic link: %+v, %v", pr, err)
 	}
 
 	if err := SyncDir(root); err != nil {
 		t.Errorf("SyncDir: %v", err)
+	}
+}
+
+// withRestorePrivilege runs fn on a thread that impersonates the process
+// with SeRestorePrivilege enabled, which lets it make any SID a file's
+// owner; the process token is left unchanged. It skips the test when the
+// token lacks the privilege, as a standard user's does; GitHub's runners
+// are elevated administrators, whose tokens hold it (design 0011 D14).
+func withRestorePrivilege(t *testing.T, fn func()) {
+	t.Helper()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if err := windows.ImpersonateSelf(windows.SecurityImpersonation); err != nil {
+		t.Fatalf("ImpersonateSelf: %v", err)
+	}
+	defer windows.RevertToSelf()
+	var tok windows.Token
+	if err := windows.OpenThreadToken(windows.CurrentThread(), windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_QUERY, false, &tok); err != nil {
+		t.Fatalf("OpenThreadToken: %v", err)
+	}
+	defer tok.Close()
+	var luid windows.LUID
+	if err := windows.LookupPrivilegeValue(nil, windows.StringToUTF16Ptr("SeRestorePrivilege"), &luid); err != nil {
+		t.Fatalf("LookupPrivilegeValue: %v", err)
+	}
+	tp := windows.Tokenprivileges{PrivilegeCount: 1}
+	tp.Privileges[0] = windows.LUIDAndAttributes{Luid: luid, Attributes: windows.SE_PRIVILEGE_ENABLED}
+	// LazyProc.Call returns GetLastError's value, which tells
+	// ERROR_NOT_ALL_ASSIGNED, a token without the privilege, from success;
+	// the generated AdjustTokenPrivileges drops it.
+	adjust := windows.NewLazySystemDLL("advapi32.dll").NewProc("AdjustTokenPrivileges")
+	r1, _, err := adjust.Call(uintptr(tok), 0, uintptr(unsafe.Pointer(&tp)), 0, 0, 0)
+	switch {
+	case r1 == 0:
+		t.Fatalf("AdjustTokenPrivileges: %v", err)
+	case errors.Is(err, windows.ERROR_NOT_ALL_ASSIGNED):
+		t.Skip("not as a standard user: making another account a file's owner needs SeRestorePrivilege, which the elevated CI runners hold")
+	}
+	fn()
+}
+
+// TestUntrustedOwnerWindows checks the owner rule of design 0011 D5 on a
+// real file that another account owns (OI-0006 AK-R2): with Users
+// (S-1-5-32-545) as the owner, MakePrivate and OpenPrivate's opens to
+// write refuse it with ErrUntrustedOwner and leave its DACL and content
+// unchanged, TrustedOwner names the SID, and a read-only open, which
+// cuttle uses only to read, still opens it. It runs only on Windows.
+func TestUntrustedOwnerWindows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stats.db")
+	if err := os.WriteFile(path, []byte("planted"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	users, err := windows.StringToSid("S-1-5-32-545")
+	if err != nil {
+		t.Fatal(err)
+	}
+	withRestorePrivilege(t, func() {
+		if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, users, nil, nil, nil); err != nil {
+			t.Fatalf("set the owner to Users: %v", err)
+		}
+	})
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if owner, _, err := sd.Owner(); err != nil || owner.String() != "S-1-5-32-545" {
+		t.Fatalf("owner %v, %v", owner, err)
+	}
+	before := dacl(t, path)
+
+	if err := MakePrivate(path); !errors.Is(err, ErrUntrustedOwner) || !strings.Contains(err.Error(), "S-1-5-32-545") {
+		t.Errorf("MakePrivate: %v", err)
+	}
+	for _, flag := range []int{os.O_WRONLY | os.O_APPEND | os.O_CREATE, os.O_RDWR | os.O_CREATE, os.O_WRONLY} {
+		f, err := OpenPrivate(path, flag)
+		if err == nil {
+			f.Close()
+		}
+		if !errors.Is(err, ErrUntrustedOwner) {
+			t.Errorf("OpenPrivate(%#x): %v", flag, err)
+		}
+	}
+	if pr, err := CheckPath(path, TrustedOwner); err != nil || pr.OK() || !strings.Contains(pr.Text, "S-1-5-32-545") {
+		t.Errorf("TrustedOwner: %+v, %v", pr, err)
+	}
+	f, err := OpenPrivate(path, os.O_RDONLY)
+	if err != nil {
+		t.Errorf("read-only open: %v", err)
+	} else {
+		f.Close()
+	}
+	if after := dacl(t, path); after != before {
+		t.Errorf("DACL changed from %s to %s", before, after)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "planted" {
+		t.Errorf("content %q", data)
 	}
 }
 

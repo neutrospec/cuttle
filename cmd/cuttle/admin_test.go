@@ -23,7 +23,8 @@ import (
 var phcFile = regexp.MustCompile(`^\$argon2id\$v=19\$m=19456,t=2,p=1\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}\n$`)
 
 // checkPasswordFile checks the A2 file: one PHC string with the D6
-// parameters, mode 0600, in a 0700 directory.
+// parameters, private to the user in a private directory (mode 0600 in a
+// 0700 directory on darwin; testenv.CheckPrivateFile and CheckPrivateDir).
 func checkPasswordFile(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -33,11 +34,8 @@ func checkPasswordFile(t *testing.T, path string) string {
 	if !phcFile.Match(data) {
 		t.Errorf("password file %q is not an Argon2id PHC string with m=19456,t=2,p=1", data)
 	}
-	fi, _ := os.Stat(path)
-	di, _ := os.Stat(filepath.Dir(path))
-	if fi.Mode().Perm() != 0o600 || di.Mode().Perm() != 0o700 {
-		t.Errorf("modes: file %v, directory %v", fi.Mode(), di.Mode())
-	}
+	testenv.CheckPrivateFile(t, path)
+	testenv.CheckPrivateDir(t, filepath.Dir(path))
 	return string(data)
 }
 

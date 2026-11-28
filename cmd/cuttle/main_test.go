@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -28,16 +30,16 @@ func TestMain(m *testing.M) {
 }
 
 // tempEnv returns a lookup over a temporary HOME and XDG directories, with
-// XDG_RUNTIME_DIR in a fresh 0700 directory under /tmp, so a control socket
-// path stays short and never reaches a live one (design 0007 D4).
+// XDG_RUNTIME_DIR in a fresh private directory (testenv.RuntimeDir), so a
+// control socket path stays short and never reaches a live one (design 0007
+// D4). On Windows, where HOME is not read, LOCALAPPDATA lies inside the
+// temporary directory too (design 0011 D4), and the runtime's crash output,
+// which cuttle serve's first-run steps point at the sandbox's crash.log
+// there (design 0011 D6), is cleared at the end, so that the temporary
+// directory can be removed.
 func tempEnv(t *testing.T) (env, map[string]string) {
 	root := t.TempDir()
-	rt, err := os.MkdirTemp("/tmp", "cuttle-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Chmod(rt, 0o700)
-	t.Cleanup(func() { os.RemoveAll(rt) })
+	rt := testenv.RuntimeDir(t)
 	vars := map[string]string{
 		"HOME":            filepath.Join(root, "home"),
 		"XDG_CONFIG_HOME": filepath.Join(root, "home", ".config"),
@@ -45,6 +47,10 @@ func tempEnv(t *testing.T) (env, map[string]string) {
 		"XDG_STATE_HOME":  filepath.Join(root, "home", ".local", "state"),
 		"XDG_RUNTIME_DIR": rt,
 		"TMPDIR":          filepath.Join(root, "tmp"),
+	}
+	if runtime.GOOS == "windows" {
+		vars["LOCALAPPDATA"] = filepath.Join(root, "home", "AppData", "Local")
+		t.Cleanup(func() { debug.SetCrashOutput(nil, debug.CrashOptions{}) })
 	}
 	os.MkdirAll(vars["HOME"], 0o700)
 	return func(k string) (string, bool) { v, ok := vars[k]; return v, ok }, vars
@@ -71,11 +77,8 @@ func checkStarterFile(t *testing.T, path string) {
 	if want := strings.Replace(config.StarterTemplate(), "NAME", string(m[1]), 1); string(data) != want {
 		t.Errorf("%s is not the D5 starter file", path)
 	}
-	fi, _ := os.Stat(path)
-	di, _ := os.Stat(filepath.Dir(path))
-	if fi.Mode().Perm() != 0o600 || di.Mode().Perm() != 0o700 {
-		t.Errorf("modes: file %v dir %v", fi.Mode(), di.Mode())
-	}
+	testenv.CheckPrivateFile(t, path)
+	testenv.CheckPrivateDir(t, filepath.Dir(path))
 }
 
 // TestServeWritesStarter checks the T0 part of K2: serve's first-run steps
@@ -125,8 +128,8 @@ func TestServeRefusesGroupWritable(t *testing.T) {
 	if code, _, _ := runCLI(lookup, "init"); code != 0 {
 		t.Fatal("init failed")
 	}
-	os.Chmod(path, 0o620)
-	if _, err := prepareServe(lookup, "", io.Discard); err == nil || !strings.Contains(err.Error(), "writable by group or others") {
+	refusal := testenv.LetOthersWrite(t, path, 0o620)
+	if _, err := prepareServe(lookup, "", io.Discard); err == nil || !strings.Contains(err.Error(), refusal) {
 		t.Fatalf("prepareServe: %v", err)
 	}
 }
@@ -231,8 +234,8 @@ func TestCheckCommand(t *testing.T) {
 	}
 	loose := filepath.Join(dir, "loose.toml")
 	os.WriteFile(loose, []byte("name = \"cuttle-test\"\n[proxy]\ndefault = \"direct\"\n"), 0o600)
-	os.Chmod(loose, 0o660)
-	if code, out, _ := runCLI(lookup, "check", "--config", loose); code != 1 || !strings.Contains(out, "writable by group or others") {
+	refusal := testenv.LetOthersWrite(t, loose, 0o660)
+	if code, out, _ := runCLI(lookup, "check", "--config", loose); code != 1 || !strings.Contains(out, refusal) {
 		t.Errorf("group-writable: %d %q", code, out)
 	}
 	for _, args := range [][]string{{"check", "--bogus"}, {"check", "extra"}, {"check", "--config"}} {

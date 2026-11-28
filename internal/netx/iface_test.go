@@ -333,8 +333,17 @@ func TestFailover(t *testing.T) {
 		}
 		return info, err
 	}
-	for _, e := range []syscall.Errno{syscall.ENETUNREACH, syscall.EHOSTUNREACH, syscall.ENETDOWN, syscall.EHOSTDOWN,
-		syscall.EADDRNOTAVAIL, syscall.ENXIO} {
+	// The running platform's numbers, so that the classes mean the same on
+	// Windows, where sockets return Winsock codes (design 0011 D3).
+	for _, class := range []ErrClass{ErrClassNetUnreachable, ErrClassHostUnreachable, ErrClassNetDown, ErrClassHostDown,
+		ErrClassAddrNotAvail, ErrClassNoInterface} {
+		e := PlatformErrno(class)
+		if e == 0 {
+			t.Run("failover no_interface", func(t *testing.T) {
+				t.Skip("not on Windows: no Winsock code has the class no_interface (design 0011 D3)")
+			})
+			continue
+		}
 		t.Run("failover "+e.Error(), func(t *testing.T) {
 			n := newBnet()
 			n.set("eth-a", "203.0.113.10", e)
@@ -357,8 +366,8 @@ func TestFailover(t *testing.T) {
 		err     error
 		skipped string
 	}{
-		{syscall.ECONNREFUSED, "eth-a:refused"},
-		{syscall.ECONNRESET, "eth-a:refused"},
+		{PlatformErrno(ErrClassRefused), "eth-a:refused"},
+		{PlatformErrno(ErrClassReset), "eth-a:refused"},
 		{syscall.EACCES, "eth-a:error"},
 		{syscall.EPERM, "eth-a:error"},
 		{syscall.EIO, "eth-a:error"},
@@ -384,11 +393,11 @@ func TestFailover(t *testing.T) {
 	t.Run("one refused and one unreachable attempt end the dial", func(t *testing.T) {
 		n := newBnet()
 		n.names["two.example"] = []netip.Addr{netip.MustParseAddr("203.0.113.10"), netip.MustParseAddr("203.0.113.11")}
-		n.set("eth-a", "203.0.113.10", syscall.ENETUNREACH)
-		n.set("eth-a", "203.0.113.11", syscall.ECONNREFUSED)
+		n.set("eth-a", "203.0.113.10", PlatformErrno(ErrClassNetUnreachable))
+		n.set("eth-a", "203.0.113.11", PlatformErrno(ErrClassRefused))
 		_, err := dial(n, testMonitor(t, nil), "two.example:443", all...)
 		var de *DialError
-		if !errors.As(err, &de) || de.Type != ErrRefused || !errors.Is(err, syscall.ECONNREFUSED) {
+		if !errors.As(err, &de) || de.Type != ErrRefused || !errors.Is(err, PlatformErrno(ErrClassRefused)) {
 			t.Fatalf("err %v", err)
 		}
 		if got := strings.Join(n.log(), ","); got != "eth-a 203.0.113.10,eth-a 203.0.113.11" {
@@ -422,10 +431,10 @@ func TestFailover(t *testing.T) {
 		n := newBnet()
 		n.names["two.example"] = []netip.Addr{netip.MustParseAddr("203.0.113.10"), netip.MustParseAddr("203.0.113.11")}
 		n.set("eth-a", "203.0.113.10", "hang")
-		n.set("eth-a", "203.0.113.11", syscall.ECONNREFUSED)
+		n.set("eth-a", "203.0.113.11", PlatformErrno(ErrClassRefused))
 		_, err := dial(n, testMonitor(t, nil), "two.example:443", all...)
 		var de *DialError
-		if !errors.As(err, &de) || de.Type != ErrRefused || !errors.Is(err, syscall.ECONNREFUSED) || de.Skipped != "eth-a:refused" {
+		if !errors.As(err, &de) || de.Type != ErrRefused || !errors.Is(err, PlatformErrno(ErrClassRefused)) || de.Skipped != "eth-a:refused" {
 			t.Fatalf("a refused attempt beside a pending one did not end the dial: %v (skipped %q)", err, skippedOf(de))
 		}
 		if got := strings.Join(n.log(), ","); got != "eth-a 203.0.113.10,eth-a 203.0.113.11" {

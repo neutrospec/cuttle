@@ -829,7 +829,14 @@ Move resolved items to Closed with their resolving commit or evidence.
     existing file with a trusted and an untrusted owner, read-only and
     `O_EXCL` opens, a file removed between the calls, and an unreadable
     descriptor. The `makePrivate` half remains for M5.7: its sequence
-    shares `ownerRefusal` but is still Windows-only code.
+    shares `ownerRefusal` but is still Windows-only code. Settled in
+    TASK-0039: the Windows-only `TestUntrustedOwnerWindows` makes Users
+    (`S-1-5-32-545`) a real file's owner on a thread that impersonates the
+    process with `SeRestorePrivilege` enabled, and checks that
+    `MakePrivate` and `OpenPrivate`'s three opens to write refuse it with
+    `ErrUntrustedOwner` and the SID, leave its DACL and content unchanged,
+    that `TrustedOwner` names the SID, and that a read-only open still
+    opens it; the Windows CI job (0011 D14) runs it.
   - AK-R3 (minor, design, defense in depth): on Windows the socket file's
     own DACL protects the control socket, because Everyone may bypass
     traverse checks; nothing checks it after `bind`. Check the socket file
@@ -838,7 +845,10 @@ Move resolved items to Closed with their resolving commit or evidence.
     entries in W8.
   - AK-R4 (nit): the junction case of `TestPrivateFilesWindows` only logs
     when `mklink /J` fails; it should fail the test, and an `os.Symlink`
-    case can run on the elevated runners. Settle in M5.7.
+    case can run on the elevated runners. Settle in M5.7. Settled in
+    TASK-0039: a failing `mklink /J` fails the test, and a directory
+    symbolic link made with `os.Symlink` must fail `PrivateDir` with the
+    symbolic-link wording.
   - AK-R5 (nit, unverified): the D5 read class leaves out `FILE_EXECUTE`
     and `GENERIC_EXECUTE`; if execute-only mappings are readable, add the
     execute bits for files under `OwnerOnly`. Research first.
@@ -933,17 +943,34 @@ Move resolved items to Closed with their resolving commit or evidence.
     Windows runners every test that expects darwin interface validation
     gets the D9 refusal; pin those tests to `sysx.Darwin` or skip them on
     Windows. Since TASK-0038 (AN-R2) `ParseFor`, `LoadFor`, and
-    `DocOfFor` with a zero Platform do the same.
+    `DocOfFor` with a zero Platform do the same. Settled in TASK-0039:
+    the admin fixture (`newFixtureAt`) and its fake backend, and the
+    `config.Parse`, `Load`, and `DocOf` calls of the admin, proxy, and
+    `cmd/cuttle` tests and of the config tests whose samples hold
+    interface keys, pass `sysx.Darwin`; a scratch run on macOS with the
+    zero and host Platform of validation and wording forced to Windows,
+    and the Winsock errno table, failed no test but the four that compare
+    with `sysx.Host()` itself. `TestConfigInterfacesUnavailableHost` keeps
+    the host calls on purpose.
   - AO-R1 (from the TASK-0038 review, nit): the Windows key name should be
     "Ctrl+Enter", as Windows UI text and 0011 write "Ctrl+C"
-    (`internal/admin/wording.go`, the D9 platform texts table).
+    (`internal/admin/wording.go`, the D9 platform texts table). Settled in
+    TASK-0039: the Windows review shortcut, 0011 D9's platform texts
+    table, and 0009's wording paragraph say Ctrl+Enter.
   - AO-R2 (nit, the rest of AN-R2): a zero `sysx.Platform` still means "no
     interface selection" in `usageFor`, `cmdInterfaces`,
     `interfaceSourceFor`, and the admin fixture `withExampleOn`, and darwin
     in `sysx.CheckPathFor`/`CheckFileFor`, `netx.errnoTable`, and
     `paths.flavorFor`; production passes `Host()` everywhere. With AN-R4
     in M5.7: either every `…For(p)` uses `OrHost`, or the zero Platform is
-    documented as valid only in config and admin.
+    documented as valid only in config and admin. Settled in TASK-0039:
+    every function that takes a Platform reads the zero value as
+    `Host()`: `runFor`, `usageFor`, `cmdInterfaces`, `prepareServeFor`,
+    `interfaceSourceFor`, admin's `wordingFor` and the `withExampleOn`
+    fixture, `sysx.CheckFileFor`, `CheckPathFor`, `syncDirFor`, `replace`,
+    and `crashOutputFor`, `netx.errnoTable`, `paths.flavorFor`, and
+    `stats.dirWarningFor`; the `sysx.Platform` doc comment says so. No
+    caller passed a zero Platform, so no behavior changed.
   - AP-R1 (from the TASK-0037 review, nit, research first): Smart App
     Control in Evaluation can turn itself On later, after which unsigned
     cuttle and its logon task stop starting; research 0004 does not cover
@@ -970,13 +997,31 @@ Move resolved items to Closed with their resolving commit or evidence.
     continue; the guide's line 75 note now applies to A24 too; 0011 D13
     step 4 and D15 should say the user also sends the guide's link at the
     tag.
+  - AR-R1 (from the TASK-0039 review, minor, test gap, privacy): on Windows
+    `testenv.CheckPrivateFile` and `CheckPrivateDir` check only the
+    `OwnerOnly` and `PrivateDir` rules, which a DACL inherited from the
+    workflow's private `%TEMP%` also passes; a creation path that skips
+    `sysx.OpenPrivate` would pass Windows CI. Also require a protected DACL
+    with no inherited entries, keeping SQLite's `-wal`/`-shm` files on the
+    plain rule.
+  - AR-R2 (nit): `windows-test.yml` has `cancel-in-progress: true`, so a
+    second push or dispatch on `main` can cancel the H18 run of an earlier
+    landing; use `cancel-in-progress: false`.
+  - AR-R3 (nit): `tools/testsummary` stops reading after a scanner error,
+    so `go test` blocks and the job fails only at its timeout; drain the
+    reader with `io.Copy(io.Discard, r)`.
+  - AR-R4 (nit): a skip without a reason is listed but does not fail the
+    run; optionally exit 1 on one.
+  - AR-R5 (nit): `cmd/cuttle/notsynced_test.go` repeats the
+    `testenv.NoDirSyncFailure` text as a literal.
 - Next action: orchestrator — include the open items (V5, V8, V11, V12, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
-  X-R1–X-R5, Z-R7, AE-R1, AG-R3, AI-R1–AI-R3, AJ-R2, AJ-R4–AJ-R6, AK-R2
-  (the `makePrivate` half), AK-R3–AK-R5, AL-R1–AL-R3, AM-R2, AN-R4,
-  AO-R1–AO-R2, AP-R1–AP-R2, and AQ-R1–AQ-R3) in the
+  X-R1–X-R5, Z-R7, AE-R1, AG-R3, AI-R1–AI-R3, AJ-R2, AJ-R4–AJ-R6, AK-R3,
+  AK-R5, AL-R1–AL-R3, AM-R2, AP-R1–AP-R2, AQ-R1–AQ-R3, and
+  AR-R1–AR-R5) in the
   briefs of the stages they affect; the producer closes each item with
-  the commit that settles it. TASK-0038 settled AN-R1–AN-R3;
+  the commit that settles it. TASK-0039 settled AK-R2 (the `makePrivate`
+  half), AK-R4, AN-R4, AO-R1, and AO-R2; TASK-0038 settled AN-R1–AN-R3;
   TASK-0036 settled AJ-R3 and AM-R1;
   TASK-0035 settled AJ-R1, AK-R1, Q-R8, and
   the `openPrivate` half of AK-R2; TASK-0034 settled AF-R1 and

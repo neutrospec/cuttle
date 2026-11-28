@@ -70,7 +70,7 @@ func SyncDir(dir string) error { return syncDirFor(Host(), dir) }
 
 // syncDirFor is SyncDir with platform p's form.
 func syncDirFor(p Platform, dir string) error {
-	if p.GOOS == Windows.GOOS {
+	if p.OrHost().GOOS == Windows.GOOS {
 		return nil
 	}
 	d, err := os.Open(dir)
@@ -109,7 +109,7 @@ var hostReplacer = replacer{rename: renameReplace, now: time.Now, sleep: time.Sl
 // Windows the retry of design 0011 D6, which returns the last error once
 // the budget is spent.
 func (r replacer) replace(p Platform, from, to string) error {
-	if p.GOOS != Windows.GOOS {
+	if p.OrHost().GOOS != Windows.GOOS {
 		return r.rename(from, to)
 	}
 	deadline := r.now().Add(replaceBudget)
@@ -304,7 +304,7 @@ func CrashOutput(path string) error {
 // crashOutputFor is CrashOutput with platform p's form and the open and the
 // runtime call injected.
 func crashOutputFor(p Platform, path string, open func(string, int) (*os.File, error), set func(*os.File) error) error {
-	if p.GOOS != Windows.GOOS {
+	if p.OrHost().GOOS != Windows.GOOS {
 		return nil
 	}
 	f, err := open(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE)

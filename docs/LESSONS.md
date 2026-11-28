@@ -581,3 +581,32 @@ removes entries. Append new entries at the end, oldest first.
   from a plain export of the base commit, `git archive <base> | tar -x -C
   <scratch>/base`, with the harness test copied in, rather than stashing
   the work tree; never commit the harness.
+
+### 2026-11-28 — implementer — a workflow step name that ends in a colon
+
+- Task: TASK-0039, writing `.github/workflows/windows-test.yml`.
+- Attempts: 1, recorded for M5.6, which writes `windows-release.yml`.
+- What failed: the step `- name: Private temporary directory on C:` made
+  the file invalid YAML. A colon followed by a line end or a space starts
+  a mapping, so `ruby -ryaml -e 'YAML.load_file(ARGV[0])'` failed with
+  `mapping values are not allowed in this context`, and GitHub would
+  have refused the workflow after the push, where no gate sees it.
+- What to do instead: quote any plain scalar that contains `: ` or ends
+  in `:`, or reword it (`on drive C`), and run
+  `actionlint .github/workflows/<file>.yml` (installed with Homebrew)
+  before committing a workflow; it parses the file and checks action
+  inputs and expressions.
+
+### 2026-11-28 — reviewer — finding SQLite's C functions in modernc.org/sqlite
+
+- Task: TASK-0039 review, checking how SQLite's Windows VFS reads a
+  `file:///C:/…` URI.
+- Attempts: 3.
+- What failed: `grep 'winFullPathname' $(go list -m -f '{{.Dir}}'
+  modernc.org/sqlite)/lib/sqlite_windows.go` found only function-pointer
+  tables, and `lib/libsqlite3_windows.go` holds only a helper; in v1.63.0
+  the generated bodies live in shared, build-tagged `lib/sqlite_g_*.go`
+  files.
+- What to do instead: search the whole directory with `/usr/bin/grep -rl
+  '<func>' <module>/lib`, then read the file whose `//go:build` line
+  matches the target.

@@ -4,7 +4,8 @@
 #   scripts/gate t0   formatting, module tidiness, vet, build, unit tests,
 #                     the key-file and dependency checks, no cgo file in
 #                     cmd/cuttle's packages, a build without cgo, and the
-#                     Windows cross-checks of design 0011 D14
+#                     Windows cross-checks of design 0011 D14, which link
+#                     the Windows test binaries too
 #   scripts/gate t1   integration and binary tests with the race detector;
 #                     needs /usr/bin/curl or CUTTLE_CURL
 #
@@ -24,8 +25,10 @@
 #
 # The Windows cross-checks build and vet every package for windows/amd64
 # and windows/arm64 without cgo; go vet type-checks the test files too, so
-# every test compiles for Windows. The Windows cmd/cuttle then gets the same
-# dependency and cgo checks.
+# every test compiles for Windows, and go test -c links every package's
+# test binary for both architectures into a temporary directory, which the
+# Windows CI job of design 0011 D14 then runs. The Windows cmd/cuttle then
+# gets the same dependency and cgo checks.
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -43,7 +46,8 @@ t0() {
 	test -z "$out"
 	deps=$(mktemp)
 	wdeps=$(mktemp)
-	trap 'rm -f "$deps" "$wdeps"' EXIT
+	wtest=$(mktemp -d)
+	trap 'rm -f "$deps" "$wdeps"; rm -rf "$wtest"' EXIT
 	go list -deps ./cmd/cuttle >"$deps"
 	rc=0
 	grep -E 'internal/testenv|^golang\.org/x/net/' "$deps" || rc=$?
@@ -54,6 +58,8 @@ t0() {
 	for arch in amd64 arm64; do
 		GOOS=windows GOARCH=$arch CGO_ENABLED=0 go build ./...
 		GOOS=windows GOARCH=$arch go vet ./...
+		GOOS=windows GOARCH=$arch CGO_ENABLED=0 go test -c -o "$wtest/$arch/" ./...
+		rm -rf "${wtest:?}/$arch"
 	done
 	GOOS=windows GOARCH=amd64 go list -deps ./cmd/cuttle >"$wdeps"
 	rc=0

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/neutrospec/cuttle/internal/sysx"
 	_ "modernc.org/sqlite" // pure Go, no cgo (design 0002 D1)
@@ -112,8 +113,7 @@ func openDB(path string, conns int, key, value string) (*sql.DB, error) {
 	q.Add("_pragma", "busy_timeout(5000)")
 	q.Add("_pragma", "synchronous(NORMAL)")
 	q.Add(key, value)
-	dsn := (&url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}).String()
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sql.Open("sqlite", dsnFor(path, q, sysx.Host() == sysx.Windows))
 	if err != nil {
 		return nil, err
 	}
@@ -122,6 +122,22 @@ func openDB(path string, conns int, key, value string) (*sql.DB, error) {
 	db.SetConnMaxLifetime(0)
 	db.SetConnMaxIdleTime(0)
 	return db, nil
+}
+
+// dsnFor returns the SQLite URI of the database at path with the query
+// q. On Windows the backslashes become slashes and a path that starts with
+// a drive letter gets a leading slash, which gives file:///C:/..., the form
+// that SQLite reads on Windows; otherwise url.URL would percent-encode the
+// backslashes into a path without a leading slash, and SQLite would read
+// the drive as the URI's authority and refuse the file (design 0011 D4).
+func dsnFor(path string, q url.Values, windows bool) string {
+	if windows {
+		path = strings.ReplaceAll(path, `\`, "/")
+		if len(path) >= 2 && path[1] == ':' {
+			path = "/" + path
+		}
+	}
+	return (&url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}).String()
 }
 
 // prepareFile creates the database file private to the user before SQLite
@@ -157,7 +173,7 @@ func DirWarning(path string) string { return dirWarningFor(sysx.Host(), path, sy
 // dirWarningFor is DirWarning with platform p's rule and the check passed
 // in.
 func dirWarningFor(p sysx.Platform, path string, check func(string, sysx.Rule) (sysx.Problem, error)) string {
-	if p != sysx.Windows {
+	if p.OrHost() != sysx.Windows {
 		return ""
 	}
 	pr, err := check(filepath.Dir(path), sysx.PrivateDir)
