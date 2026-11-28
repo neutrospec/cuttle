@@ -41,23 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0040 — M5.6 release tooling
-
-- Milestone: M5.6
-- Status: review
-- Iteration: 2/3
-- Workers: implementer, isolated worktree branch; fresh reviewer for the
-  re-check
-- Base: `3f31b15`
-- Candidate: `08bf7f3` (tree `7f35318`) on the implementer's branch, one
-  commit on `main`
-- Evidence: T0, T1, and `actionlint` pass @ `7f35318`; two scratch builds
-  byte-identical; 7 new mutation proofs caught; H17 waits for an approved
-  push and dispatch
-- Findings: the release-safety items fixed by the implementer, under
-  re-check
-- Next action: reviewer — re-check the fixes and the integration
-
 ### TASK-0041 — Refuse an unusable `XDG_RUNTIME_DIR` in the client commands
 
 - Milestone: M5 (before the release)
@@ -89,6 +72,10 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0040 — M5.6 release tooling — landed `d73456e`, gates: T0 T1 @
+  `7f35318` (landed tree differs only in tracking records); iteration 2
+  of 3; H17 follows an approved push and dispatch; follow-up AS-R1 in
+  OI-0006
 - TASK-0039 — M5.7 Windows CI — landed `717fb13`, gates: T0 T1 @ `9ec1bea`,
   T0 on the landed tree, which differs only in documentation and tracking
   records; iteration 1 of 3; H18 follows an approved push of `main`;
