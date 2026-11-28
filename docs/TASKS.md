@@ -44,15 +44,15 @@ A closed task becomes one line under Closed:
 ### TASK-0034 — 0010 stage D: `bind_private`
 
 - Milestone: none
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: implementer, isolated worktree branch
-- Base: the commit that opens this entry
-- Candidate: none
-- Evidence: none
-- Findings: none; AF-R1, AF-R5–AF-R8 apply to this stage
-- Next action: implementer — build stage D of design 0010 with R9 and
-  R14–R16, with the Windows route stub that M5.1 left to it
+- Workers: implementer, isolated worktree branch; fresh reviewer
+- Base: `f6b10a0`
+- Candidate: `3bfda9f` (tree `d87e15e`) on the implementer's branch
+- Evidence: T0, T1, and `scripts/admin-check` pass @ `d87e15e`; 19
+  mutation proofs caught
+- Findings: none yet; AF-R1 and AF-R5–AF-R8 settled by the candidate
+- Next action: reviewer — review `3bfda9f` against design 0010 stage D
 
 ### TASK-0035 — M5.3 stop request and shutdown
 
