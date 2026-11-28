@@ -41,19 +41,18 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0035 — M5.3 stop request and shutdown
+### TASK-0036 — M5.4 interface selection unavailable on Windows, and wording
 
-- Milestone: M5.3
-- Status: review
+- Milestone: M5.4
+- Status: implement
 - Iteration: 1/3
-- Workers: implementer, isolated worktree branch; fresh reviewer
-- Base: `610deb2`
-- Candidate: `e3d334a` (tree `c1e48ac`) on the implementer's branch
-- Evidence: T0 and T1 pass @ `c1e48ac`; 23 of 24 mutation proofs caught,
-  the survivor a fixed handler wait in serve
-- Findings: none yet; AJ-R1, AK-R1, the `openPrivate` half of AK-R2, and
-  Q-R8 settled by the candidate
-- Next action: reviewer — review `e3d334a` against design 0011 M5.3
+- Workers: implementer, isolated worktree branch
+- Base: the commit that opens this entry
+- Candidate: none
+- Evidence: none
+- Findings: none; the D9 refusal gains `bind_private`, since stage D of
+  0010 has landed
+- Next action: implementer — build M5.4 of design 0011 with H12–H14
 
 ## Closed
 
@@ -71,6 +70,11 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0035 — M5.3 stop request and shutdown — landed `ca93550` (one commit
+  onto `main` after TASK-0034), gates: T0 T1 T2 @ `fcbd1c3`, run on the
+  landed tree; the reviewed tree `c1e48ac` passed T0 and T1; iteration 1
+  of 3; the orchestrator approved that a signal after a stop request
+  exits at once; follow-ups AM-R1–AM-R2 in OI-0006
 - TASK-0034 — 0010 stage D: `bind_private` — landed `77b1f19` (one commit
   onto `main` after TASK-0033), gates: T0 T1 T2 @ `5d205cf`, run on the
   landed tree; the re-checked tree `f4092b4` passed the same tiers;
