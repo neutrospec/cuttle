@@ -44,19 +44,17 @@ A closed task becomes one line under Closed:
 ### TASK-0037 — M5.5 Windows guide
 
 - Milestone: M5.5
-- Status: implement
+- Status: review
 - Iteration: 2/3
-- Workers: docs, isolated worktree branch
+- Workers: docs, isolated worktree branch; fresh reviewer for the
+  re-check
 - Base: `8d8a549`
-- Candidate: `612611d` (tree `64266b6`), returned
-- Evidence: link check 0 broken of 192; privacy grep clean; T0 passes;
-  the reviewer confirmed every command and quoted message
-- Findings: F1 (medium, security): the `netsh winhttp` effects omit that
-  another local account can take the loopback port while cuttle is not
-  running; F2, F3 minor; F4, F5, F7–F9 nits; the install-path and
-  QuickEdit checklist steps added in this round
-- Next action: docs — fix F1–F5 and F7–F9, add the two checklist steps;
-  then a re-check
+- Candidate: `41fd9d5` (tree `c53c895`) on the producer's branch
+- Evidence: link check 0 broken of 209; privacy scan clean; T0 passes
+- Findings: F1–F5 and F7–F9 fixed by the producer, with checklist steps
+  A24 (install and remove) and an optional QuickEdit part in A9; under
+  re-check
+- Next action: reviewer — re-check the fixes and the new steps
 
 ### TASK-0039 — M5.7 Windows CI
 
