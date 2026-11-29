@@ -60,16 +60,19 @@ A closed task becomes one line under Closed:
   `2d7b570238b775cb63ecf67f218bc2315353552bd4681957709c3d79a7abc8af  cuttle-0.3.0-windows-amd64.zip`
   and
   `d69bc0ead180d46e951d9c4daf1b6333da45c755a32bd26ddef903f1280ba0bf  cuttle-0.3.0-windows-arm64.zip`
-- Tap: `bump-cuttle-0.3.0` (`ad2d392`, `cuttle v0.3.0`) is prepared in a
-  scratch clone from the tap's `main` `855bebe`: `url` and `sha256` for
-  the `v0.3.0` tarball (sha256 `3aca025b…858a`, the same on two
-  downloads), with the 0.2.0 `bottle do` block dropped; the tap push
-  check passes (1 commit, 0 matches, 0 unexpected identities)
+- Tap: pull request #2 (`bump-cuttle-0.3.0`, `ad2d392`) passed the tap
+  push check, `audit`, and `test-bot` on `macos-15` and `macos-26`;
+  `publish.yml` run 46218911632 published the release `cuttle-0.3.0` with
+  the `arm64_sequoia` and `arm64_tahoe` bottles, whose attestations
+  verify; the tap's `main` ends with `2c24530` (`cuttle v0.3.0`, the
+  tree of `ad2d392`) and `74b5af7` (`cuttle: add 0.3.0 bottle.`), the
+  branch is gone, and the pull request is closed with a comment naming
+  those commits; `install-check.yml` run 46219096677 is running
 - Findings: none
 - Next action: user — send the zip for the tester's machine, the kept
   `SHA256SUMS`, and the guide at the tag to the outside tester for Part A;
-  in parallel, orchestrator — push `bump-cuttle-0.3.0` and open its pull
-  request after the user approves
+  in parallel, orchestrator — check the install run, then upgrade both
+  machines after the user approves
 
 ## Closed
 
