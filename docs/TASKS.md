@@ -45,17 +45,22 @@ A closed task becomes one line under Closed:
 
 - Milestone: M5 (release of design 0010's keys with the first Windows
   assets)
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: docs producer, isolated worktree branch
-- Base: the commit that opens this entry
-- Candidate: none
-- Evidence: none
-- Findings: none; the items due before the first Windows release,
-  AQ-R1–AQ-R3, were settled in TASK-0040
-- Next action: docs — turn the changelog's Unreleased section into
-  0.3.0, check it against the changes since v0.2.0, and bring the README
-  up to date
+- Workers: docs producer, isolated worktree branch; fresh reviewer
+- Base: `aaeecbc`
+- Candidate: `3636403` (tree `56fc82b`) on the producer's branch, on top
+  of `24a8f8c`
+- Evidence: T0 passes @ `56fc82b`; `tools/release notes 0.3.0` exits 0
+  with 9 absolute links at `v0.3.0`; a scratch link check passes on 431
+  relative links; the mutation of the 0.3.0 heading fails
+  `TestRepositoryChangelog`; the orchestrator's pattern and identity
+  check of `aaeecbc..3636403` finds nothing
+- Findings: none open; scope added before review: design 0011 accepted,
+  the M5 heading's "(proposed)" dropped, and 0.3.0 in
+  `TestRepositoryChangelog`
+- Next action: reviewer — review `3636403` against the changes since
+  `v0.2.0`
 
 ## Closed
 
