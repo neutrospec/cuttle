@@ -41,6 +41,22 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0042 — v0.3.0 release preparation
+
+- Milestone: M5 (release of design 0010's keys with the first Windows
+  assets)
+- Status: implement
+- Iteration: 1/3
+- Workers: docs producer, isolated worktree branch
+- Base: the commit that opens this entry
+- Candidate: none
+- Evidence: none
+- Findings: none; the items due before the first Windows release,
+  AQ-R1–AQ-R3, were settled in TASK-0040
+- Next action: docs — turn the changelog's Unreleased section into
+  0.3.0, check it against the changes since v0.2.0, and bring the README
+  up to date
+
 ## Closed
 
 The history was rewritten on 2026-11-25 (TASK-0003) to remove local
