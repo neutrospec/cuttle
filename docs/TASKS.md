@@ -41,6 +41,29 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0043 — Publish v0.3.0
+
+- Milestone: M5 (first Windows release, with design 0010's keys)
+- Status: blocked (waiting for the outside tester's Part A, 0011 D15)
+- Iteration: 1/3
+- Workers: orchestrator; the user and the outside tester
+- Base: `0c5e7a2`, tagged `v0.3.0` and pushed with `main` after the
+  pre-push and remote scans showed only the two matches OI-0004 accepts
+- Candidate: draft release 462001108 for `v0.3.0` from `windows-release`
+  run 46212931499 (build, smoke on both runners, attest, and release
+  passed)
+- Evidence: `scripts/release-asset-check v0.3.0` passes: both binaries
+  verified at the tag with go1.27.4, the text scan and both binary scans
+  find nothing, both zips reproduce byte for byte, and both attestations
+  verify. The downloaded `SHA256SUMS` equals the one the check printed.
+  Kept `SHA256SUMS`:
+  `2d7b570238b775cb63ecf67f218bc2315353552bd4681957709c3d79a7abc8af  cuttle-0.3.0-windows-amd64.zip`
+  and
+  `d69bc0ead180d46e951d9c4daf1b6333da45c755a32bd26ddef903f1280ba0bf  cuttle-0.3.0-windows-arm64.zip`
+- Findings: none
+- Next action: user — send the zip for the tester's machine, the kept
+  `SHA256SUMS`, and the guide at the tag to the outside tester for Part A
+
 ## Closed
 
 The history was rewritten on 2026-11-25 (TASK-0003) to remove local
