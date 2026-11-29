@@ -41,27 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0042 — v0.3.0 release preparation
-
-- Milestone: M5 (release of design 0010's keys with the first Windows
-  assets)
-- Status: review
-- Iteration: 1/3
-- Workers: docs producer, isolated worktree branch; fresh reviewer
-- Base: `aaeecbc`
-- Candidate: `3636403` (tree `56fc82b`) on the producer's branch, on top
-  of `24a8f8c`
-- Evidence: T0 passes @ `56fc82b`; `tools/release notes 0.3.0` exits 0
-  with 9 absolute links at `v0.3.0`; a scratch link check passes on 431
-  relative links; the mutation of the 0.3.0 heading fails
-  `TestRepositoryChangelog`; the orchestrator's pattern and identity
-  check of `aaeecbc..3636403` finds nothing
-- Findings: none open; scope added before review: design 0011 accepted,
-  the M5 heading's "(proposed)" dropped, and 0.3.0 in
-  `TestRepositoryChangelog`
-- Next action: reviewer — review `3636403` against the changes since
-  `v0.2.0`
-
 ## Closed
 
 The history was rewritten on 2026-11-25 (TASK-0003) to remove local
@@ -78,6 +57,10 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0042 — v0.3.0 release preparation — landed `22837a2` (the
+  candidate `3636403` with the review's three README findings fixed at
+  landing), gates: T0 @ `c840e56`, run on the landed tree; the reviewed
+  tree `56fc82b` passed T0; iteration 1 of 3; follow-up AU-R1 in OI-0006
 - TASK-0041 — Refuse an unusable `XDG_RUNTIME_DIR` in the client
   commands — landed `cfd7401` (one commit onto `main` after TASK-0040, with
   the checklist A4 wording), gates: T0 T1 @ `2aea6e8`, run on the landed

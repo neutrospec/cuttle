@@ -1056,10 +1056,14 @@ Move resolved items to Closed with their resolving commit or evidence.
   - AT-R5 (nit): serve logs WARN for an unusable `XDG_RUNTIME_DIR` but
     ERROR, without `path`, for a too-long fallback path, and its `started`
     line shows `control=<path>` when there is no socket.
+  - AU-R1 (from the TASK-0042 producer, nit): designs 0002 to 0009 and
+    their rows in the design index still read Proposed, although M1, M2,
+    M3.1, and M4 landed on them. Mark each accepted with the task that
+    landed it, as TASK-0042 did for 0010 and 0011.
 - Next action: orchestrator — include the open items (V5, V8, V11, V12, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R4–AJ-R6, AK-R3,
-  AK-R5, AL-R1–AL-R3, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, and AT-R1–AT-R5) in the
+  AK-R5, AL-R1–AL-R3, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, and AU-R1) in the
   briefs of the stages they affect; the producer closes each item with
   the commit that settles it. TASK-0040 settled AG-R3, AI-R1–AI-R3, and
   AQ-R1–AQ-R3; TASK-0039 settled AK-R2 (the `makePrivate`
