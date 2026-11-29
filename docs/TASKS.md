@@ -67,12 +67,28 @@ A closed task becomes one line under Closed:
   verify; the tap's `main` ends with `2c24530` (`cuttle v0.3.0`, the
   tree of `ad2d392`) and `74b5af7` (`cuttle: add 0.3.0 bottle.`), the
   branch is gone, and the pull request is closed with a comment naming
-  those commits; `install-check.yml` run 46219096677 is running
+  those commits; `install-check.yml` run 46219096677 passed on
+  `macos-15`, `macos-26`, and `xcode-27`, pouring the expected bottles
+  with attestations verified
+- Machines: the gateway and the edge run 0.3.0 from the bottle after
+  `cuttle check` passed on their existing files; each then got its new
+  file (kept beside it as `config.toml.pre-030`), passed `cuttle check`,
+  and was reloaded. The gateway's PAC-direct rule now has
+  `resolved_cidrs`, `allow_remote_private`, and `bind_private`, with the
+  third-party suffixes in a rule of their own before it (0010 D13); the
+  edge's restricted rule has `resolved_cidrs`
+- G5 so far: from the edge, a PAC-direct private address that only the
+  gateway's default route covers loaded through the chain (302 and 200),
+  and the gateway logged `source=remote`, the PAC-direct rule, the rule's
+  first interface, and `resolved`; a name outside every list and prefix
+  took the edge's own route (`rule=default`). PAC-direct names whose
+  addresses no route of the gateway reaches today timed out on both of
+  the rule's interfaces, which a bound probe on the gateway confirms. The
+  user's check with a PAC-direct name is open
 - Findings: none
 - Next action: user — send the zip for the tester's machine, the kept
   `SHA256SUMS`, and the guide at the tag to the outside tester for Part A;
-  in parallel, orchestrator — check the install run, then upgrade both
-  machines after the user approves
+  in parallel, user — open a PAC-direct name from the edge for G5
 
 ## Closed
 
