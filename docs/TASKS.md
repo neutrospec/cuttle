@@ -84,11 +84,12 @@ A closed task becomes one line under Closed:
   took the edge's own route (`rule=default`). PAC-direct names whose
   addresses no route of the gateway reaches today timed out on both of
   the rule's interfaces, which a bound probe on the gateway confirms. The
-  user's check with a PAC-direct name is open
+  user's check through the browser loaded a name of the network that the
+  gateway sends to its egress proxy; the PAC-direct name case waits for a
+  name the gateway can reach. Results are in the compatibility matrix
 - Findings: none
 - Next action: user — send the zip for the tester's machine, the kept
-  `SHA256SUMS`, and the guide at the tag to the outside tester for Part A;
-  in parallel, user — open a PAC-direct name from the edge for G5
+  `SHA256SUMS`, and the guide at the tag to the outside tester for Part A
 
 ## Closed
 

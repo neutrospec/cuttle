@@ -135,6 +135,30 @@ Step numbers refer to the check.
 | Phone without cellular data: failover reason and demotion | 11 | Not applicable | Not applicable | Pending | — |
 | Dead uplink behind the primary: `dns_error` for names, failover for an address | 12 | Not applicable | Optional | Not applicable | — |
 
+## Edge and gateway
+
+Check G5 of [design 0010][g5] runs on the user's two Macs with the user:
+an edge whose restricted rule sends the PAC's names, domains, and
+`resolved_cidrs` to a gateway, and a gateway whose PAC-direct rule has
+`resolved_cidrs`, `allow_private`, `allow_remote_private`, its own
+interfaces, and `bind_private`, with the third-party suffixes in a rule
+of their own before it (0010 D13). Rows record outcomes and the fields of
+the decision lines only: no name, address, or network name.
+
+| Check | Outcome | Edge decision | Gateway decision |
+| --- | --- | --- | --- |
+| A PAC-direct private address that only the gateway's default route covers, as a literal through `resolved_cidrs`, from the edge with curl | PASS: `302` and `200` | `rule=<restricted> action=upstream resolved=<address> outcome=ok` | `source=remote rule=<PAC-direct> action=direct interface=<the rule's first interface> resolved=<address> outcome=ok` |
+| A name of the network that resolves to a private address and that the gateway sends to its egress proxy, opened in the user's browser through the macOS proxy settings | PASS: the page loads | `rule=<restricted> action=upstream outcome=ok` | `source=remote action=upstream lookup=ok outcome=ok`; the lookup is that of the PAC-direct rule's `resolved_cidrs`, which the address is outside |
+| A PAC-direct name that resolves to a private address | NOT RUN: no such name was reachable from the gateway. Those tried timed out on both of the rule's interfaces, and a probe on the gateway that binds to each interface and one with system routing timed out as well. Under 0.2.0, the same requests from the edge were refused with `destination_ip_prohibited` | `rule=<restricted> action=upstream` | `source=remote rule=<PAC-direct> skipped=<both interfaces>:timeout outcome=timeout` |
+| A name outside every list and prefix, from the edge with curl | PASS: `200` | `rule=default action=direct lookup=ok outcome=ok` | none |
+
+| Item | Value |
+| --- | --- |
+| Date | 2026-11-29 |
+| cuttle | 0.3.0 (go1.27.4) on both Macs, poured from the tap's `arm64_tahoe` bottle |
+| macOS | 27.2.1 on both Macs |
+| Configuration | The edge's and the gateway's files passed `cuttle check` with 0.3.0 before each reload; the gateway warns only that its egress upstream has no interfaces |
+
 ## Known client behavior
 
 From [research 0002](research/0002-proxy-chaining-and-interception.md);
@@ -157,5 +181,6 @@ Configuration references: [Chromium proxy support](https://chromium.googlesource
 [a6]: design/0003-upstream-chaining-and-exposure.md#assumptions
 [cc]: design/0007-test-environment-and-gates.md#d8-client-checks
 [dc]: design/0008-interface-selection.md#device-check-i20
+[g5]: design/0010-resolved-address-rules-and-remote-private-reach.md#acceptance-criteria
 [nd]: design/0003-upstream-chaining-and-exposure.md#d5-non-disclosure-toward-an-egress-proxy
 [oi-2]: OPEN_ISSUES.md#oi-0002--safari-and-cfnetwork-behavior-unverified
