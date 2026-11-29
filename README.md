@@ -6,7 +6,7 @@ interface selection ([Windows](#windows)). It is released under the
 [MIT licence](LICENSE).
 
 cuttle routes each HTTPS `CONNECT` tunnel and each plain `http://` request by
-ordered rules on host name, domain, IP prefix, and port:
+ordered rules on host name, domain, IP prefix, looked-up address, and port:
 
 | Action | Behavior |
 | --- | --- |
@@ -20,10 +20,14 @@ ordered rules on host name, domain, IP prefix, and port:
   supported, with loop detection and source and destination controls for
   listeners reachable over a private link. Requests toward an egress proxy
   disclose no intermediary.
-- Where connection costs differ, cuttle can choose the network interface of
-  each connection: named Wi-Fi, Ethernet, or tethered-phone interfaces in
-  priority order, with per-rule lists that pin a destination to one of
-  them.
+- Rules can match names by their looked-up addresses, as the `dnsResolve`
+  conditions of a proxy auto-config file do, and a rule can let remote
+  clients, such as an edge instance, reach the private destinations that
+  it names.
+- On macOS, where connection costs differ, cuttle can choose the network
+  interface of each connection: named Wi-Fi, Ethernet, or tethered-phone
+  interfaces in priority order, with per-rule lists that pin a
+  destination to one of them.
 - Live counters, a decision log, hourly per-domain statistics in SQLite, and
   a password-protected admin UI on loopback show where traffic went. The
   admin UI also edits the whole configuration and shows each change for
@@ -35,8 +39,8 @@ ordered rules on host name, domain, IP prefix, and port:
 
 ## Install
 
-cuttle needs macOS. It installs from the `neutrospec/tap` Homebrew tap
-and runs as a user-level LaunchAgent under `brew services`; no step needs
+On macOS, cuttle installs from the `neutrospec/tap` Homebrew tap and
+runs as a user-level LaunchAgent under `brew services`; no step needs
 `sudo`. On Apple Silicon with macOS 15 or later, Homebrew pours a prebuilt
 bottle, including on a macOS newer than any bottle. Elsewhere, such as on
 Intel Macs, it builds cuttle from source with Homebrew's `go`.
@@ -119,9 +123,16 @@ optional NRPT rule and WinHTTP proxy setting. The
 [Windows guide](docs/WINDOWS.md) gives the PowerShell commands to check
 and unblock the download, run cuttle in a console or start it at logon
 with a per-user scheduled task, upgrade, and remove it. Its files live in
-`%LOCALAPPDATA%\cuttle`, with owner-only access lists in place of file
-modes. Windows zips are attached to releases starting with the one that
-completes roadmap milestone M5.
+`%LOCALAPPDATA%\cuttle`, with private access lists, which admit only the
+user, SYSTEM, and Administrators, in place of file modes. Windows zips
+are attached to releases from 0.3.0 on.
+
+To upgrade on Windows, stop cuttle with `cuttle stop`, unpack the new zip
+with the guide's install commands, run `cuttle check` and fix what it
+reports, and then start cuttle again
+([Upgrade](docs/WINDOWS.md#upgrade)); the [changelog](CHANGELOG.md)
+lists under "Upgrading" the changes that make a new version refuse a
+file that the old one accepted.
 
 On Windows:
 
@@ -138,8 +149,12 @@ On Windows:
 
 Milestones M1, M2, and M4 and stage M3.1 are implemented, with the
 device check of M1.5 still open; Safari and the client matrix (M3.2) and
-a verified chained deployment (M3.3) remain ([roadmap](docs/ROADMAP.md)).
-The [changelog](CHANGELOG.md) lists the changes of each release.
+a verified chained deployment (M3.3) remain. The rule keys of
+[design 0010](docs/design/0010-resolved-address-rules-and-remote-private-reach.md)
+and the stages M5.1 to M5.7 of the Windows milestone M5 are implemented
+as well. The [roadmap](docs/ROADMAP.md) gives the status of each
+milestone, and the [changelog](CHANGELOG.md) lists the changes of each
+release.
 
 Stages M1.1 to M1.5 provide `direct`, `block`, and `upstream:<name>`
 routes, the starter configuration, the decision log with rotation, and
@@ -166,7 +181,10 @@ tunnels over a control socket under `XDG_RUNTIME_DIR` or `$TMPDIR`, and
 `cuttle reload` or `SIGHUP` applies an edited configuration without
 dropping tunnels
 ([0006 D4](docs/design/0006-packaging-paths-and-lifecycle.md#d4-control-socket),
-[0004 D6](docs/design/0004-configuration-and-reload.md#d6-reload)). A
+[0004 D6](docs/design/0004-configuration-and-reload.md#d6-reload)). An
+`XDG_RUNTIME_DIR` that is set but missing, not private, or too long for
+the socket leaves cuttle without a control socket rather than falling
+back to `$TMPDIR`, and `cuttle paths` says why. A
 non-loopback listener that cannot bind, for example while a private link
 is down, is retried every 30 s and shows as `retrying`. `SIGTERM` and
 `cuttle stop` drain in-flight requests for up to 5 s and close tunnels;
@@ -216,8 +234,9 @@ stage A). `cuttle explain --address` and `--resolve`, and "Resolves to"
 and "Look up" in Test a URL, show how such a name routes. A `direct` rule
 with `allow_remote_private` (and `allow_private`) lets remote clients,
 such as an edge instance, reach the private addresses that the rule
-names, while loopback, this host's own addresses, and the private
-addresses of the remote sources stay refused (stage C). With
+names, while `proxy.remote.allow_direct` is on; loopback, this host's
+own addresses, and the private addresses of the remote sources stay
+refused (stage C). On macOS, with
 `bind_private` on a `direct` rule with its own `interfaces`, a private
 address that only the default route covers, or no route, is bound to the
 rule's interfaces instead of following the default route, while one
@@ -240,7 +259,7 @@ The proxy never waits for the database; when it cannot be opened,
 serves without statistics. A failed write is retried at the next flush,
 and `cuttle status` and the dashboard show the last one with its time.
 
-Interface selection is implemented for stage M1.5
+Interface selection, on macOS only, is implemented for stage M1.5
 ([design 0008](docs/design/0008-interface-selection.md)); its check on
 real adapters and tethered phones is still to be run with the user
 ([OI-0008](docs/OPEN_ISSUES.md#oi-0008--interface-behavior-on-the-users-devices)).
@@ -258,7 +277,9 @@ resolve before cuttle can move to another interface
 ([0008 D13](docs/design/0008-interface-selection.md#d13-name-resolution)).
 With `proxy.interfaces` or a rule list set, `direct` connections to public
 addresses leave through the listed interface and bypass full-tunnel and
-split-tunnel VPN routes; private addresses keep system routing
+split-tunnel VPN routes; private addresses keep system routing unless
+the rule sets `bind_private`, which binds those that only the default
+route or no route covers
 ([0008 D7](docs/design/0008-interface-selection.md#d7-dial-plan)).
 
 Try it from a checkout without installing:
@@ -274,6 +295,7 @@ curl -x http://127.0.0.1:3128 https://example.com/
 ./cuttle status               # in another terminal
 ./cuttle reload               # after editing the configuration
 ./cuttle admin passwd         # then open http://127.0.0.1:3129/ and sign in
+./cuttle stop                 # drains and stops the serve above
 ```
 
 The log is `~/.local/state/cuttle/cuttle.log`; `cuttle paths` lists every
@@ -328,7 +350,7 @@ rm -rf "$tests"
 Windows, and `go test -c` links each package's Windows test binary into
 the temporary directory; `tools/mockenv` builds only on macOS. Windows
 support is milestone M5 of the [roadmap](docs/ROADMAP.md), and Windows
-zips are attached to releases starting with the one that completes it.
+zips are attached to releases from 0.3.0 on.
 
 The Windows CI job,
 [.github/workflows/windows-test.yml](.github/workflows/windows-test.yml)

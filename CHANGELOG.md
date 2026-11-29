@@ -4,35 +4,42 @@ Notable changes to cuttle. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] - 2026-11-29
+
+cuttle now runs on Windows, with attested release zips for x64 and Arm64
+(roadmap milestone M5,
+[design 0011](docs/design/0011-windows-platform.md)), and rules can match
+names by their looked-up addresses and let remote clients reach the
+private addresses that they name
+([design 0010](docs/design/0010-resolved-address-rules-and-remote-private-reach.md)).
 
 ### Added
 
 - Windows: cuttle runs on Windows 11 and Windows 10 22H2, on x64 (amd64)
   and Arm64, where it routes, chains, accepts remote clients, serves the
   admin UI and statistics, reloads with `cuttle reload` or the admin UI,
-  and stops with `cuttle stop`
-  ([design 0011](docs/design/0011-windows-platform.md)). Its files live
-  in `%LOCALAPPDATA%\cuttle`, with the `XDG_*` variables as overrides.
-  The files and folders it creates get owner-only access lists, and it
-  refuses a configuration that another account can change, or a password
-  file that another account can read, naming the `icacls` command that
-  fixes it. Interface selection is not available on Windows: every key
-  that selects interfaces is a configuration error there, and
-  `cuttle interfaces` says so. The binaries are not code-signed. The
+  and stops with `cuttle stop`. Its files live in
+  `%LOCALAPPDATA%\cuttle`, with the `XDG_*` variables as overrides. The
+  files and folders it creates get private access lists, which admit
+  only the user, SYSTEM, and Administrators, and it refuses a
+  configuration that another account can change, or a password file that
+  another account can read, naming the `icacls` command that fixes it.
+  Interface selection is not available on Windows: every key that
+  selects interfaces, `bind_private` included, is a configuration error
+  there, `cuttle interfaces` says so, and the admin UI shows no interface
+  settings. The binaries are not code-signed. The
   [Windows guide](docs/WINDOWS.md) covers installing from the release
   zips, unsigned binaries and Smart App Control, running cuttle in a
   console or at logon with a per-user scheduled task, clients, upgrade,
   removal, a gateway instance's firewall rule, name resolution, and the
   limits.
-- Windows release zips: each release attaches
+- Windows release zips: each release from this one on attaches
   `cuttle-X.Y.Z-windows-amd64.zip`, `cuttle-X.Y.Z-windows-arm64.zip`, and
   `SHA256SUMS`. A release workflow builds them reproducibly with the
-  pinned Go, smoke-tests them on Windows x64 and Arm64, and attests them:
-  `gh attestation verify <zip> --repo neutrospec/cuttle --signer-workflow
-  neutrospec/cuttle/.github/workflows/windows-release.yml
-  --deny-self-hosted-runners` shows that the workflow built a zip on
-  GitHub's runners.
+  pinned Go, smoke-tests them on Windows x64 and Arm64, and attests them,
+  so that `gh attestation verify` shows that the workflow built a zip on
+  GitHub's runners
+  ([Download and check](docs/WINDOWS.md#download-and-check)).
 - Address conditions: a rule's `resolved_cidrs` matches names whose
   looked-up addresses fall inside its prefixes, and IP literals inside
   them, so a proxy auto-config file's `dnsResolve` conditions can be
@@ -41,7 +48,9 @@ follow [Semantic Versioning](https://semver.org/).
   A name that reaches such a rule is looked up once; the address that
   decided the route is the address that is dialed, and a direct dial uses
   only the addresses that matched. `cuttle check` warns about prefixes
-  that change nothing, can never match, or that the dial refuses.
+  that change nothing, can never match, match every address, or that the
+  dial refuses. The rule editor has a "Resolved CIDRs" list, and the
+  rules chain marks those prefixes "resolves to".
 - `cuttle explain --address IP` decides with given addresses, and
   `cuttle explain --resolve` looks the name up once; a `lookup` line says
   where a lookup is needed. Test a URL in the admin UI has "Resolves to"
@@ -49,42 +58,37 @@ follow [Semantic Versioning](https://semver.org/).
 - Decision lines carry `lookup` and `resolved` when a decision made a
   lookup or matched by address, and `decision_lookups_total` counts the
   lookups by result.
-- `cuttle check` also warns about a `cidrs` entry inside an earlier
-  rule's prefix, not only an equal one, and about a rule after a rule
-  whose only condition is `ports`. These warnings, and the existing
-  warnings about a `hosts`, `domains`, or `cidrs` entry that repeats an
-  earlier rule, stop at 20 per rule and key, followed by one line
-  `… and N more`.
 - Remote private reach: a `direct` rule with `allow_remote_private`, and
   `allow_private`, lets remote clients, such as an edge instance, reach
-  the private addresses that the rule names by host, domain, or prefix
+  the private addresses that the rule names by host, domain, or prefix,
+  when `proxy.remote.allow_direct` is on
   ([design 0010 D7](docs/design/0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private)).
   Loopback, this host's own addresses, and the private addresses of
-  `proxy.remote.sources` stay refused. `cuttle check` refuses the key
-  without `allow_private`, on a rule with only `ports`, or with a prefix
-  wider than `/8` (IPv4) or `/7` (IPv6), and warns while
-  `proxy.remote.allow_direct` is false, when a prefix holds one of this
-  instance's listeners, and when it overlaps `proxy.remote.sources`. The
-  rule editor has the checkbox with its messages in place, and the rules
-  chain shows a "remote private" badge.
-- `bind_private` on a `direct` rule with its own `interfaces`: a private
-  address that only the default route covers, or no route at all, is
-  bound to the rule's interfaces in order, like a public address, and
-  never dialed through system routing; one with a more specific route,
-  such as a VPN's or a local subnet's, keeps that route
+  `proxy.remote.sources` stay refused. `cuttle check` refuses the key on
+  a rule that is not `direct`, without `allow_private`, on a rule with
+  only `ports`, or with a prefix wider than `/8` (IPv4) or `/7` (IPv6),
+  and warns while `proxy.remote.allow_direct` is false, when a prefix
+  holds one of this instance's listeners, and when it overlaps
+  `proxy.remote.sources`. The rule editor has the checkbox with its
+  messages in place, and the rules chain shows a "remote private" badge.
+- `bind_private` on a `direct` rule with its own `interfaces`, on macOS:
+  a private address that only the default route covers, or no route at
+  all, is bound to the rule's interfaces in order, like a public address,
+  and never dialed through system routing; one with a more specific
+  route, such as a VPN's or a local subnet's, keeps that route
   ([design 0010 D6](docs/design/0010-resolved-address-rules-and-remote-private-reach.md#d6-private-addresses-under-an-interface-list-bind_private)).
   cuttle asks the routing table once per private address when it dials,
   without sending traffic. `cuttle check` refuses the key on a rule that
-  is not `direct` or has no `interfaces` of its own, and no longer warns
-  that such a rule's list does not apply to private addresses; it still
-  warns that the list does not apply to loopback addresses. The rule
-  editor shows the checkbox with "Only these interfaces", and the rules
-  chain shows a "bind private" badge.
+  is not `direct` or has no `interfaces` of its own. For a rule with the
+  key it no longer warns that the list does not apply to private
+  addresses, only that it does not apply to loopback addresses, where
+  the rule reaches them. The rule editor shows the checkbox with "Only
+  these interfaces", and the rules chain shows a "bind private" badge.
 - `cuttle stop [--timeout DURATION]` asks the running instance to stop
-  over the control socket, with the full drain of design 0006 D6, as
-  `SIGINT` gets, and waits
-  until it has exited, 15 s by default; it prints `stopped (pid N)`. The
-  control socket answers the new `POST /v1/stop`, and the log line reads
+  through the control socket's new `POST /v1/stop`. The instance drains
+  as on `SIGINT`: in-flight plain-HTTP requests get up to 5 s, and
+  tunnels close. `cuttle stop` waits until it has exited, 15 s by
+  default, and prints `stopped (pid N)`; the log line reads
   `msg=stopping cause=stop_request`
   ([design 0011 D8](docs/design/0011-windows-platform.md#d8-stop-request-signals-and-shutdown)).
   Under `brew services`, launchd starts cuttle again after `cuttle stop`;
@@ -98,23 +102,40 @@ follow [Semantic Versioning](https://semver.org/).
   succeeded, remote direct dials are refused with
   `502 destination_ip_prohibited` and "own addresses unknown", and a
   warning is logged at most once a minute.
+- `cuttle check` also warns about a `cidrs` entry inside an earlier
+  rule's prefix, not only an equal one, and about a rule that can never
+  match because an earlier rule has only a `ports` condition that covers
+  its ports. These warnings, and the existing warnings about a `hosts`,
+  `domains`, or `cidrs` entry that repeats an earlier rule, stop at 20
+  per rule and key, followed by one line `… and N more`.
+- In the admin UI, a list with more than 50 entries shows its count and
+  first entries and is edited as text, without chips, so that a long list
+  stays responsive.
 - The starter configuration that `cuttle init` and the first `cuttle
   serve` write marks its interface comments as macOS only.
 - An `XDG_RUNTIME_DIR` that is set to an absolute path but is missing,
   not a private directory, or too long for the control socket no longer
-  falls back to the default socket in `$TMPDIR` (on Windows,
-  `%LOCALAPPDATA%`), which can belong to another cuttle, such as the
-  installed service. `cuttle status`, `reload`, and `stop` now exit 1
-  with the reason, `cuttle serve` runs without a control socket and logs
-  a warning, and `cuttle paths` shows the socket as unavailable. An
-  unset, empty, or relative `XDG_RUNTIME_DIR` falls back as before.
+  falls back to the default socket in `$TMPDIR`, which can belong to
+  another cuttle, such as the installed service. `cuttle status`,
+  `reload`, and `stop` exit 1 with the reason, `cuttle serve` runs
+  without a control socket and logs a warning, and `cuttle paths` ends
+  the control line with `no control socket`. An unset, empty, or
+  relative `XDG_RUNTIME_DIR` falls back as before.
 
 ### Upgrading
 
-- Releases before this one refuse a file that contains a
-  `resolved_cidrs`, `allow_remote_private`, or `bind_private` key, as an
-  unknown key. Before downgrading, remove every such line from the
-  configuration.
+- On macOS, run `cuttle check` after `brew upgrade cuttle` and before
+  `brew services restart cuttle`. A file that 0.2.0 accepted stays valid,
+  but `cuttle check` may now warn about entries and rules that can never
+  match.
+- An `XDG_RUNTIME_DIR` that is set, in your shell or in the service's
+  `cuttle.env`, must name an existing private directory that is short
+  enough for the socket; otherwise cuttle now runs without a control
+  socket instead of using the default one. `cuttle paths` shows the
+  reason.
+- 0.2.0 and earlier refuse a file that contains a `resolved_cidrs`,
+  `allow_remote_private`, or `bind_private` key, as an unknown key.
+  Before downgrading, remove every such line from the configuration.
 
 ## [0.2.0] - 2026-11-26
 
@@ -224,5 +245,6 @@ The first release.
   user-level service under `brew services`, with paths that follow the
   XDG Base Directory specification.
 
+[0.3.0]: https://github.com/neutrospec/cuttle/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/neutrospec/cuttle/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/neutrospec/cuttle/releases/tag/v0.1.0

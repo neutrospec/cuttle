@@ -3,7 +3,7 @@
 **Status** — Proposed (TASK-0001, 2026-11-25; revised in iterations 2
 and 3).
 
-**Windows** — [0011 D14](0011-windows-platform.md#d14-gates) (proposed,
+**Windows** — [0011 D14](0011-windows-platform.md#d14-gates) (accepted,
 TASK-0028) adds Windows cross-builds, `go vet`, and dependency checks to
 the D7 T0 commands, a Windows CI job that runs after pushes to `main`
 (the D1 layer, built in M5.7, TASK-0039, which also links the Windows test

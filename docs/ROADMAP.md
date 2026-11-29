@@ -119,10 +119,11 @@ Decisions (user, 2026-11-26):
 | M4.3 — Other settings | Interfaces are defined from the detected system interfaces, and the proxy, remote-client, and general settings have forms; the admin password can be changed with the current password, while the first password is still set with `cuttle admin passwd`. |
 | M4.4 — Dashboard integration | A domain on the domains or live page can be routed with a new rule in a few clicks, and the headless Chrome check covers the form flows. |
 
-## M5 — Windows proxy core (proposed)
+## M5 — Windows proxy core
 
 Proposed in TASK-0028 by [design 0011](design/0011-windows-platform.md),
-on [research 0004](research/0004-windows-platform.md). cuttle builds for
+on [research 0004](research/0004-windows-platform.md), and accepted on
+2026-11-28. cuttle builds for
 Windows 11 and Windows 10 22H2 on amd64 and arm64 without cgo. On
 Windows it routes, chains, accepts remote clients, serves the admin UI
 and statistics, reloads, and stops with a drain, and it misbehaves
@@ -142,8 +143,8 @@ the `neutrospec/cuttle` release, a person outside the project tests on
 Windows, and the binaries are not signed. Scope (orchestrator,
 2026-11-27): the proxy core first, no interface selection, no service
 registration code, and the gateway role with an administrator's firewall
-rule. Release (user, 2026-11-28): the next release waits until M5 is
-complete and ships design 0010's rule keys together with the first
+rule. Release (user, 2026-11-28): the next release, 0.3.0, waits until
+M5 is complete and ships design 0010's rule keys together with the first
 Windows assets. Repository settings (orchestrator, at the user's request,
 2026-11-29): the default workflow permission of `neutrospec/cuttle` is
 read and immutable releases are enabled.

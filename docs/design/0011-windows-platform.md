@@ -1,6 +1,9 @@
 # 0011 — Windows platform: proxy core, file security, lifecycle, and release
 
-**Status** — Proposed (TASK-0028, 2026-11-27). M5.1 (TASK-0032) split
+**Status** — Accepted (TASK-0028: proposed on 2026-11-27, Q1–Q4
+answered by the user on 2026-11-28); stages M5.1 to M5.7 landed on
+2026-11-28; H19, Part A of the [Windows checklist](../WINDOWS_CHECKLIST.md)
+by the outside tester, waits for the 0.3.0 draft. M5.1 (TASK-0032) split
 D3's `host_down` class from `net_down`, settled the binary scan's in-tree
 check, normalization, and platform check (D13), and named the landed
 interfaces. M5.2 (TASK-0033) gave the `icacls` fix for a directory its

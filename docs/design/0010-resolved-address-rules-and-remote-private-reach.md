@@ -2,7 +2,7 @@
 
 **Status** — Accepted (TASK-0027, 2026-11-27); stages A (TASK-0029), C
 (TASK-0031), and D (TASK-0034) landed on 2026-11-28; G5, the check with
-the user, waits for the next release.
+the user, waits for release 0.3.0.
 
 ## Context
 

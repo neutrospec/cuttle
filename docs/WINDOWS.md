@@ -8,10 +8,10 @@ select network interfaces. This guide gives the Windows steps. The
 and [design 0011](design/0011-windows-platform.md) records the decisions
 behind this guide.
 
-Windows zips are attached to the GitHub releases of cuttle starting with
-the release that completes roadmap milestone
-[M5](ROADMAP.md#m5--windows-proxy-core-proposed). Below, `X.Y.Z` stands for
-the version you install.
+Windows support is roadmap milestone
+[M5](ROADMAP.md#m5--windows-proxy-core), and Windows zips are
+attached to the GitHub releases of cuttle from 0.3.0 on. Below, `X.Y.Z`
+stands for the version you install.
 
 Conventions:
 
