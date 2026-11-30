@@ -41,31 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0046 — Design 0012 stage B: demotion rechecks
-
-- Milestone: none (design 0012; the release that carries it is decided
-  at approval)
-- Status: implement
-- Iteration: 2/3
-- Workers: implementer on `t3/interface-rechecks`
-- Base: `a6b8d15`
-- Candidate: `6d23041`, tree `09f90e6`; the `.env` pattern scan of the
-  commit is clean
-- Evidence: T0, T1, and T2 `scripts/admin-check` pass on tree `09f90e6`;
-  16 mutation proofs killed (the D8 conditions and target, zero bytes
-  and no handover, no expiry, `"0s"`, the three token generations, and
-  the canceled recheck)
-- Findings: the iteration 1 review approved `6d23041` with non-blocking
-  findings, sent back before landing: (1, minor) the cap warning fires
-  for a 0.3.0 file whose `interface_demotion` exceeds the default cap
-  without `interface_recheck_max` in the file; (2, nit) a reload that
-  replaces a definition can overlap two rechecks of one interface; (3,
-  nits) a split CHANGELOG list and the K3 test names. The review
-  verified T0, T1, T2, and two mutations on `09f90e6`, and AV-R1,
-  AV-R2, and AV-R5 as settled
-- Next action: implementer — fix findings 1–3 in a new commit on
-  `6d23041`
-
 ### TASK-0043 — Publish v0.3.0
 
 - Milestone: M5 (first Windows release, with design 0010's keys)
@@ -132,6 +107,15 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0046 — Design 0012 stage B: demotion rechecks — landed `7b6db81`
+  and `b3db205` (cherry-picked from `6d23041` and `008c0cc`), gates: T0
+  T1 @ `7a0108c`, T2 @ `09f90e6`, which the re-check judged still valid
+  since no admin code changed (the landed tree differs from `7a0108c`
+  only in `docs/TASKS.md`); iteration 2 of 3; the first review's
+  findings (a cap warning without the key, overlapping rechecks after
+  a reload, doc nits) were fixed in `008c0cc` and re-checked; settled
+  AV-R1, AV-R2, and AV-R5; follow-up AW-R1 in OI-0006; the device
+  check X1 waits for the user
 - TASK-0045 — Design 0012 stage A: `bind_private` on upstreams and
   `failover_private` — landed `c52daf5` (fast-forward), gates: T0 T1 T2
   @ `5fdb0fb` (differs from the landed tree only in `docs/LESSONS.md`);

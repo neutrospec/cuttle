@@ -1,8 +1,8 @@
 # 0012 — Private-route failover and demotion rechecks
 
 **Status** — Accepted (TASK-0044, 2026-12-01, after two review
-iterations and the user's decisions below); stage A landed (TASK-0045),
-and stage B is not built.
+iterations and the user's decisions below); stages A (TASK-0045) and B
+(TASK-0046) landed, and the device check X1 has not run.
 
 **Windows** — interface selection stays macOS-only
 ([0011 D9](0011-windows-platform.md#d9-interface-selection-unavailable-and-platform-wording)).
