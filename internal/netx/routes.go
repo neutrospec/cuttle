@@ -72,3 +72,19 @@ func bindsPrivate(r RouteInfo, err error) bool {
 	}
 	return r.Kind == RouteDefault || r.Kind == RouteNone
 }
+
+// placeRoute places a private address of a rule or upstream with
+// bind_private by its route query's answer (design 0012 D3 table):
+// defaultRouted as bindsPrivate says, and, under failover_private, the
+// interface index of a RouteSpecific answer as routeIndex, which BuildPlan
+// binds only when a listed interface online for the address's family has
+// it. Without failover, and for a failed query, routeIndex is 0.
+func placeRoute(r RouteInfo, err error, failover bool) (defaultRouted bool, routeIndex int) {
+	if bindsPrivate(r, err) {
+		return true, 0
+	}
+	if failover && err == nil && r.Kind == RouteSpecific && r.Index > 0 {
+		return false, r.Index
+	}
+	return false, 0
+}

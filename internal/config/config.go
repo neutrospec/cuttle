@@ -86,6 +86,14 @@ type Upstream struct {
 	// Interfaces is the upstream's own interface list; nil follows system
 	// routing (design 0008 D11).
 	Interfaces []string
+	// BindPrivate places the upstream's private addresses by their route,
+	// binding those that only a default route covers, or no route does,
+	// to Interfaces (design 0012 D2).
+	BindPrivate bool
+	// FailoverPrivate, with BindPrivate, binds a private address whose
+	// specific route goes through a listed interface to that interface
+	// first, with failover to the rest of the list (design 0012 D3).
+	FailoverPrivate bool
 }
 
 // Equal reports whether two upstream entries have the same settings.
@@ -93,7 +101,8 @@ func (u Upstream) Equal(o Upstream) bool {
 	return u.Name == o.Name && u.Address == o.Address && u.Disclosure == o.Disclosure &&
 		u.ConnectTimeout == o.ConnectTimeout && u.ResponseTimeout == o.ResponseTimeout &&
 		u.UnreachableHold == o.UnreachableHold && slices.Equal(u.Interfaces, o.Interfaces) &&
-		(u.Interfaces == nil) == (o.Interfaces == nil)
+		(u.Interfaces == nil) == (o.Interfaces == nil) &&
+		u.BindPrivate == o.BindPrivate && u.FailoverPrivate == o.FailoverPrivate
 }
 
 // Interface is one [[interface]] definition (design 0008 D2).

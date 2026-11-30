@@ -123,6 +123,10 @@ type Rule struct {
 	// only a default route covers, or no route does, to its interfaces
 	// (design 0010 D6).
 	BindPrivate bool
+	// FailoverPrivate, with BindPrivate, binds a private address whose
+	// specific route goes through a listed interface to that interface
+	// first, with failover to the rest of the list (design 0012 D3).
+	FailoverPrivate bool
 }
 
 // Settings is the routing part of a configuration.
@@ -161,6 +165,9 @@ type Decision struct {
 	// BindPrivate is the deciding direct rule's bind_private, for local
 	// and remote clients alike (design 0010 D6).
 	BindPrivate bool
+	// FailoverPrivate is the deciding direct rule's failover_private,
+	// which comes with BindPrivate (design 0012 D3).
+	FailoverPrivate bool
 	// Looked reports that the decision called its Lookup; Addrs and
 	// LookupErr hold the result, and LookupAt is the 1-based position of
 	// the rule at which it was called, or 0 (design 0010 D3).
@@ -233,10 +240,10 @@ func (p *Policy) Decide(t authority.Authority, k Kind, s SourceClass, lookup Loo
 			case r.Route.Action != ActionDirect:
 			case s == SourceLocal:
 				d.AllowLoopback, d.AllowPrivate = r.AllowLoopback, r.AllowPrivate
-				d.BindPrivate = r.BindPrivate
+				d.BindPrivate, d.FailoverPrivate = r.BindPrivate, r.BindPrivate && r.FailoverPrivate
 			default:
 				d.AllowRemotePrivate = r.AllowRemotePrivate
-				d.BindPrivate = r.BindPrivate
+				d.BindPrivate, d.FailoverPrivate = r.BindPrivate, r.BindPrivate && r.FailoverPrivate
 			}
 			list = r.Interfaces
 			matched = true

@@ -200,9 +200,11 @@ hold.
   clients reach loopback, own, or private addresses that the destination
   policy would otherwise refuse ([0003 D11][d3-11]),
   `allow_remote_private` lets remote clients reach private addresses
-  ([0010 D7][d10-7]), and `bind_private` binds the private addresses
+  ([0010 D7][d10-7]), `bind_private` binds the private addresses
   that only a default route covers to the rule's own interfaces
-  ([0010 D6][d10-6]).
+  ([0010 D6][d10-6]), and `failover_private`, with it, binds those whose
+  route goes through a listed interface to that interface first
+  ([0012 D3][d12-3]).
 
 First match in file order is chosen over most-specific match because the
 order an operator reads is the order cuttle applies. An address condition
@@ -453,7 +455,9 @@ The line is wrapped here for width; it is one line in the log. The
 `interface` field follows `upstream` on every line and names the
 interface that carried the outbound connection, `other`, or nothing;
 `skipped` follows it when the plan passed over interfaces of the list in
-force. [0008 D15][d8-15] defines both. `lookup`, the result of the
+force, in the dial order, which is the list order unless
+`failover_private` put a route interface first ([0012 D10][d12-10]).
+[0008 D15][d8-15] defines both. `lookup`, the result of the
 decision lookup, and `resolved`, the first address that matched the
 deciding rule's `resolved_cidrs`, follow `skipped` and precede `outcome`,
 each only when it applies, so lines of a configuration without address
@@ -510,6 +514,9 @@ type Decision struct {
     // bind_private of the deciding direct rule, for local and remote
     // clients alike (0010 D6).
     BindPrivate   bool
+    // failover_private of the deciding direct rule, with BindPrivate
+    // (0012 D3).
+    FailoverPrivate bool
     // The decision lookup (0010 D3, D4): whether Decide called the
     // Lookup, its result, the rule position at which it was called, and
     // the addresses inside the deciding rule's resolved_cidrs with the
@@ -630,6 +637,8 @@ All checks are T1 tests run with the mocks in
 [d10-7]: 0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private
 [d10-10]: 0010-resolved-address-rules-and-remote-private-reach.md#d10-decision-log-counters-and-statistics
 [d10-fail]: 0010-resolved-address-rules-and-remote-private-reach.md#failure-behavior
+[d12-3]: 0012-private-route-failover-and-rechecks.md#d3-placing-private-addresses-by-their-route-failover_private
+[d12-10]: 0012-private-route-failover-and-rechecks.md#d10-observability
 [d3-2]: 0003-upstream-chaining-and-exposure.md#d2-via-entries-and-loop-detection
 [d3-3]: 0003-upstream-chaining-and-exposure.md#d3-connect-through-an-upstream
 [d3-5]: 0003-upstream-chaining-and-exposure.md#d5-non-disclosure-toward-an-egress-proxy

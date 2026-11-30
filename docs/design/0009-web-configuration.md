@@ -125,7 +125,8 @@ On Windows, which has no interface selection ([0011 D9][d11-9]), the
 sidebar has no Interfaces entry and no page links to `/interfaces`; the
 overview has no interface states panel and no interface count; the
 domains page has no interface filter; the rule, upstream, and proxy forms
-have no interface list, no `bind_private` checkbox, and on the Proxy page
+have no interface list, no `bind_private` or `failover_private` checkbox
+or badge ([0012 D14][d12-14]), and on the Proxy page
 no Interfaces section, whose two timings travel unchanged in hidden
 inputs so that a save keeps them; and a rule or upstream form keeps its
 interface choice in a hidden input, so that no form save writes an
@@ -231,7 +232,8 @@ bottom, where the first match decides.
   resolved prefixes marked "resolves to" ([0010 D12][d10-12]), with
   "+12 more" after the first few), its ports, an action badge, flags
   (loopback, private, remote private ([0010 D12][d10-12]), an interface
-  list, bind private ([0010 D12][d10-12])), and the requests and bytes it
+  list, bind private ([0010 D12][d10-12]), failover private
+  ([0012 D12][d12-12])), and the requests and bytes it
   decided in the last 24 hours. A thin vertical line joins the rows, with
   a node per rule in the color of its action, and ends at a last row,
   "No rule matched", that shows `proxy.default` for local clients and
@@ -290,8 +292,16 @@ Form, in this order:
    whose hint says that a private address that only the default route
    covers, or no route, is then dialed through the listed interfaces and
    never through system routing, while one with a more specific route
-   keeps it ([0010 D12][d10-12]). "Use the default list" or another
-   action drops the key with the list.
+   keeps it, and to list only interfaces of the network that holds these
+   addresses ([0010 D12][d10-12]). Beside it, "Fail over private
+   addresses routed through these interfaces" (`failover_private`),
+   enabled only while the first box is checked; clearing the first box
+   clears and disables it. Its hint: "A private address whose own route
+   goes through one of these interfaces starts on that interface and
+   moves to the others, in this order, when it fails. List only
+   interfaces of the network that holds these addresses"
+   ([0012 D12][d12-12]). "Use the default list" or another action drops
+   both keys with the list.
 5. **Position**, for a new rule only: "First", "Before …" with a select
    of rules, or "Last". The default is first, because a new rule is
    usually an exception to the rules below it.
@@ -317,7 +327,9 @@ first.
 
 A list of upstreams, each a row with: name and note; address; disclosure
 mode as a badge with its meaning in words ("via: another cuttle
-instance", "none: discloses no intermediary"); the live state from
+instance", "none: discloses no intermediary"), and the "bind private"
+and "failover private" badges of the two keys ([0012 D12][d12-12]); the
+live state from
 `cuttle status` (up, down for 42 s with 17 failed fast, probing) and the
 last error; usage ("Rule `restricted`, rule `docs`, proxy.remote.default")
 with links; and its 24-hour requests and bytes.
@@ -332,6 +344,15 @@ The editor is a dialog over the list, or a page without the script:
 - Timeouts (connect, response, unreachable hold) in a collapsed "Timeouts"
   group whose summary shows the values in force.
 - Interfaces: "System routing" or "Only these interfaces, in this order".
+  With the list, the two checkboxes of the rule editor: "Bind private
+  addresses to these interfaces" (`bind_private`), hint "Private
+  addresses that only a default route covers use these interfaces. Other
+  private addresses, such as a VPN's, follow macOS routing. List only
+  interfaces of the network that holds these addresses", and "Fail over
+  private addresses routed through these interfaces"
+  (`failover_private`), enabled only while the first is checked, with the
+  rule editor's hint. "System routing" drops both with the list
+  ([0012 D12][d12-12]).
 
 Renaming an upstream also changes every `upstream:<old>` action and
 default in the same save (D7); the review lists them. An upstream that
@@ -592,12 +613,14 @@ The last column says what an empty, cleared, or unset field means.
 | `[[upstream]]` `disclosure` | Upstreams | Radio cards, no default | Required; no choice gets the validator's "required" |
 | `[[upstream]]` timeouts | Upstreams | Duration text | Cleared unsets (10s, 60s, 5s); a typed `"0s"` disables the hold |
 | `[[upstream]]` `interfaces` | Upstreams | Interface list editor | "System routing" unsets; "Only these" with an empty list gets the validator's empty-list error |
+| `[[upstream]]` `bind_private`, `failover_private` | Upstreams | Checkboxes in the list editor's body, shown only with "Only these interfaces"; the second enabled only while the first is checked ([0012 D12][d12-12]) | Unset is `false`; cleared unsets; clearing `bind_private` unsets both; "System routing" unsets both |
 | `[[rule]]` `name`, `note` | Rules | Text | `name` required and always written (D6); a cleared note unsets |
 | `[[rule]]` `hosts`, `domains`, `cidrs`, `resolved_cidrs`, `ports` | Rules | List inputs; `resolved_cidrs` after CIDRs ([0010 D12][d10-12]) | An emptied list unsets, because the validator refuses `[]`, which would widen the rule |
 | `[[rule]]` `action` | Rules | Action control | Required |
 | `[[rule]]` `allow_loopback`, `allow_private`, `allow_remote_private` | Rules | Checkboxes; `allow_remote_private` shows its issues under itself ([0010 D12][d10-12]) | Unset is `false`; cleared unsets |
 | `[[rule]]` `interfaces` | Rules | Interface list editor | "Use the default list" unsets; "Only these" with an empty list gets the validator's empty-list error |
 | `[[rule]]` `bind_private` | Rules | Checkbox in the list editor's body, shown only with "Only these interfaces" ([0010 D12][d10-12]) | Unset is `false`; cleared unsets; "Use the default list" or another action unsets |
+| `[[rule]]` `failover_private` | Rules | Checkbox beside `bind_private`, enabled only while it is checked ([0012 D12][d12-12]) | Unset is `false`; cleared unsets; clearing `bind_private`, "Use the default list", or another action unsets |
 | `admin.listen` | General | Three choices: Default, On at (text), Disabled; Restart | Default unsets (127.0.0.1:3129); Disabled writes `""`, which disables the admin UI; On at with an empty field is a form error, "Enter an IP:port, or choose Default or Disabled" |
 | `stats.retention_days`, `max_hosts_per_hour` | General | Integer | Cleared unsets (30, 1000) |
 | `log.level` | General | Segmented control | Unset is `info`; untouched stays unset |
@@ -667,7 +690,11 @@ explicitly, so that a later reorder does not rename it.
 - Keys within a table in the order of the 0004 D3 tables, with `note`
   right after `name`; for a rule, `name`, `note`, `hosts`, `domains`,
   `cidrs`, `resolved_cidrs`, `ports`, `action`, `allow_loopback`,
-  `allow_private`, `allow_remote_private`, `interfaces`, `bind_private`. Only keys that the model sets are
+  `allow_private`, `allow_remote_private`, `interfaces`, `bind_private`,
+  `failover_private`; for an upstream, `name`, `note`, `address`,
+  `disclosure`, `connect_timeout`, `response_timeout`,
+  `unreachable_hold`, `interfaces`, `bind_private`, `failover_private`
+  ([0012 D12][d12-12]). Only keys that the model sets are
   written; a table with no set key is left out. The change summary
   counts `resolved_cidrs` entries as for other lists, as in
   `resolved_cidrs +600`.
@@ -937,9 +964,12 @@ Both inputs are at most 256 KiB, so the cost is bounded.
   `port`, or `remote-direct` with its reason; the route with the
   upstream's address and disclosure mode or the direct flags; the
   interface list in force with its source ([0008 D15][d8-15]), which
-  under a rule with `bind_private` also takes the private addresses that
-  only a default route or no route covers, without a route query
-  ([0010 D9][d10-9]); and the address verdict for literals.
+  under a rule or an upstream with `bind_private` also takes the private
+  addresses that only a default route or no route covers, and with
+  `failover_private` those whose route goes through a listed interface,
+  that interface first, without a route query ([0010 D9][d10-9],
+  [0012 D10][d12-10]); Test a URL adds a hint under that line, one
+  sentence per placement; and the address verdict for literals.
 - Inputs: `http://…` is a plain-HTTP request; `https://…` a tunnel to its
   port, 443 by default; `host:port` a tunnel; a bare host is read as
   `https://host`, and the result says so. Anything `cuttle explain`
@@ -1355,6 +1385,9 @@ producer of that stage, so each record matches the code it describes.
 [d10-12]: 0010-resolved-address-rules-and-remote-private-reach.md#d12-admin-ui
 [d10-ac]: 0010-resolved-address-rules-and-remote-private-reach.md#acceptance-criteria
 [d11-9]: 0011-windows-platform.md#d9-interface-selection-unavailable-and-platform-wording
+[d12-10]: 0012-private-route-failover-and-rechecks.md#d10-observability
+[d12-12]: 0012-private-route-failover-and-rechecks.md#d12-admin-ui
+[d12-14]: 0012-private-route-failover-and-rechecks.md#d14-windows
 [rm-m4]: ../ROADMAP.md#m4--full-configuration-in-the-web-admin
 [d2-6]: 0002-proxy-core-and-routing.md#d6-responses-generated-by-cuttle
 [d3-1]: 0003-upstream-chaining-and-exposure.md#d1-upstreams-and-disclosure-modes

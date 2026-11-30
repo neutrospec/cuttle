@@ -316,10 +316,15 @@ by another upstream.
   response head, and errors after the `200` do not trigger it, because the
   upstream was reachable and the fault may lie further along the chain. A
   dial abandoned because the client left is not a failure. For an
-  upstream with an interface list, the failure is that of the whole plan,
-  after every interface was tried ([0008 D11][d8-11]); a plan with no
-  usable interface answers `503` with outcome `no_interface` and neither
-  starts nor extends a hold.
+  upstream with an interface list, the failure is that of the whole plan
+  ([0008 D11][d8-11]): every group failed with failover errors or
+  deadlines, or a refusal or another error on a bound group ended the
+  dial after that group ([0008 D8][d8-8]). A failover error or a deadline
+  on one interface never starts the hold while a later group remains.
+  This holds for the private addresses that `bind_private` and
+  `failover_private` bind as for public ones ([0012 D5][d12-5]). A plan
+  with no usable interface answers `503` with outcome `no_interface` and
+  neither starts nor extends a hold.
 - **Hold.** The upstream is `down` for `unreachable_hold` in its
   `[[upstream]]` table, default `"5s"`, range 100 ms–5 min; `"0s"` disables
   the hold ([0004 D3][d4-3]). Every request routed to it during the hold
@@ -338,8 +343,9 @@ by another upstream.
   without a dial, ends as `up` when it relays a response, and otherwise
   leaves the upstream due for another probe. cuttle sends no background
   probes (D5).
-- **Reload.** An upstream whose settings, its `interfaces` list and the
-  definitions that list names included, are unchanged keeps its state and
+- **Reload.** An upstream whose settings, its `interfaces` list, the
+  definitions that list names, `bind_private`, and `failover_private`
+  included, are unchanged keeps its state and
   its transport with the pooled connections; a changed or new upstream
   starts `up` with a new transport. A replaced or removed upstream still
   serves the requests and tunnels that already use it, but its state no
@@ -453,7 +459,12 @@ gives the threat model of that reach.
    in RFC 8305. When an interface list is in force, the addresses are
    dialed through the [0008 D7][d8-7] plan instead: `loopback`, `self`, and
    `private` addresses unbound first, then `public` addresses per listed
-   interface. There is no second lookup, so a rebinding answer cannot
+   interface. Under a rule with `bind_private`, the `private` addresses
+   that only a default route covers join the bound groups, and with
+   `failover_private` also those whose route goes through a listed
+   interface, which then comes first ([0010 D6][d10-6],
+   [0012 D3][d12-3]). An upstream with its own list may set the same keys
+   for its own address ([0012 D2][d12-2]). There is no second lookup, so a rebinding answer cannot
    slip in between the match, the check, and the connection
    ([research 0002 §7][r2-7]).
 
@@ -461,7 +472,7 @@ gives the threat model of that reach.
 | --- | --- | --- | --- | --- | --- |
 | `unusable` | `0.0.0.0/8`, `::`, `169.254.0.0/16`, `fe80::/10`, `224.0.0.0/4`, `ff00::/8`, `240.0.0.0/4` | Refused | Refused | Refused | Refused |
 | `loopback` | `127.0.0.0/8`, `::1` | Through a rule with `allow_loopback` | Through a rule with `allow_loopback` | Refused | Refused |
-| `self` | This host's interface addresses, refreshed at most every 10 s, and at the next use after each interface re-read while the [0008 D5][d8-5] monitor runs; read fresh for every direct dial of a remote client ([0010 D7][d10-7]) | Allowed | Through a rule with `allow_loopback` | Refused | Refused |
+| `self` | This host's interface addresses, refreshed at most every 10 s, and at the next use after each interface re-read while the [0008 D5][d8-5] monitor runs; read fresh for every direct dial of a remote client ([0010 D7][d10-7]). A read that fails or finds no address leaves the cache with the last read that found one, for local and remote clients alike | Allowed | Through a rule with `allow_loopback` | Refused | Refused |
 | `private` | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7` | Allowed | Through a rule with `allow_private` | Refused | Allowed, by name and as a literal, except an address inside `proxy.remote.sources` |
 | `public` | Everything else | Allowed | Allowed | Allowed | Allowed |
 
@@ -592,9 +603,15 @@ relaying requests from other machines through the gateway machine.
 
 An edge instance that also uses interface lists reaches the gateway at
 its private-link address through system routing, even when the `gateway`
-upstream has an `interfaces` list: private upstream addresses are always
-dialed unbound ([0008 D11][d8-11]). A link that ends on the edge machine,
-whose route runs through a `utun` interface, therefore keeps working.
+upstream has an `interfaces` list: private upstream addresses are dialed
+unbound unless the upstream sets `bind_private` ([0008 D11][d8-11]). A
+link that ends on the edge machine, whose route runs through a `utun`
+interface, therefore keeps working, and keeps working with the keys too,
+because a route through an unlisted interface stays on system routing.
+An edge with several interfaces on the LAN where the link ends may set
+`interfaces`, `bind_private`, and `failover_private` on its `gateway`
+upstream, so that the link's address fails over between them
+([0012 D3][d12-3], Configuration examples).
 
 Which source address the gateway instance sees depends on where the link
 ends on the edge side:
@@ -614,6 +631,11 @@ machine's own link address means the link ends on that machine; its LAN
 address means routed; the server's link address means NAT. A second device
 on the edge LAN shows the same address only under NAT. Then set `sources`
 and run `cuttle reload`.
+
+Restricted destinations on ports other than 80 and 443, such as an
+internal service on `8443`, need those ports in the gateway's
+`proxy.remote.ports`, because the gateway answers a remote client's
+request for any other port with `403` and rule `port` (D10).
 
 cuttle classifies a client only by its peer address (D10). Any relay on
 the gateway machine that connects to a listener from loopback therefore
@@ -807,9 +829,13 @@ deployment of D13 ([OI-0001][oi]).
 [d10-3]: 0010-resolved-address-rules-and-remote-private-reach.md#d3-the-decision-lookup
 [d10-4]: 0010-resolved-address-rules-and-remote-private-reach.md#d4-matching-addresses-and-the-dial-set
 [d10-5]: 0010-resolved-address-rules-and-remote-private-reach.md#d5-one-lookup-per-request-across-routes-and-hops
+[d10-6]: 0010-resolved-address-rules-and-remote-private-reach.md#d6-private-addresses-under-an-interface-list-bind_private
 [d10-7]: 0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private
 [d10-8]: 0010-resolved-address-rules-and-remote-private-reach.md#d8-threat-model-and-the-revised-rationale-of-0003-d10-and-d11
 [d10-ac]: 0010-resolved-address-rules-and-remote-private-reach.md#acceptance-criteria
+[d12-2]: 0012-private-route-failover-and-rechecks.md#d2-bind_private-on-upstreams
+[d12-3]: 0012-private-route-failover-and-rechecks.md#d3-placing-private-addresses-by-their-route-failover_private
+[d12-5]: 0012-private-route-failover-and-rechecks.md#d5-upstream-hold-pools-and-reload
 [d4-3]: 0004-configuration-and-reload.md#d3-schema
 [d4-6]: 0004-configuration-and-reload.md#d6-reload
 [d5-1]: 0005-statistics-and-admin.md#d1-recorded-data

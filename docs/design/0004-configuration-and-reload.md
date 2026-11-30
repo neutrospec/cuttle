@@ -113,7 +113,9 @@ Local clients have no port policy.
 | `connect_timeout` | duration | `"10s"` | reload | Lookup and TCP connect, across all addresses and interfaces, 100 ms–10 min |
 | `response_timeout` | duration | `"60s"` | reload | Response head for `CONNECT` and plain HTTP, 100 ms–10 min |
 | `unreachable_hold` | duration | `"5s"` | reload | Fail fast after a connect failure, 100 ms–5 min; `"0s"` disables ([0003 D8][d3-8]) |
-| `interfaces` | array of interface names | none | reload | Interface list for dials to this upstream's public addresses; unset follows system routing ([0008 D11][d8-11]) |
+| `interfaces` | array of interface names | none | reload | Interface list for dials to this upstream's public addresses, and to its private ones under `bind_private`; unset follows system routing ([0008 D11][d8-11]) |
+| `bind_private` | boolean | `false` | reload | With the upstream's own `interfaces`: its private addresses that only a default route covers, or no route does, are bound to the list like public addresses ([0012 D2][d12-2]) |
+| `failover_private` | boolean | `false` | reload | With `bind_private = true`: a private address whose specific route goes through a listed interface is bound to that interface first, then to the rest of the list ([0012 D3][d12-3]) |
 | `note` | string | none | reload | One line for the operator, at most 120 characters ([0009 D6][d9-6]) |
 
 `[[rule]]`, zero or more, evaluated in file order:
@@ -132,6 +134,7 @@ Local clients have no port policy.
 | `allow_remote_private` | boolean | `false` | `direct` only, with `allow_private`: remote clients whose request this rule decided may reach private addresses, by name and as literals, except those of `proxy.remote.sources` ([0010 D7][d10-7]) |
 | `interfaces` | array of interface names | none | `direct` only: this rule's interface list, which replaces `proxy.interfaces` ([0008 D6][d8-6]) |
 | `bind_private` | boolean | `false` | `direct` only, with the rule's own `interfaces`: the private addresses of the rule's dials that only a default route covers, or no route does, are bound to the rule's interfaces like public addresses, and never dialed unbound ([0010 D6][d10-6]) |
+| `failover_private` | boolean | `false` | With `bind_private = true`: a private address whose specific route goes through a listed interface is bound to that interface first, then to the rest of the list; other specific routes keep system routing ([0012 D3][d12-3]) |
 | `note` | string | none | One line for the operator, at most 120 characters ([0009 D6][d9-6]) |
 
 All rule keys apply on reload.
@@ -140,7 +143,8 @@ All rule keys apply on reload.
 TASK-0031), and `bind_private` (added by TASK-0034) are refused as
 unknown keys by every binary released before them, so the release notes
 of the first version with them say so for operators who downgrade, as
-for `note`.
+for `note`. The same holds for `failover_private` and an upstream's
+`bind_private` (added by TASK-0045), which 0.3.0 refuses.
 
 `note` (added by TASK-0018, [0009 D6][d9-6]) is at most 120 characters,
 counted as Unicode code points, with no control character (U+0000 to
@@ -211,7 +215,15 @@ Errors:
   IPv6, or overlapping the NAT64 prefix `64:ff9b::/96` with an embedded
   IPv4 width, its length minus 96, below 8 ([0010 D7][d10-7]).
 - `bind_private` on a rule whose action is not `direct`, or on a rule
-  without its own `interfaces` ([0010 D11][d10-11]).
+  without its own `interfaces` ([0010 D11][d10-11]); `bind_private =
+  true` on an upstream without its own `interfaces`: `needs this
+  upstream's own interfaces`.
+- `failover_private = true` on a rule or an upstream without
+  `bind_private = true` in the same table: `needs bind_private = true`;
+  or, where `bind_private = true` has an error of its own, as on a rule
+  whose action is not `direct`, `needs a valid bind_private; fix its
+  error first` ([0012 D11][d12-11]). `failover_private = false` is
+  accepted anywhere the key may appear.
 - A `note` longer than 120 characters or with a control character; the
   message does not repeat the note.
 - The exposure errors of [0003 D9][d3-9] and [D10][d3-10].
@@ -234,9 +246,9 @@ Errors:
   interfaces, whatever its value: each `[[interface]]` table at
   `interface[N]` (an empty array or another type at `interface`),
   `proxy.interfaces`, a rule's or an upstream's `interfaces`, and a
-  rule's `bind_private`, with the one message `is not available on
-  Windows: interface selection works only on macOS` and no other check
-  of the key. `proxy.interface_attempt_timeout` and
+  rule's or an upstream's `bind_private` and `failover_private`, with
+  the one message `is not available on Windows: interface selection
+  works only on macOS` and no other check of the key ([0012 D14][d12-14]). `proxy.interface_attempt_timeout` and
   `proxy.interface_demotion` stay valid and have no effect there
   ([0011 D9][d11-9]).
 
@@ -279,9 +291,17 @@ Warnings, printed by `cuttle check` and the settings page:
   private, which with `bind_private` becomes a warning for loopback alone:
   for `allow_loopback`, or for all-non-public `cidrs` that include
   loopback ([0010 D11][d10-11]); an upstream without its own `interfaces` while
-  `proxy.interfaces` is set; an upstream with `interfaces` whose address is
-  a loopback or private literal; and `proxy.interface_attempt_timeout` at
-  or above `proxy.connect_timeout`.
+  `proxy.interfaces` is set, unless its address is a loopback or private
+  literal, which gets system routing either way; an upstream with
+  `interfaces` whose address is a loopback literal (`the address is a
+  loopback literal, which is always dialed through system routing`), a
+  link-local or reserved literal, or a private literal without
+  `bind_private` (`the address is a private literal, which is dialed
+  through system routing unless bind_private is set`); `bind_private` on
+  an upstream whose address is an IP literal outside `private` (`has no
+  effect: the address is not a private literal`), with no warning of its
+  own for `failover_private` ([0012 D11][d12-11]); and
+  `proxy.interface_attempt_timeout` at or above `proxy.connect_timeout`.
 
 ### D5. Starter configuration
 
@@ -380,8 +400,9 @@ delivers it, so there `cuttle reload` and the settings page reload
    table, timeouts, name, interface definitions, and interface lists.
 3. Keep the transport and reachability state of each upstream whose
    settings, `address`, `disclosure`, the timeouts, `unreachable_hold`,
-   `interfaces`, and the `mac`, `device`, and `kind` of each definition
-   that list names, are unchanged under the same name. Create new ones
+   `interfaces`, `bind_private`, `failover_private`, and the `mac`,
+   `device`, and `kind` of each definition that list names, are
+   unchanged under the same name ([0012 D5][d12-5]). Create new ones
    for the rest, close the idle connections of the replaced transports,
    and create new direct transports for the snapshot
    ([0003 D8][d3-8]).
@@ -471,6 +492,11 @@ target's DACL was, as they are 0600 whatever its mode was on macOS.
 [d10-7]: 0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private
 [d10-11]: 0010-resolved-address-rules-and-remote-private-reach.md#d11-validation
 [d11-9]: 0011-windows-platform.md#d9-interface-selection-unavailable-and-platform-wording
+[d12-2]: 0012-private-route-failover-and-rechecks.md#d2-bind_private-on-upstreams
+[d12-3]: 0012-private-route-failover-and-rechecks.md#d3-placing-private-addresses-by-their-route-failover_private
+[d12-5]: 0012-private-route-failover-and-rechecks.md#d5-upstream-hold-pools-and-reload
+[d12-11]: 0012-private-route-failover-and-rechecks.md#d11-validation
+[d12-14]: 0012-private-route-failover-and-rechecks.md#d14-windows
 [d2-3]: 0002-proxy-core-and-routing.md#d3-authority-normalization
 [d2-4]: 0002-proxy-core-and-routing.md#d4-rules-and-evaluation-order
 [d2-5]: 0002-proxy-core-and-routing.md#d5-actions-and-forwarding

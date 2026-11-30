@@ -98,6 +98,10 @@ type DocUpstream struct {
 	ResponseTimeout Opt[string]
 	UnreachableHold Opt[string]
 	Interfaces      Opt[[]string]
+	// BindPrivate and FailoverPrivate are bind_private and
+	// failover_private (design 0012 D2, D3).
+	BindPrivate     Opt[bool]
+	FailoverPrivate Opt[bool]
 }
 
 // DocRule is one [[rule]] entry of a Doc. Name is always written, even
@@ -119,6 +123,8 @@ type DocRule struct {
 	Interfaces         Opt[[]string]
 	// BindPrivate is bind_private (design 0010 D6).
 	BindPrivate Opt[bool]
+	// FailoverPrivate is failover_private (design 0012 D3).
+	FailoverPrivate Opt[bool]
 }
 
 // DocOf parses data as Parse does and, when it is valid, also returns its
@@ -187,6 +193,8 @@ func docOf(raw map[string]any) *Doc {
 			ResponseTimeout: optStr(m, "response_timeout"),
 			UnreachableHold: optStr(m, "unreachable_hold"),
 			Interfaces:      optStrings(m, "interfaces"),
+			BindPrivate:     optBool(m, "bind_private"),
+			FailoverPrivate: optBool(m, "failover_private"),
 		}
 		u.Name, _ = m["name"].(string)
 		u.Address, _ = m["address"].(string)
@@ -206,6 +214,7 @@ func docOf(raw map[string]any) *Doc {
 			AllowRemotePrivate: optBool(m, "allow_remote_private"),
 			Interfaces:         optStrings(m, "interfaces"),
 			BindPrivate:        optBool(m, "bind_private"),
+			FailoverPrivate:    optBool(m, "failover_private"),
 		}
 		r.Name, _ = m["name"].(string)
 		if _, named := m["name"]; !named {

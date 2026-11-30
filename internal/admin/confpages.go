@@ -253,6 +253,10 @@ type testView struct {
 	// the list in force, and Address the address verdict.
 	Direct, Answer, Interfaces, Address string
 	Refused                             bool
+	// InterfacesHint says how bind_private and failover_private place
+	// private addresses under the list in force; "" without them (design
+	// 0012 D10).
+	InterfacesHint string
 	// The chain's marks: the rule that matched by position and name, or
 	// the default row, or none when the port check refused the target.
 	MatchPos  int
@@ -452,6 +456,7 @@ func (s *Server) explainView(cfg *config.Config, input string, q testQuery, st c
 			}
 		}
 		tv.Interfaces = e.InterfacesText()
+		tv.InterfacesHint = privateHint(e)
 	case policy.ActionDirect:
 		var flags []string
 		if e.AllowLoopback {
@@ -466,8 +471,12 @@ func (s *Server) explainView(cfg *config.Config, input string, q testQuery, st c
 		if e.BindPrivate {
 			flags = append(flags, "bind_private")
 		}
+		if e.FailoverPrivate {
+			flags = append(flags, "failover_private")
+		}
 		tv.Direct = strings.Join(flags, ", ")
 		tv.Interfaces = e.InterfacesText()
+		tv.InterfacesHint = privateHint(e)
 		tv.Address = e.AddressText()
 		tv.Refused = e.Address.Refused()
 	case policy.ActionBlock:
@@ -479,6 +488,23 @@ func (s *Server) explainView(cfg *config.Config, input string, q testQuery, st c
 		}
 	}
 	return tv
+}
+
+// privateHint is the hint of Test a URL's interfaces line under
+// bind_private, one sentence for each placement (design 0012 D10); "" when
+// neither key is in force for the list.
+func privateHint(e config.Explanation) string {
+	bind, failover := e.PrivatePlacement()
+	switch {
+	case failover:
+		return "A private address that only a default route covers, or no route does, uses this list. " +
+			"One whose route goes through a listed interface uses that interface first and the rest after it. " +
+			"Any other private address uses system routing."
+	case bind:
+		return "A private address that only a default route covers, or no route does, uses this list. " +
+			"Any other private address uses system routing."
+	}
+	return ""
 }
 
 // ruleTestView is the editor's test (design 0009 D3.4): the chain's

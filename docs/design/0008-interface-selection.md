@@ -74,7 +74,8 @@ counters, and statistics.
 - The mechanisms are Darwin system calls through Go's `syscall` package:
   no cgo, no new module (D16).
 - Interface selection is macOS only. On Windows every `[[interface]]`,
-  interface list, and `bind_private` is a configuration error, `cuttle
+  interface list, `bind_private`, and `failover_private` is a
+  configuration error, `cuttle
   interfaces` exits 1, the admin UI has no Interfaces page, lists, or
   interface filter, and `cuttle serve` runs no monitor
   ([0011 D9](0011-windows-platform.md#d9-interface-selection-unavailable-and-platform-wording)).
@@ -296,7 +297,9 @@ Validation errors, added to [0004 D4][d4-4]:
 - `interfaces` on a rule whose action is not `direct`. An upstream route
   uses the upstream's list.
 - `bind_private` on a rule whose action is not `direct`, or on a rule
-  without its own `interfaces` ([0010 D11][d10-11]).
+  without its own `interfaces` ([0010 D11][d10-11]), or on an upstream
+  without its own `interfaces`; `failover_private` without a valid
+  `bind_private = true` in the same table ([0012 D11][d12-11]).
 - `proxy.interface_attempt_timeout` outside 100 ms–10 min, or
   `proxy.interface_demotion` outside 1 s–10 min and not `0s`.
 
@@ -311,9 +314,16 @@ Validation warnings:
   only a default route covers ([0010 D6][d10-6]).
 - An upstream without its own `interfaces` while `proxy.interfaces` is
   set: its dials follow system routing (D11), which would otherwise pass
-  unnoticed.
-- An upstream with `interfaces` whose address is a loopback or private
-  literal: its dials stay unbound (D11).
+  unnoticed. An upstream at a loopback or private literal gets system
+  routing with or without a list, so it gets no such warning
+  ([0012 D11][d12-11]).
+- An upstream with `interfaces` whose address is a loopback literal, or
+  a link-local or reserved one: its dials stay unbound (D11). One whose
+  address is a private literal gets the warning only without
+  `bind_private`, with the text that the address is dialed through
+  system routing unless `bind_private` is set ([0012 D11][d12-11]).
+- `bind_private` on an upstream whose address is an IP literal outside
+  `private`: it has no effect ([0012 D11][d12-11]).
 - `proxy.interface_attempt_timeout` at or above `proxy.connect_timeout`:
   a timeout then never fails over. The warning appears only when
   `proxy.interfaces`, a rule, or an upstream has a list, because the key
@@ -375,7 +385,12 @@ groups:
    interfaces ([research 0003 §7][r3-d11]). This group comes first.
 2. **One group per listed interface,** in list order, holding the `public`
    addresses, and the `private` ones that `bind_private` binds, whose
-   family the interface is online for, each bound to it.
+   family the interface is online for, each bound to it. Under
+   `failover_private` with `bind_private`, a `private` address whose
+   specific route goes through a listed interface that is online for its
+   family is bound as well, and the list's order is rotated so that this
+   route interface, of the first such address, comes first: the **dial
+   order** ([0012 D3][d12-3], [D4][d12-4]).
    An offline interface is skipped with its reason. An interface online
    for no family of those addresses is skipped with `no_family`. Demoted
    interfaces come after the others, keeping their relative order (D9).
@@ -582,10 +597,20 @@ When the plan has no group, the client gets:
   ones, which [0003 D11][d3-11] refuses only on direct routes. `public`
   addresses are bound per interface, with failover and demotion as in D8
   and D9. An upstream on a private-link address such as
-  `10.8.0.6` therefore always follows system routing, and `cuttle check`
-  warns when its address is such a literal (D6). Only the grouping uses the
-  address classes; the [0003 D11][d3-11] refusals still do not apply to
-  upstreams.
+  `10.8.0.6` therefore follows system routing unless it sets
+  `bind_private`, and `cuttle check` warns when its address is such a
+  literal (D6). Only the grouping uses the address classes; the
+  [0003 D11][d3-11] refusals still do not apply to upstreams.
+- **`bind_private` and `failover_private`.** An upstream with its own
+  list may set `bind_private`, which places its `private` addresses by a
+  route query as a rule's are ([0010 D6][d10-6]), and `failover_private`
+  with it, which binds a `private` address whose specific route goes
+  through a listed interface to that interface first and fails over to
+  the rest of the list ([0012 D2][d12-2], [D3][d12-3]). `loopback`,
+  `self`, and unusable addresses stay in group 0. Without the keys
+  nothing changes. The list should hold only interfaces of the network
+  that holds the address, since a failover reaches the next interface's
+  network.
 - The hold is checked first: a held upstream answers `503` before any
   planning. An exhausted plan is a failure to reach the upstream and starts
   the hold as today. No usable interface answers D10 and leaves the hold
@@ -771,12 +796,15 @@ list applies. `explain` reads only the file, never the live state.
     made and used no outbound connection (`block`, refused targets, D10,
     every failed dial), and when the destination address is `loopback` or
     `self`, whose traffic never leaves the Mac.
-- `skipped` lists, in list order as `name:reason` pairs separated by
+- `skipped` lists, in the dial order as `name:reason` pairs separated by
   commas, the interfaces of the list in force that the dial did not use
-  and that come earlier in list order than the interface that carried the
-  connection, or that ended a failed dial. An interface that was tried is
-  listed wherever it comes in list order, because demotion can place it
-  after the one that carried the connection. Offline, passed-over, and
+  and that come earlier in the dial order than the interface that carried
+  the connection, or that ended a failed dial. The dial order is the list
+  order, unless `failover_private` put a route interface first (D7,
+  [0012 D4][d12-4], [D10][d12-10]); an interface after that route
+  interface that was never tried is then not listed. An interface that
+  was tried is listed wherever it comes in the dial order, because
+  demotion can place it after the one that carried the connection. Offline, passed-over, and
   demoted interfaces later in the list are not listed, so unplugged
   devices at the end of the list leave no trace on every decision line. A
   failed dial that ran out of interfaces lists every interface of the
@@ -1277,6 +1305,11 @@ in group 0); D15 (tried interfaces in `skipped` wherever they come, and
 [d10-10]: 0010-resolved-address-rules-and-remote-private-reach.md#d10-decision-log-counters-and-statistics
 [d10-11]: 0010-resolved-address-rules-and-remote-private-reach.md#d11-validation
 [d10-if]: 0010-resolved-address-rules-and-remote-private-reach.md#interfaces
+[d12-2]: 0012-private-route-failover-and-rechecks.md#d2-bind_private-on-upstreams
+[d12-3]: 0012-private-route-failover-and-rechecks.md#d3-placing-private-addresses-by-their-route-failover_private
+[d12-4]: 0012-private-route-failover-and-rechecks.md#d4-the-dial-order
+[d12-10]: 0012-private-route-failover-and-rechecks.md#d10-observability
+[d12-11]: 0012-private-route-failover-and-rechecks.md#d11-validation
 [d2-1]: 0002-proxy-core-and-routing.md#d1-toolchain-dependencies-and-layout
 [d2-4]: 0002-proxy-core-and-routing.md#d4-rules-and-evaluation-order
 [d2-5]: 0002-proxy-core-and-routing.md#d5-actions-and-forwarding

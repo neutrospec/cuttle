@@ -240,7 +240,12 @@ refused (stage C). On macOS, with
 `bind_private` on a `direct` rule with its own `interfaces`, a private
 address that only the default route covers, or no route, is bound to the
 rule's interfaces instead of following the default route, while one
-with a more specific route keeps it (stage D).
+with a more specific route keeps it (stage D). An upstream with its own
+`interfaces` can set `bind_private` too, and a rule or an upstream with
+`bind_private` can add `failover_private`, so that a private address
+whose route goes through a listed interface starts there and fails over
+to the rest of the list
+([design 0012](docs/design/0012-private-route-failover-and-rechecks.md)).
 
 Only the Host values `127.0.0.1:<port>` and `localhost:<port>` are
 served. `cuttle status` shows whether the admin listener is listening,
@@ -278,9 +283,12 @@ resolve before cuttle can move to another interface
 With `proxy.interfaces` or a rule list set, `direct` connections to public
 addresses leave through the listed interface and bypass full-tunnel and
 split-tunnel VPN routes; private addresses keep system routing unless
-the rule sets `bind_private`, which binds those that only the default
-route or no route covers
-([0008 D7](docs/design/0008-interface-selection.md#d7-dial-plan)).
+the rule or upstream sets `bind_private`, which binds those that only
+the default route or no route covers, and `failover_private`, which
+binds those whose route goes through a listed interface to that
+interface first
+([0008 D7](docs/design/0008-interface-selection.md#d7-dial-plan),
+[0012 D3](docs/design/0012-private-route-failover-and-rechecks.md#d3-placing-private-addresses-by-their-route-failover_private)).
 
 Try it from a checkout without installing:
 

@@ -1,0 +1,41 @@
+# warn: 22 upstream[1].bind_private: has no effect: the address is not a private literal
+# warn: 29 upstream[2].interfaces: the address is a loopback literal, which is always dialed through system routing
+# warn: 30 upstream[2].bind_private: has no effect: the address is not a private literal
+name = "cuttle-test"
+[proxy]
+listen = ["127.0.0.1:41728"]
+default = "direct"
+
+[[interface]]
+name = "eth-a"
+mac = "00:00:5e:00:53:0a"
+
+[[interface]]
+name = "eth-b"
+mac = "00:00:5e:00:53:0b"
+
+[[upstream]]
+name = "public"
+address = "203.0.113.20:3128"
+disclosure = "none"
+interfaces = ["eth-a", "eth-b"]
+bind_private = true
+failover_private = true
+
+[[upstream]]
+name = "local"
+address = "127.0.0.1:3128"
+disclosure = "via"
+interfaces = ["eth-a"]
+bind_private = true
+failover_private = true
+
+[[rule]]
+name = "a"
+domains = ["a.example"]
+action = "upstream:public"
+
+[[rule]]
+name = "b"
+domains = ["b.example"]
+action = "upstream:local"

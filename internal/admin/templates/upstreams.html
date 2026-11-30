@@ -15,7 +15,7 @@
 <ul class="ents" aria-label="Upstreams">
 {{range $i, $r := .Rows}}<li class="ent">
 <div class="e-col"><a class="e-name" href="/upstreams/{{$r.Name}}" data-fragment="upstream-editor">{{$r.Name}}</a>{{with $r.Note}}<span class="e-note">{{.}}</span>{{end}}{{if $r.Warnings}}<span class="sr">Warnings: {{join $r.Warnings "; "}}</span>{{end}}</div>
-<div class="e-col"><code>{{$r.Address}}</code><span class="badge">disclosure {{$r.Disclosure}}</span><span class="hint">{{if eq $r.Disclosure "via"}}Another cuttle instance; adds one Via entry{{else}}Discloses no intermediary{{end}}</span></div>
+<div class="e-col"><code>{{$r.Address}}</code><span class="badge">disclosure {{$r.Disclosure}}</span>{{range $r.Flags}}<span class="badge">{{.}}</span>{{end}}<span class="hint">{{if eq $r.Disclosure "via"}}Another cuttle instance; adds one Via entry{{else}}Discloses no intermediary{{end}}</span></div>
 <div class="e-col">{{if $r.Known}}<span class="state {{$r.State.State}}">{{$r.State.Text}}</span>{{with $r.State.LastError}}<span class="hint">Last error: {{.}}</span>{{end}}{{else}}<span class="state">Not running yet</span><span class="hint">The running configuration does not have it.</span>{{end}}</div>
 <div class="e-col e-use">{{if $r.Users}}<span><span class="ph-lab">Used by </span>{{range $k, $u := $r.Users}}{{if $k}}, {{end}}{{if $u.Href}}<a href="{{$u.Href}}">{{template "rich" $u.Label}}</a>{{else}}{{template "rich" $u.Label}}{{end}}{{end}}</span>{{else}}<span class="badge warn">{{template "icon" "alert"}}Not used by any action</span>{{end}}</div>
 <div class="r-traffic">{{if $.Data.View.Traffic}}<div><b>{{num $r.Requests}}</b> req</div><div>{{bytes $r.Bytes}}</div>{{end}}</div>

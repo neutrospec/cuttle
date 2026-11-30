@@ -92,9 +92,10 @@ type Deps struct {
 	// defines an interface needs it: New fails and a reload is refused
 	// without it (design 0008 Interfaces).
 	Interfaces iface.Source
-	// Routes answers the route queries of rules with bind_private. A
-	// configuration with such a rule needs it: New fails and a reload is
-	// refused without it (design 0010 Interfaces).
+	// Routes answers the route queries of rules and upstreams with
+	// bind_private. A configuration with such a rule or upstream needs it:
+	// New fails and a reload is refused without it (design 0010
+	// Interfaces, 0012 D5).
 	Routes netx.Routes
 	// SelfChanged is called after each successful re-read of the
 	// interface table, so the self address class follows it (design 0008
@@ -446,9 +447,10 @@ func listenerStates(bound []net.Listener, retry []RetryListener, now time.Time) 
 // source (design 0010 Interfaces).
 var ErrNoRoutes = errors.New("bind_private needs a route source")
 
-// checkRoutesSource refuses a configuration with a bind_private rule when
-// the proxy has no route source, so that no such rule runs without its
-// route queries.
+// checkRoutesSource refuses a configuration with a bind_private rule or
+// upstream when the proxy has no route source, so that no such rule or
+// upstream runs without its route queries (design 0010 Interfaces, 0012
+// D5).
 func (p *Proxy) checkRoutesSource(cfg *config.Config) error {
 	if p.deps.Routes != nil {
 		return nil
@@ -456,6 +458,11 @@ func (p *Proxy) checkRoutesSource(cfg *config.Config) error {
 	for _, r := range cfg.Rules {
 		if r.BindPrivate {
 			return fmt.Errorf("proxy: rule %q: %w", r.Name, ErrNoRoutes)
+		}
+	}
+	for _, u := range cfg.Upstreams {
+		if u.BindPrivate {
+			return fmt.Errorf("proxy: upstream %q: %w", u.Name, ErrNoRoutes)
 		}
 	}
 	return nil

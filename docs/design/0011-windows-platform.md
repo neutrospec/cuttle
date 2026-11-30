@@ -575,11 +575,16 @@ every platform the drain of [0006 D6][d6-6].
   `rule[N].interfaces`, `upstream[N].interfaces`, and
   `rule[N].bind_private` once design 0010's stage D has built it; whichever
   of stage D and M5.4 lands second adds that key to this refusal. Stage D
-  (TASK-0034) landed first, and M5.4 (TASK-0036) added it. The other
+  (TASK-0034) landed first, and M5.4 (TASK-0036) added it. Design 0012
+  stage A (TASK-0045) added `upstream[N].bind_private`,
+  `upstream[N].failover_private`, and `rule[N].failover_private`, each
+  refused the same way whatever its value
+  ([0012 D14](0012-private-route-failover-and-rechecks.md#d14-windows)). The other
   checks of those keys, such as the MAC format, do not run there, so each
   key gets this one error, and a refused list counts as absent for the
-  checks and warnings that depend on it. `bind_private` is refused
-  whatever its value, `false` and a wrong type included, and an
+  checks and warnings that depend on it. `bind_private` and
+  `failover_private` are refused whatever their value, `false` and a
+  wrong type included, and an
   `interface` value that is an empty array or not an array gets the error
   at `interface`. `proxy.interface_attempt_timeout` and
   `proxy.interface_demotion` stay valid and have no effect. `cuttle
@@ -604,7 +609,8 @@ every platform the drain of [0006 D6][d6-6].
   and read neither the file nor the interface table; no page links to
   them, so the overview has no interface states panel and no interface
   count; the rule, upstream, and proxy forms render no interface field
-  and no `bind_private` checkbox, so no form save writes one: the rule
+  and no `bind_private` or `failover_private` checkbox, and the lists no
+  badge of them, so no form save writes one: the rule
   and upstream forms keep their interface choice in a hidden input, and
   the Proxy page drops its Interfaces section and carries the two
   timings in hidden inputs, so a save keeps them; and the domains page
@@ -1586,6 +1592,13 @@ checklist, with a probe that the project sends the tester. In outline
 6. **Failover errors.** The D3 table, plus whatever W2 shows for a
    vanished index at `setsockopt`.
 7. **`bind_private`.** The route query through `GetBestRoute2` (OS-9).
+   `failover_private` also needs the interface index of the route that
+   `GetBestRoute2` returns, which its row carries (`InterfaceIndex`), and
+   evidence that a socket bound to an interface takes that interface's
+   specific routes, as
+   [0012 B1](0012-private-route-failover-and-rechecks.md#binding-semantics-this-record-relies-on)
+   says for macOS
+   ([0012 D14](0012-private-route-failover-and-rechecks.md#d14-windows)).
 8. **DNS per interface** becomes possible without cgo through
    `DnsQueryEx` with an interface index, which macOS lacks.
 

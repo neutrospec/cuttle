@@ -81,7 +81,8 @@ func lineOf(t *testing.T, src, prefix string, n int) int {
 // file, as the validator names them: interface[N] for each [[interface]]
 // element (interface for an empty array or another type),
 // proxy.interfaces, upstream[N].interfaces, rule[N].interfaces, and
-// rule[N].bind_private.
+// bind_private and failover_private of rules and upstreams (design 0012
+// D14).
 func interfacePaths(raw map[string]any) []string {
 	var out []string
 	elems := func(x any) []any {
@@ -117,10 +118,7 @@ func interfacePaths(raw map[string]any) []string {
 			if !ok {
 				continue
 			}
-			keys := []string{"interfaces"}
-			if kind == "rule" {
-				keys = append(keys, "bind_private")
-			}
+			keys := []string{"interfaces", "bind_private", "failover_private"}
 			for _, k := range keys {
 				if _, ok := m[k]; ok {
 					out = append(out, sub(elem(kind, i), k))

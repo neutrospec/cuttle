@@ -1,0 +1,48 @@
+# warn: 20 upstream[1].interfaces: the address is a loopback literal, which is always dialed through system routing
+# warn: 26 upstream[2].interfaces: the address is a private literal, which is dialed through system routing unless bind_private is set
+name = "cuttle-test"
+[proxy]
+listen = ["127.0.0.1:41728"]
+default = "direct"
+
+[[interface]]
+name = "eth-a"
+mac = "00:00:5e:00:53:0a"
+
+[[interface]]
+name = "eth-b"
+mac = "00:00:5e:00:53:0b"
+
+[[upstream]]
+name = "local"
+address = "127.0.0.1:3128"
+disclosure = "via"
+interfaces = ["eth-a"]
+
+[[upstream]]
+name = "egress"
+address = "10.30.0.10:8080"
+disclosure = "none"
+interfaces = ["eth-a", "eth-b"]
+
+[[upstream]]
+name = "bound"
+address = "10.30.0.10:8080"
+disclosure = "none"
+interfaces = ["eth-a", "eth-b"]
+bind_private = true
+
+[[rule]]
+name = "a"
+domains = ["a.example"]
+action = "upstream:local"
+
+[[rule]]
+name = "b"
+domains = ["b.example"]
+action = "upstream:egress"
+
+[[rule]]
+name = "c"
+domains = ["c.example"]
+action = "upstream:bound"

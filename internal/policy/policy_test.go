@@ -195,16 +195,18 @@ func TestDecideRemotePrivate(t *testing.T) {
 	}
 }
 
-// TestDecideBindPrivate checks that a direct rule's bind_private reaches
-// the decision for local and remote clients alike, and that no other
-// route carries it (design 0010 D6: remote clients with D7 get the same
-// plan).
+// TestDecideBindPrivate checks that a direct rule's bind_private and
+// failover_private reach the decision for local and remote clients alike,
+// and that no other route carries them (design 0010 D6: remote clients
+// with D7 get the same plan; design 0012 D3).
 func TestDecideBindPrivate(t *testing.T) {
 	settings := Settings{
 		Rules: []Rule{
 			{Name: "office", Domains: []string{"internal.example"}, Route: Route{Action: ActionDirect}, AllowPrivate: true,
 				AllowRemotePrivate: true, Interfaces: []string{"eth-a"}, BindPrivate: true},
 			{Name: "lan", Domains: []string{"lan"}, Route: Route{Action: ActionDirect}, AllowPrivate: true, Interfaces: []string{"eth-a"}},
+			{Name: "fail", Domains: []string{"fail.example"}, Route: Route{Action: ActionDirect}, AllowPrivate: true,
+				AllowRemotePrivate: true, Interfaces: []string{"eth-a"}, BindPrivate: true, FailoverPrivate: true},
 			{Name: "up", Domains: []string{"partner.example"}, Route: Route{Action: ActionUpstream, Upstream: "gateway"}},
 		},
 		Default: Route{Action: ActionDirect}, RemoteDefault: Route{Action: ActionDirect},
@@ -217,17 +219,20 @@ func TestDecideBindPrivate(t *testing.T) {
 		rule   string
 		flag   bool
 		list   string
+		fail   bool
 	}{
-		{"app.internal.example:443", SourceLocal, "office", true, "eth-a"},
-		{"app.internal.example:443", SourceRemote, "office", true, "eth-a"},
-		{"nas.lan:443", SourceLocal, "lan", false, "eth-a"},
-		{"files.partner.example:443", SourceLocal, "up", false, ""},
-		{"other.example:443", SourceLocal, RuleDefault, false, "eth-b"},
+		{"app.internal.example:443", SourceLocal, "office", true, "eth-a", false},
+		{"app.internal.example:443", SourceRemote, "office", true, "eth-a", false},
+		{"a.fail.example:443", SourceLocal, "fail", true, "eth-a", true},
+		{"a.fail.example:443", SourceRemote, "fail", true, "eth-a", true},
+		{"nas.lan:443", SourceLocal, "lan", false, "eth-a", false},
+		{"files.partner.example:443", SourceLocal, "up", false, "", false},
+		{"other.example:443", SourceLocal, RuleDefault, false, "eth-b", false},
 	} {
 		d := p.Decide(mustConnect(t, c.target), KindConnect, c.src, nil)
-		if d.Rule != c.rule || d.BindPrivate != c.flag || strings.Join(d.Interfaces, ",") != c.list {
-			t.Errorf("%s (%s): rule %s, bind_private %v, list %q; want %s, %v, %q", c.target, c.src, d.Rule, d.BindPrivate,
-				d.Interfaces, c.rule, c.flag, c.list)
+		if d.Rule != c.rule || d.BindPrivate != c.flag || strings.Join(d.Interfaces, ",") != c.list || d.FailoverPrivate != c.fail {
+			t.Errorf("%s (%s): rule %s, bind_private %v, list %q, failover_private %v; want %s, %v, %q, %v", c.target, c.src, d.Rule,
+				d.BindPrivate, d.Interfaces, d.FailoverPrivate, c.rule, c.flag, c.list, c.fail)
 		}
 	}
 	settings.RemoteAllowDirect, settings.RemoteDefault = false, Route{Action: ActionBlock}

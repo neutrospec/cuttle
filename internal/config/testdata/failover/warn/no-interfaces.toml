@@ -1,0 +1,55 @@
+# warn: 17 upstream[1]: has no interfaces, so its dials follow system routing
+# warn: 22 upstream[2]: has no interfaces, so its dials follow system routing
+name = "cuttle-test"
+[proxy]
+listen = ["127.0.0.1:41728"]
+default = "direct"
+interfaces = ["eth-a"]
+
+[[interface]]
+name = "eth-a"
+mac = "00:00:5e:00:53:0a"
+
+[[interface]]
+name = "eth-b"
+mac = "00:00:5e:00:53:0b"
+
+[[upstream]]
+name = "public"
+address = "203.0.113.20:3128"
+disclosure = "none"
+
+[[upstream]]
+name = "named"
+address = "proxy.example:3128"
+disclosure = "none"
+
+[[upstream]]
+name = "egress"
+address = "10.30.0.10:8080"
+disclosure = "none"
+
+[[upstream]]
+name = "local"
+address = "127.0.0.1:3128"
+disclosure = "via"
+
+[[rule]]
+name = "a"
+domains = ["a.example"]
+action = "upstream:public"
+
+[[rule]]
+name = "b"
+domains = ["b.example"]
+action = "upstream:named"
+
+[[rule]]
+name = "c"
+domains = ["c.example"]
+action = "upstream:egress"
+
+[[rule]]
+name = "d"
+domains = ["d.example"]
+action = "upstream:local"

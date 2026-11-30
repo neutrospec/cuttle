@@ -603,15 +603,19 @@ tests it that no interface is demoted. cuttle's own CLI and admin views
 change in the same stage, and the release notes name the removed field.
 
 **`cuttle explain` and Test a URL** ([0008 D15][d8-15],
-[0010 D9][d10-9]) never query routes. The interfaces line names the
-keys in force:
+[0010 D9][d10-9]) never query routes. The interfaces line says how the
+keys in force place private addresses:
 
 ```text
-interfaces  office-eth, office-wifi (upstream egress); public addresses, and private ones that only a default route or no route covers (bind_private)
-interfaces  office-eth, office-wifi (upstream egress); public addresses, and private ones that only a default route or no route covers or whose route goes through a listed interface, that interface first (bind_private, failover_private)
+interfaces  office-eth, office-wifi (upstream egress); public addresses, and private ones that only a default route or no route covers
+interfaces  office-eth, office-wifi (upstream egress); public addresses, and private ones that only a default route or no route covers or whose route goes through a listed interface, that interface first
 ```
 
 The first line is [0010 D9][d10-9]'s rule text, now also for upstreams.
+Neither line names a key, so `cuttle explain` prints the same line as
+before for an existing `bind_private` rule; the action line lists
+`failover_private` after `bind_private` among a rule's direct flags
+(OI-0006 AV-R3).
 The Test a URL hint for the line says, in one sentence each: a private
 address that only a default route covers, or no route does, uses this
 list; with `failover_private`, one whose route goes through a listed
@@ -627,11 +631,14 @@ Errors:
 - `bind_private = true` on an upstream without its own `interfaces`:
   `upstream[2].bind_private (line 31): needs this upstream's own
   interfaces`.
-- `failover_private = true` on a rule or an upstream without
+- `failover_private = true` on a rule or an upstream without a valid
   `bind_private = true` in the same table: `rule[4].failover_private
   (line 60): needs bind_private = true`. Because `bind_private` itself
   needs a `direct` rule and the table's own `interfaces`, a rule that
-  breaks those gets the `bind_private` error and this one.
+  breaks those gets the `bind_private` error and this one, which then
+  reads `needs a valid bind_private; fix its error first`, so that it
+  does not contradict a table that sets `bind_private = true`
+  (OI-0006 AV-R4).
 - On Windows, `upstream[N].bind_private`, `upstream[N].failover_private`,
   and `rule[N].failover_private`, whatever their value, each with the
   one message of [0011 D9][d11-9] and no other check (D14).
@@ -734,7 +741,12 @@ and tracked files.
 - **Remote clients and web content.** Reach is unchanged. Placement
   chooses interfaces only for addresses that the policy already allowed
   for the request, or for the upstream's own address, which the operator
-  wrote. A remote client's request, or a page in its browser, can cause
+  wrote. One exception follows from D3's "Which network a failover
+  reaches": with a list that mixes networks, a route-bound address that
+  fails over can reach a different host with the same private address
+  on the next interface's network, so the operator lists only interfaces
+  of the network that holds the addresses, as the hints say (OI-0006
+  AV-R7). A remote client's request, or a page in its browser, can cause
   at most one recheck per interval per demoted interface, to the address
   and port that the same request has just connected to through a later
   interface of its list; the recheck sends no data and returns nothing
@@ -1039,7 +1051,7 @@ Private-route failover (stage A):
 | P4 | A direct rule with `interfaces = ["eth-a", "wifi"]`, `allow_private`, `bind_private`, and `failover_private`: an address with a specific route through eth-a is bound to eth-a, and to wifi when eth-a is blackholed; an on-link address whose route is through wifi is bound to wifi, eth-a is never dialed while wifi connects, and `interface_state{interface="eth-a",state="demoted"}` stays 0; a route through utun stays unbound. A remote client with `allow_remote_private` gets the same plans. Without `failover_private`, [0010 R9][d10-ac] holds unchanged. | `TestRuleFailoverPrivate` |
 | P5 | Edge → gateway → a recording egress mock at a private test address, with the gateway's upstream as in P3 and eth-a blackholed at the gateway: the edge's client gets `200` for `CONNECT` and for a plain-HTTP `GET`; the gateway logs `interface=eth-b skipped=eth-a:timeout` on the first and `skipped=eth-a:demoted` on the second, which makes no eth-a dial; no hold starts. | `TestChainPrivateUpstreamFailover` |
 | P6 | A reload that sets or clears an upstream's `bind_private` or `failover_private` gives it a new transport and hold state, while an unchanged upstream keeps its pooled connection; `proxy.New` fails for an upstream with `bind_private` and nil `Routes`, and such a reload is refused with the cause in `last_reload_error`. With eth-a offline the upstream pools a plain-HTTP connection on eth-b; a notice that brings eth-a online closes it, and the next request dials eth-a. | `TestReloadUpstreamBindPrivate` |
-| P7 | `config.Explain` prints the D10 interfaces lines for an upstream and a rule with `bind_private` alone and with both keys, and the old line without them, with no route query. | T0 `TestExplainBindPrivate` |
+| P7 | `config.Explain` prints the D10 interfaces lines for an upstream and a rule with `bind_private` alone and with both keys, and the old line without them, with no route query. | T0 `TestExplainFailoverPrivate`; `TestExplainBindPrivate` keeps the 0010 line |
 | P8 | The upstream editor round-trips both keys and the rule editor `failover_private`: the second checkbox is enabled only while `bind_private` is checked, clearing `bind_private` drops `failover_private`, and "System routing", "Use the default list", or another action drops both; the lists show the badges; the canonical writer places `failover_private` after `bind_private`; `TestFormCoverage` lists the three keys; with the Windows platform the editors render no checkbox. | T0 `TestFormCoverage`; T1 `TestAdminFailoverPrivate`; T2 `scripts/admin-check` |
 
 Demotion rechecks (stage B):
@@ -1143,14 +1155,14 @@ and 2 check its routes and binding.
 | A1 | B1 holds for a non-primary interface with an unscoped specific route, so a route-bound first attempt takes today's path. Observed for the egress proxy on the operator's gateway: the Ethernet-scoped lookup returned the unbound lookup's route. Were it to fail elsewhere, the first attempt would take R's scoped default instead, which still leaves through R; only a specific route whose gateway differs from R's default gateway would change its first hop. | Device check step 1, done for the egress proxy |
 | A2 | A dead next hop on the head interface ends a bound connect with the attempt timeout or a failover error, never with `ECONNREFUSED`: observed in the incident as `connection_timeout` and then "host unreachable". | Device check step 3 (optional); P3 (b) and (c) with mocks |
 | A3 | A TCP connection opened and closed without data harms neither origins nor egress proxies; browsers' preconnects do the same (inference). | Device check steps 4 and 5 (optional): U keeps answering the loop's requests |
-| A4 | Local network privacy treats a bound dial to a private address like an unbound one: [0010 G5][d10-ac] bound the PAC-direct rule's first interface under the installed service. | Device check step 2 |
+| A4 | Local network privacy treats a bound dial to a private address like an unbound one: [0010 G5][d10-ac] bound the PAC-direct rule's first interface under the installed service. | G5 of 0010, done; device check step 2 cannot show it, because a sandbox `cuttle serve` started from Terminal is exempt from local network privacy (OI-0006 AV-R8) |
 
 ## Implementation split
 
 | Stage | Contents | Criteria | Gates |
 | --- | --- | --- | --- |
-| A | `bind_private` on upstreams and `failover_private` on rules and upstreams: schema, validation, the D3 placement and D4 order in `BuildPlan`, `Plan.Order` and `skipped`, the upstream dialer's route queries, reload, `proxy.New` check, explain; admin: checkboxes, badges, hints, canonical order | P1–P8 | T0, T1, T2 (`scripts/admin-check`) |
-| B | Demotion rechecks: the monitor's schedule, due state, tokens, `BeginRecheck` and `EndRecheck`, the recheck in `dialList`, `netx.WithDecisionID`, the address comparison, `CauseDisabled` and the reload clamp, `interface_recheck_max`, logs, counter, status; admin: state texts and the Proxy field | K1–K5 | T0, T1, T2 (`scripts/admin-check`) |
+| A | `bind_private` on upstreams and `failover_private` on rules and upstreams: schema, validation, the D3 placement and D4 order in `BuildPlan`, `Plan.Order` and `skipped`, the upstream dialer's route queries, reload, `proxy.New` check, explain; admin: checkboxes, badges, hints, canonical order | P1–P8, without P1's `interface_recheck_max` cases | T0, T1, T2 (`scripts/admin-check`) |
+| B | Demotion rechecks: the monitor's schedule, due state, tokens, `BeginRecheck` and `EndRecheck`, the recheck in `dialList`, `netx.WithDecisionID`, the address comparison, `CauseDisabled` and the reload clamp, `interface_recheck_max`, logs, counter, status; admin: state texts and the Proxy field | K1–K5, and P1's `interface_recheck_max` cases, which need the key | T0, T1, T2 (`scripts/admin-check`) |
 
 Stage A fixes the incident's outage; stage B removes the repeated wait.
 Either may land first; if B lands first, its recheck order before

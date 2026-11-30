@@ -814,8 +814,12 @@ body:has(dialog[open]) .savebar { display: none; }
 .iflist li.moved { animation: again .4s ease-out; }
 html.js .ifl-add { display: none; }
 .iflist-add .input { min-height: 32px; }
-/* A rule's bind_private shows with its list (design 0010 D12). */
+/* bind_private and failover_private show with the list (design 0010
+   D12, 0012 D12); the second is enabled only while the first is checked. */
 .ifl .ifl-bind { margin-top: 12px; }
+.ifl .ifl-failover { margin-top: 8px; }
+.check input:disabled { cursor: not-allowed; }
+.check:has(input:disabled) > span { opacity: .5; }
 
 /* Interfaces: definitions, the row menu, and the detected table */
 .ifmenu { position: relative; justify-self: end; }
@@ -864,6 +868,7 @@ html.js .nojs-only { display: none !important; }
 .res-head > span { min-width: 0; overflow-wrap: anywhere; }
 .res-dl dd.refused { color: var(--block); font-weight: 500; }
 .res-dl dd.dd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.res-dl dd > .hint { display: block; margin-top: 2px; }
 .res-dl .nb { white-space: normal; }
 .res-note.wrn { color: var(--warn); }
 .result .err { margin: 0; }

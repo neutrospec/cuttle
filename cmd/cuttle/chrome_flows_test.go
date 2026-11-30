@@ -285,13 +285,16 @@ func formFlows(t *testing.T, chrome *testenv.Chrome, p *testenv.ChromePage, base
 	bindPrivateFlow(t, p, base, eval, wait, click, text, apply, doc, shoot)
 }
 
-// bindPrivateFlow is the browser part of R14 of design 0010: in a new
-// direct rule, "Bind private addresses to these interfaces" is hidden
-// while "Use the default list" is chosen and shows with "Only these
-// interfaces"; with the interface defined from the detected table added
-// to the list and the checkbox ticked, the rule saves with the key after
-// interfaces, and the chain shows the "bind private" badge. Choosing the
-// default list again hides the checkbox.
+// bindPrivateFlow is the browser part of R14 of design 0010 and of P8 of
+// design 0012: in a new direct rule, "Bind private addresses to these
+// interfaces" is hidden while "Use the default list" is chosen and shows
+// with "Only these interfaces"; "Fail over private addresses routed
+// through these interfaces" is disabled until the first box is ticked,
+// and clearing the first clears and disables it again. With the interface
+// defined from the detected table added to the list and both boxes
+// ticked, the rule saves with the keys after interfaces, and the chain
+// shows the "bind private" and "failover private" badges. Choosing the
+// default list again hides the checkboxes.
 func bindPrivateFlow(t *testing.T, p *testenv.ChromePage, base string, eval func(string, any), wait func(string, string),
 	click func(string), text func(string) string, apply func(string) string, doc func() *config.Doc, shoot func(string)) {
 	t.Helper()
@@ -320,24 +323,47 @@ func bindPrivateFlow(t *testing.T, p *testenv.ChromePage, base string, eval func
 	if !visible() {
 		t.Error("bind_private is hidden with Only these interfaces")
 	}
+	// failover reports the second box's state as "checked,disabled".
+	failover := func() string {
+		t.Helper()
+		var v string
+		eval(`(() => { const f = document.getElementById("f-failover_private"); return f.checked + "," + f.disabled })()`, &v)
+		return v
+	}
+	if got := failover(); got != "false,true" {
+		t.Errorf("failover_private before bind_private: %s, want unchecked and disabled", got)
+	}
+	click("#f-bind_private")
+	if got := failover(); got != "false,false" {
+		t.Errorf("failover_private after ticking bind_private: %s, want enabled", got)
+	}
+	click("#f-failover_private")
+	click("#f-bind_private")
+	if got := failover(); got != "false,true" {
+		t.Errorf("failover_private after clearing bind_private: %s, want cleared and disabled", got)
+	}
 	eval(`(() => { const s = document.querySelector('.rule-form select[data-ifl-add]'); s.value = `+jsString(name)+`;
 		s.dispatchEvent(new Event("change", {bubbles: true})); return true })()`, nil)
 	wait("the added interface", `document.querySelector('.rule-form .iflist li[data-n=`+jsString(name)+`]')`)
 	click("#f-bind_private")
+	click("#f-failover_private")
 	shoot("flow-bind-private")
 	click(`.rule-form [data-primary]`)
 	apply("bind private")
 	r, i := doc().Rule("office-bind")
-	if i < 0 || !r.BindPrivate.V || !r.AllowPrivate.V || strings.Join(r.Interfaces.V, ",") != name || r.Action != "direct" {
+	if i < 0 || !r.BindPrivate.V || !r.FailoverPrivate.V || !r.AllowPrivate.V || strings.Join(r.Interfaces.V, ",") != name || r.Action != "direct" {
 		t.Errorf("office-bind rule at %d: %+v", i, r)
 	}
 	p.Navigate(base + "/rules")
-	if got := text(`.rule[data-name="office-bind"] .flags`); !strings.Contains(got, "bind private") {
+	if got := text(`.rule[data-name="office-bind"] .flags`); !strings.Contains(got, "bind private") || !strings.Contains(got, "failover private") {
 		t.Errorf("office-bind flags: %q", got)
 	}
 	p.Navigate(base + "/rules/office-bind")
 	if !visible() {
 		t.Error("bind_private is hidden in the saved rule's editor")
+	}
+	if got := failover(); got != "true,false" {
+		t.Errorf("failover_private in the saved rule's editor: %s, want checked and enabled", got)
 	}
 	click(`.rule-form input[name="ifaces"][value="default"]`)
 	if visible() {

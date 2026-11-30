@@ -34,9 +34,11 @@ var upstreamFormFields = []formField{
 	{Name: "unreachable_hold", Key: "unreachable_hold", Label: "Unreachable hold", Kind: fieldText},
 	{Name: "ifaces", Key: "interfaces", Label: "Interfaces", Kind: fieldChoice, Options: []choiceOption{
 		{Value: "system"},
-		{Value: "only", Fields: []string{"ifaces_list"}},
+		{Value: "only", Fields: []string{"ifaces_list", "bind_private", "failover_private"}},
 	}},
 	{Name: "ifaces_list", Key: "interfaces", Label: "Interfaces", Kind: fieldList, Under: "ifaces"},
+	{Name: "bind_private", Key: "bind_private", Label: "Bind private", Kind: fieldCheck, Under: "ifaces", Slot: true},
+	{Name: "failover_private", Key: "failover_private", Label: "Fail over private", Kind: fieldCheck, Under: "ifaces", Slot: true},
 }
 
 // Upstream timeouts in force when a key is unset (design 0004 D3).
@@ -55,6 +57,7 @@ func upstreamValues(u config.DocUpstream) map[string]string {
 		"name": u.Name, "note": u.Note.V, "address": u.Address, "disclosure": u.Disclosure,
 		"connect_timeout": u.ConnectTimeout.V, "response_timeout": u.ResponseTimeout.V, "unreachable_hold": u.UnreachableHold.V,
 		"ifaces": ifaces, "ifaces_list": strings.Join(u.Interfaces.V, "\n"),
+		"bind_private": optBool(u.BindPrivate), "failover_private": optBool(u.FailoverPrivate),
 	}
 }
 
@@ -67,7 +70,8 @@ func renderUpstreamForm(d *config.Doc, target string) (map[string]string, bool) 
 }
 
 // editUpstreamForm applies the upstream form to u, the upstream as the
-// file has it (design 0009 D4).
+// file has it (design 0009 D4). "System routing" drops bind_private and
+// failover_private with the list (design 0012 D12).
 func editUpstreamForm(u config.DocUpstream, f *form) config.DocUpstream {
 	u.Name = strings.TrimSpace(f.Required("name", u.Name))
 	u.Note = f.Text("note", u.Note)
@@ -77,10 +81,12 @@ func editUpstreamForm(u config.DocUpstream, f *form) config.DocUpstream {
 	u.ResponseTimeout = trimOpt(f.Text("response_timeout", u.ResponseTimeout))
 	u.UnreachableHold = trimOpt(f.Text("unreachable_hold", u.UnreachableHold))
 	if opt, changed := f.Choice("ifaces"); changed {
+		u.BindPrivate, u.FailoverPrivate = config.Opt[bool]{}, config.Opt[bool]{}
 		switch opt {
 		case "system":
 			u.Interfaces = config.Opt[[]string]{}
 		case "only":
+			u.BindPrivate, u.FailoverPrivate = privateChecks(f)
 			// An empty list stays empty, so the validator says so.
 			l := splitList(f.Value("ifaces_list"))
 			if l == nil {
@@ -205,14 +211,17 @@ type upstreamsView struct {
 
 type upstreamRow struct {
 	Name, Note, Address, Disclosure string
-	State                           upState
-	Known                           bool
-	Users                           []userRef
-	UsersText                       string
-	Warnings                        []string
-	Requests, Bytes                 int64
-	TrafficHref                     string
-	Delete                          *form
+	// Flags are the badges of bind_private and failover_private (design
+	// 0012 D12).
+	Flags           []string
+	State           upState
+	Known           bool
+	Users           []userRef
+	UsersText       string
+	Warnings        []string
+	Requests, Bytes int64
+	TrafficHref     string
+	Delete          *form
 }
 
 func (s *Server) upstreamsView(ctx context.Context, st confState) *upstreamsView {
@@ -226,6 +235,12 @@ func (s *Server) upstreamsView(ctx context.Context, st confState) *upstreamsView
 		row := upstreamRow{Name: u.Name, Note: u.Note.V, Address: u.Address, Disclosure: u.Disclosure,
 			Users: upstreamUsers(st.doc, u.Name), Warnings: warn[u.Name], TrafficHref: domainsHref("route", "upstream:"+u.Name)}
 		row.State, row.Known = states[u.Name]
+		if u.BindPrivate.V {
+			row.Flags = append(row.Flags, "bind private")
+		}
+		if u.FailoverPrivate.V {
+			row.Flags = append(row.Flags, "failover private")
+		}
 		row.UsersText = userRefsText(row.Users)
 		if tot, ok := t.routes["upstream:"+u.Name]; ok {
 			row.Requests, row.Bytes = tot.Requests, tot.Bytes()
@@ -275,6 +290,7 @@ func (s *Server) upstreamEditView(_ *config.Doc, f *form) *upstreamEditView {
 	if s.platform.InterfaceSelection {
 		v.Interfaces = s.ifListChoice(f, st.doc, "system", "System routing", "Add at least one interface, or choose System routing.")
 		v.Interfaces.ListHint = "Connections to the upstream use only these interfaces, in this order; the first one that is online carries the connection."
+		v.Interfaces.privateChecks(f, upstreamBindHint)
 	}
 	or := func(val, def string) string {
 		if strings.TrimSpace(val) == "" {

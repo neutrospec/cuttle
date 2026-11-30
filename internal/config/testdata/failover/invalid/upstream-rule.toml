@@ -1,0 +1,26 @@
+# want: 25 rule[1].bind_private: applies only to rules whose action is "direct"
+# want: 26 rule[1].failover_private: needs a valid bind_private; fix its error first
+name = "cuttle-test"
+[proxy]
+listen = ["127.0.0.1:41728"]
+default = "direct"
+
+[[interface]]
+name = "eth-a"
+mac = "00:00:5e:00:53:0a"
+
+[[interface]]
+name = "eth-b"
+mac = "00:00:5e:00:53:0b"
+
+[[upstream]]
+name = "egress"
+address = "10.30.0.10:8080"
+disclosure = "none"
+
+[[rule]]
+name = "partner"
+domains = ["partner.example"]
+action = "upstream:egress"
+bind_private = true
+failover_private = true

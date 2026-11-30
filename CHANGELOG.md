@@ -4,6 +4,45 @@ Notable changes to cuttle. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `bind_private` on an `[[upstream]]` with its own `interfaces`, on
+  macOS: the upstream's private addresses that only the default route
+  covers, or no route, are bound to its interfaces, as a rule's are.
+  Without the key, an upstream's private addresses keep system routing
+  ([design 0012 D2](docs/design/0012-private-route-failover-and-rechecks.md#d2-bind_private-on-upstreams)).
+- `failover_private` on a `direct` rule and on an upstream, with
+  `bind_private = true` in the same table, on macOS: a private address
+  whose own route goes through a listed interface starts on that
+  interface and moves to the rest of the list, in order, with the
+  attempt timeout, demotion, and `skipped` field that public addresses
+  get. An egress proxy on a private address whose path through one
+  interface dies is then reached through the next listed interface
+  instead of starting the upstream hold. Routes through unlisted
+  interfaces, such as a VPN's, keep system routing. List only
+  interfaces of the network that holds these addresses
+  ([design 0012 D3, D4](docs/design/0012-private-route-failover-and-rechecks.md#d3-placing-private-addresses-by-their-route-failover_private)).
+- The admin UI's upstream editor has "Bind private addresses to these
+  interfaces" and "Fail over private addresses routed through these
+  interfaces", the rule editor has the second one, and the upstream list
+  and the rules chain show their badges. `cuttle explain` and Test a URL
+  say how the list places private addresses under the keys.
+
+### Changed
+
+- The decision log's `skipped` field lists interfaces in the dial
+  order, which differs from the list only when `failover_private` puts
+  a route's interface first.
+- `cuttle check` gives a list on an upstream at a loopback literal and
+  at a private literal separate warnings, the latter only without
+  `bind_private`, and no longer warns that an upstream at a loopback or
+  private literal has no interfaces while `proxy.interfaces` is set.
+- On Windows, `bind_private` and `failover_private` on an upstream and
+  `failover_private` on a rule are configuration errors, like every other
+  key that selects interfaces.
+
 ## [0.3.0] - 2026-11-29
 
 cuttle now runs on Windows, with attested release zips for x64 and Arm64
@@ -245,6 +284,7 @@ The first release.
   user-level service under `brew services`, with paths that follow the
   XDG Base Directory specification.
 
+[Unreleased]: https://github.com/neutrospec/cuttle/compare/v0.3.0...HEAD
 [0.3.0]: https://github.com/neutrospec/cuttle/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/neutrospec/cuttle/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/neutrospec/cuttle/releases/tag/v0.1.0

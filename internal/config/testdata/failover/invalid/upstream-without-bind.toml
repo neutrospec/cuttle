@@ -1,0 +1,26 @@
+# want: 21 upstream[1].failover_private: needs bind_private = true
+name = "cuttle-test"
+[proxy]
+listen = ["127.0.0.1:41728"]
+default = "direct"
+
+[[interface]]
+name = "eth-a"
+mac = "00:00:5e:00:53:0a"
+
+[[interface]]
+name = "eth-b"
+mac = "00:00:5e:00:53:0b"
+
+[[upstream]]
+name = "egress"
+address = "10.30.0.10:8080"
+disclosure = "none"
+interfaces = ["eth-a", "eth-b"]
+bind_private = false
+failover_private = true
+
+[[rule]]
+name = "partner"
+domains = ["partner.example"]
+action = "upstream:egress"

@@ -124,8 +124,11 @@ commits and the research notes use older wording; the
   socket option `IP_BOUND_IF` or `IPV6_BOUND_IF`. An unbound dial follows
   system routing ([0008 D7][d8-7]). Public addresses are bound under a
   list in force, and so are the private addresses that only a default
-  route covers when the deciding rule sets `bind_private`
-  ([0010 D6][d10-6]).
+  route covers when the deciding rule or the upstream sets `bind_private`
+  ([0010 D6][d10-6]). With `failover_private` as well, a private address
+  whose specific route goes through a listed interface is
+  **route-bound**: bound to that interface first, then to the rest of
+  the list, the **dial order** of the plan ([0012 D3][d12-3]).
 - **System routing.** macOS's own choice of interface for an unbound
   dial: the primary interface's default route, or a more specific route
   such as a VPN's.
@@ -238,6 +241,7 @@ notes, which keep their original wording.
 [d11-11]: design/0011-windows-platform.md#d11-running-cuttle-on-windows
 [d11-13]: design/0011-windows-platform.md#d13-release-assets
 [d11-15]: design/0011-windows-platform.md#d15-outside-tester-and-milestone-close
+[d12-3]: design/0012-private-route-failover-and-rechecks.md#d3-placing-private-addresses-by-their-route-failover_private
 [d2-4]: design/0002-proxy-core-and-routing.md#d4-rules-and-evaluation-order
 [d2-8]: design/0002-proxy-core-and-routing.md#d8-decision-log
 [d3-1]: design/0003-upstream-chaining-and-exposure.md#d1-upstreams-and-disclosure-modes

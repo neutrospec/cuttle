@@ -32,6 +32,9 @@ var routeSeq atomic.Int32
 // anyway, as when the scheduler holds back a query's goroutine while the
 // others go on, is asked for again after routeResend (routeExchange). A
 // query waits for a slot only microseconds per query ahead of it.
+// Canceling a query's context while it holds a slot does not interrupt
+// its exchange: the slot frees when the query returns, at the latest at
+// its deadline, routeQueryTimeout (OI-0006 AL-R1).
 var routeSlots = make(chan struct{}, routeSlotCount)
 
 const (

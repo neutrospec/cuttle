@@ -338,6 +338,9 @@ func (e Explanation) ActionText() string {
 		if e.BindPrivate {
 			flags = append(flags, "bind_private")
 		}
+		if e.FailoverPrivate {
+			flags = append(flags, "failover_private")
+		}
 		if len(flags) > 0 {
 			action += " (" + strings.Join(flags, ", ") + ")"
 		}
@@ -348,19 +351,42 @@ func (e Explanation) ActionText() string {
 }
 
 // InterfacesText is the interfaces line: the list in force and its source,
-// or system routing (design 0008 D15). Under a rule with bind_private the
-// list also takes the private addresses that only a default route covers,
-// or no route does; the route is known only at dial time, so the line
-// says so and nothing queries it (design 0010 D9).
+// or system routing (design 0008 D15). Under a rule or an upstream with
+// bind_private the list also takes the private addresses that only a
+// default route covers, or no route does, and with failover_private
+// those whose route goes through a listed interface, that interface
+// first; the route is known only at dial time, so the line says so and
+// nothing queries it (design 0010 D9, 0012 D10). The line names no key:
+// the action line names a rule's keys, and an upstream's are in its
+// table (OI-0006 AV-R3).
 func (e Explanation) InterfacesText() string {
 	if e.InterfacesFrom == "" {
 		return "system routing"
 	}
+	bind, failover := e.PrivatePlacement()
 	scope := "public addresses only"
-	if e.BindPrivate {
+	switch {
+	case failover:
+		scope = "public addresses, and private ones that only a default route or no route covers or whose route goes through a listed interface, that interface first"
+	case bind:
 		scope = "public addresses, and private ones that only a default route or no route covers"
 	}
 	return strings.Join(e.Interfaces, ", ") + " (" + e.InterfacesFrom + "); " + scope
+}
+
+// PrivatePlacement reports the bind_private and failover_private in
+// force for the list of the interfaces line: the deciding direct rule's,
+// or the upstream's of an upstream route (design 0012 D2, D3).
+func (e Explanation) PrivatePlacement() (bind, failover bool) {
+	switch {
+	case e.InterfacesFrom == "":
+		return false, false
+	case e.Action == policy.ActionUpstream && e.Upstream != nil:
+		return e.Upstream.BindPrivate, e.Upstream.BindPrivate && e.Upstream.FailoverPrivate
+	case e.Action == policy.ActionDirect:
+		return e.BindPrivate, e.BindPrivate && e.FailoverPrivate
+	}
+	return false, false
 }
 
 // AddressText is the address line of a direct route (design 0009 D8): for

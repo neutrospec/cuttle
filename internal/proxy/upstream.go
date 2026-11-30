@@ -67,6 +67,10 @@ func (p *Proxy) newUpstream(u config.Upstream) (*upstream, error) {
 			SelfAddrs:  p.deps.SelfAddrs,
 			Interfaces: u.Interfaces,
 			Monitor:    p.ifm,
+			// Private addresses by their route (design 0012 D2, D3).
+			BindPrivate:     u.BindPrivate,
+			FailoverPrivate: u.FailoverPrivate,
+			Routes:          p.deps.Routes,
 			// proxy.interface_attempt_timeout of the configuration in
 			// effect, which a reload may change while it keeps the
 			// upstream.

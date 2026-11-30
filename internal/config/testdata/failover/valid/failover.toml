@@ -1,0 +1,52 @@
+name = "cuttle-test"
+[proxy]
+listen = ["127.0.0.1:41728"]
+default = "direct"
+
+[[interface]]
+name = "eth-a"
+mac = "00:00:5e:00:53:0a"
+
+[[interface]]
+name = "eth-b"
+mac = "00:00:5e:00:53:0b"
+
+[[upstream]]
+name = "egress"
+address = "10.30.0.10:8080"
+disclosure = "none"
+interfaces = ["eth-a", "eth-b"]
+bind_private = true
+failover_private = true
+
+[[upstream]]
+name = "plain"
+address = "10.30.0.11:8080"
+disclosure = "none"
+failover_private = false
+
+[[rule]]
+name = "partner"
+domains = ["partner.example"]
+action = "upstream:egress"
+
+[[rule]]
+name = "other"
+domains = ["other.example"]
+action = "upstream:plain"
+
+[[rule]]
+name = "office"
+domains = ["internal.example"]
+resolved_cidrs = ["10.20.0.0/16"]
+action = "direct"
+allow_private = true
+interfaces = ["eth-a", "eth-b"]
+bind_private = true
+failover_private = true
+
+[[rule]]
+name = "lan"
+domains = ["lan.example"]
+action = "direct"
+failover_private = false

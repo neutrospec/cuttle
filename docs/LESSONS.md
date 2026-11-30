@@ -644,3 +644,25 @@ removes entries. Append new entries at the end, oldest first.
   then `case $ctl in "$R"/*) ;; *) exit 1 ;; esac`. Afterwards check with
   `launchctl print gui/$(id -u)/sh.brew.cuttle` that the service's PID and
   run count are unchanged.
+
+### 2026-12-01 — implementer — decision lines of CONNECT requests in proxy tests
+
+- Task: TASK-0045, table tests in `internal/proxy` that send a `CONNECT`
+  or a plain-HTTP request through an upstream route and then read its
+  decision line.
+- Attempts: 2 failures of the same kind.
+- What failed: `e.raw(connectReq(target))` on a `CONNECT` answered `200`
+  read the body until EOF, because `http.ReadResponse(br, nil)` has no
+  `CONNECT` request to tell it that a 2xx has no body; the tunnel stayed
+  open, its decision line was never written, and the run hung until the
+  `-timeout`. After that fix, a helper read `len(e.logs.decisions())`
+  right after the answer and waited for that many lines, but a tunnel's
+  line is written when the tunnel closes, after the answer, so the count
+  was 0 and indexing the last line panicked with `index out of range
+  [-1]`.
+- What to do instead: read a `CONNECT` answer with
+  `http.ReadResponse(br, &http.Request{Method: http.MethodConnect})` and
+  close the connection at once, as `env.ask` in
+  `internal/proxy/failover_private_test.go` does, and count the decisions
+  the test expects (`n++`, then `e.lastDecision(n)`) instead of reading
+  the log's current count.

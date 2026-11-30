@@ -122,7 +122,10 @@ instead of the first, precisely because "first" depends on the resolver.
     whose reads of its own addresses have never succeeded refuses every
     remote direct dial with `502 destination_ip_prohibited`, the detail
     "own addresses unknown", and a new warning at most once a minute,
-    instead of classifying without own addresses.
+    instead of classifying without own addresses. The cache, which local
+    clients read and remote ones fall back to, keeps the last read that
+    found an address: a read that fails or finds none leaves it as it
+    is.
 - Rules stay first-match in file order ([0002 D4][d2-4]). An address
   condition never makes a request bypass an earlier rule.
 - A request is resolved at most once. The address that decided the route
@@ -418,14 +421,15 @@ The user decided to build it now (Questions for the user, Q1).
   the addresses are bound to the next listed interface, the Wi-Fi, whose
   scoped routes reach them. Without the key they would follow the
   primary interface's default route and fail.
-- **Not adopted: binding the specific route's interface first.** When
-  the specific route's interface is listed, binding it first and failing
-  over to the rest of the list would add failover for an Ethernet whose
-  link is up but whose path is dead. It needs a per-address interface
-  order, while the [0008 D7][d8-7] plan orders groups by interface for
-  all addresses at once, so it does not stay simple. The dead-path case
-  stays a limitation like the dead uplink of [0008 D13][d8-13]; see
-  Follow-ups.
+- **Not adopted here: binding the specific route's interface first.**
+  When the specific route's interface is listed, binding it first and
+  failing over to the rest of the list would add failover for an
+  Ethernet whose link is up but whose path is dead. It seemed to need a
+  per-address interface order, while the [0008 D7][d8-7] plan orders
+  groups by interface for all addresses at once. Design 0012 adopted it
+  behind its own key, `failover_private`, with one rotated dial order for
+  the whole dial ([0012 D3][d12-3], [D4][d12-4]); a rule with
+  `bind_private` alone keeps the placement of this section exactly.
 - **Cost.** One route query per private address of a `bind_private`
   dial, a local round trip without network traffic. Answers are not
   cached, because routes change with the interfaces.
@@ -476,7 +480,12 @@ The user decided to build it now (Questions for the user, Q1).
     query's goroutine while the others go on, so a query whose reply has
     not come within 100 ms asks again with a new number; the kernel
     answers `RTM_GET` at once. At most 8 queries are in flight at once,
-    which keeps each socket's share of other queries' replies small;
+    which keeps each socket's share of other queries' replies small.
+    Canceling a query's context while it holds one of the 8 slots does
+    not interrupt its exchange on the routing socket; the slot frees when
+    the query returns, at the latest at its 1 s deadline (OI-0006 AL-R1).
+    The queries of one dial run one after another, one per private
+    address (OI-0006 AL-R3);
   - why a second query rather than a longest match over a `NET_RT_DUMP`
     of the table: the kernel's lookup already applies scoping and
     on-link rules that cuttle would otherwise reimplement, the second
@@ -514,8 +523,10 @@ The user decided to build it now (Questions for the user, Q1).
   connection; under macOS local network privacy a denial ends the dial
   without failover ([OI-0007][oi-7]). Whether Windows has an equivalent
   gate is open.
-- Upstreams are not covered: an upstream on a private address stays
-  unbound ([0008 D11][d8-11]); see Follow-ups.
+- Upstreams: an upstream on a private address stays unbound
+  ([0008 D11][d8-11]) unless it sets `bind_private` with its own list,
+  which places its private addresses as this section does, and
+  `failover_private` with it ([0012 D2][d12-2]).
 
 ### D7. Remote private reach: `allow_remote_private`
 
@@ -730,6 +741,12 @@ optional input, and never resolves a name itself.
   addresses are bound only when a default route alone covers them or no
   route does (`RouteDefault` or `RouteNone`, D6): the route is known only
   at dial time, so neither `cuttle explain` nor Test a URL queries it.
+  The same line applies to an upstream with `bind_private`, and with
+  `failover_private` it adds the private addresses whose route goes
+  through a listed interface, that interface first; the line names no
+  key, so it stays as below for a rule with `bind_private` alone, and
+  the action line lists `failover_private` among a rule's flags
+  ([0012 D10][d12-10], OI-0006 AV-R3).
 - **`cuttle explain`** ([0006 D3][d6-3]) gains `--address IP`, repeatable,
   which supplies addresses without DNS, and `--resolve`, which makes one
   lookup through the system resolver, the same `Network` that
@@ -818,7 +835,9 @@ Errors:
   message of
   [0011 D9](0011-windows-platform.md#d9-interface-selection-unavailable-and-platform-wording)
   and no other check (M5.4, TASK-0036); `resolved_cidrs` and
-  `allow_remote_private` are portable.
+  `allow_remote_private` are portable. `failover_private = true` without
+  a valid `bind_private = true` in the same table is an error of its own
+  ([0012 D11][d12-11]).
 - The `allow_remote_private` errors of D7.
 
 Warnings:
@@ -887,7 +906,11 @@ the key (Implementation split).
     enabled only with "Only these interfaces": it sits in the list
     editor's body, which shows only with that choice, and only that
     choice saves it, so "Use the default list" or another action drops
-    the key with the list;
+    the key with the list. Its hint ends "List only interfaces of the
+    network that holds these addresses", and beside it "Fail over
+    private addresses routed through these interfaces"
+    (`failover_private`) is enabled only while it is checked
+    ([0012 D12][d12-12]);
   - "Let remote clients reach private addresses through this rule"
     (`allow_remote_private`), always editable, so a set key can always be
     cleared. The live check shows the validator's messages in place: the
@@ -905,12 +928,14 @@ the key (Implementation split).
   today ([0009 D5][d9-5]).
 - **Rules chain** ([0009 D3.3][d9-33]): resolved prefixes show as chips
   marked "resolves to", after CIDRs, with "+N more"; the filter searches
-  them; the flags gain "remote private" and "bind private" badges.
+  them; the flags gain "remote private" and "bind private" badges, and
+  "failover private" ([0012 D12][d12-12]).
 - **Test a URL**: D9.
 - **Canonical form** ([0009 D6][d9-6]): rule keys in the order `name`,
   `note`, `hosts`, `domains`, `cidrs`, `resolved_cidrs`, `ports`,
   `action`, `allow_loopback`, `allow_private`, `allow_remote_private`,
-  `interfaces`, `bind_private`. The change summary counts entries as for
+  `interfaces`, `bind_private`, and `failover_private`
+  ([0012 D12][d12-12]). The change summary counts entries as for
   other lists, as in `resolved_cidrs +600`.
 
 ### D13. Writing a PAC as rules, and example configurations
@@ -1371,9 +1396,11 @@ Out of scope here; the orchestrator decides whether to record them in
 - A rule condition on the client class, local or remote.
 - The warning for an upstream without `interfaces` while
   `proxy.interfaces` is set, which cannot be silenced for an upstream on
-  a private literal.
+  a private literal. Settled by [0012 D11][d12-11]: an upstream at a
+  loopback or private literal no longer gets it.
 - Interface binding for upstreams on private literals, the upstream
-  counterpart of D6.
+  counterpart of D6. Settled by [0012 D2][d12-2]: `bind_private` on
+  upstreams.
 - A condition for names that do not resolve, the inverse of
   `isResolvable`, for example to send names that the edge cannot resolve
   to the gateway.
@@ -1382,7 +1409,8 @@ Out of scope here; the orchestrator decides whether to record them in
   split-horizon names (D5).
 - Binding the interface of a listed specific route first, with failover
   to the rest of the list, for an Ethernet whose link is up but whose
-  path is dead (D6, not adopted).
+  path is dead (D6, not adopted). Settled by [0012 D3][d12-3]:
+  `failover_private`.
 
 ## Questions for the user
 
@@ -1523,6 +1551,12 @@ questions are kept as asked, with Q1 stated generally.
 [d9-33]: 0009-web-configuration.md#d33-rules
 [d9-34]: 0009-web-configuration.md#d34-rule-editor
 [d9-37]: 0009-web-configuration.md#d37-proxy-remote-clients-general
+[d12-2]: 0012-private-route-failover-and-rechecks.md#d2-bind_private-on-upstreams
+[d12-3]: 0012-private-route-failover-and-rechecks.md#d3-placing-private-addresses-by-their-route-failover_private
+[d12-4]: 0012-private-route-failover-and-rechecks.md#d4-the-dial-order
+[d12-10]: 0012-private-route-failover-and-rechecks.md#d10-observability
+[d12-11]: 0012-private-route-failover-and-rechecks.md#d11-validation
+[d12-12]: 0012-private-route-failover-and-rechecks.md#d12-admin-ui
 [ff-pac]: https://github.com/mozilla/gecko-dev/blob/master/netwerk/base/ProxyAutoConfig.cpp
 [oi-7]: ../OPEN_ISSUES.md#oi-0007--local-network-privacy-for-cuttle-under-launchd
 [os]: #os-specific-points

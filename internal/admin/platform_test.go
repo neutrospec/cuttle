@@ -28,9 +28,10 @@ const unavailablePanel = `<div class="empty" role="status"><h3>Interface selecti
 
 // interfaceMarkers are the parts of the pages that only interface
 // selection has: links to the Interfaces page, the interface list editor
-// and its inputs, the bind_private checkbox, the proxy page's Interfaces
-// section, and the domains page's interface filter.
-var interfaceMarkers = []string{`href="/interfaces`, `data-iflist`, `name="ifaces_list"`, `name="bind_private"`,
+// and its inputs, the bind_private and failover_private checkboxes and
+// badges (design 0012 D12, D14), the proxy page's Interfaces section, and
+// the domains page's interface filter.
+var interfaceMarkers = []string{`href="/interfaces`, `data-iflist`, `name="ifaces_list"`, `name="bind_private"`, `name="failover_private"`,
 	`name="interfaces"`, `<h2>Interfaces</h2>`, `name="interface"`, `id="ifstate-h"`, `name="interface_attempt_timeout" value`}
 
 // TestAdminWindowsPlatform checks the admin UI with the Windows platform
@@ -148,8 +149,8 @@ func TestAdminWindowsPlatform(t *testing.T) {
 		for path, want := range map[string][]string{
 			"/":                {`href="/interfaces"`, `id="ifstate-h"`},
 			"/domains":         {`name="interface"`, "Hosts by route, rule, source, and interface, ordered by bytes."},
-			"/rules/loopback":  {`data-iflist`, `name="bind_private"`, "Allow loopback and this Mac's own addresses"},
-			"/upstreams/lab":   {`data-iflist`, `name="ifaces"`},
+			"/rules/loopback":  {`data-iflist`, `name="bind_private"`, `name="failover_private"`, "Allow loopback and this Mac's own addresses"},
+			"/upstreams/lab":   {`data-iflist`, `name="ifaces"`, `name="bind_private"`, `name="failover_private"`},
 			"/proxy":           {`data-iflist`, `<h2>Interfaces</h2>`, `name="interface_attempt_timeout"`},
 			"/interfaces":      {"Detected on this Mac", `href="/interfaces/new"`},
 			"/interfaces/new":  {"A name for one of this Mac&#39;s network interfaces"},

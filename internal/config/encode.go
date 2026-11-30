@@ -110,6 +110,8 @@ func (d *Doc) Encode() []byte {
 			e.optStr("response_timeout", u.ResponseTimeout)
 			e.optStr("unreachable_hold", u.UnreachableHold)
 			e.strs("interfaces", u.Interfaces)
+			e.optBool("bind_private", u.BindPrivate)
+			e.optBool("failover_private", u.FailoverPrivate)
 		})
 		comment = nil
 	}
@@ -131,6 +133,7 @@ func (d *Doc) Encode() []byte {
 			e.optBool("allow_remote_private", x.AllowRemotePrivate)
 			e.strs("interfaces", x.Interfaces)
 			e.optBool("bind_private", x.BindPrivate)
+			e.optBool("failover_private", x.FailoverPrivate)
 		})
 		comment = nil
 	}

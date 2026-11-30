@@ -1,4 +1,4 @@
-# warn: 18 upstream[1].interfaces: loopback or private literal
+# warn: 18 upstream[1].interfaces: the address is a private literal, which is dialed through system routing unless bind_private is set
 name = "cuttle-test"
 [proxy]
 default = "direct"

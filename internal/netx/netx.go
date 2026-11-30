@@ -365,7 +365,7 @@ func (dl *Dialer) Dial(ctx context.Context, d policy.Decision, started time.Time
 	}
 	pas := planAddrs(allowed, func(c Class) bool { return c != ClassPublic })
 	if d.BindPrivate {
-		dl.placePrivate(ctx, pas, allowed)
+		placePrivate(ctx, dl.Routes, d.FailoverPrivate, pas, allowed)
 	}
 	return dialList(ctx, dl.Network, dl.Interfaces, d.Interfaces, dl.Stagger, dl.AttemptTimeout, dl.Timeout, allowed, pas, gone)
 }
@@ -380,17 +380,28 @@ func planAddrs(allowed []classified, unbound func(Class) bool) []iface.PlanAddr 
 	return pas
 }
 
-// placePrivate asks Routes for the route of each private address of a
-// rule with bind_private and marks the default-routed ones, which then
-// join the bound groups (design 0010 D6). Loopback and self addresses
-// stay unbound, and so does a private address whose route is specific or
-// whose query failed.
-func (dl *Dialer) placePrivate(ctx context.Context, pas []iface.PlanAddr, allowed []classified) {
+// placePrivate asks routes for the route of each private address of a
+// rule or upstream with bind_private and places it (design 0010 D6, 0012
+// D2, D3): a default-routed one joins the bound groups, and under
+// failover a specific one carries its route's interface index, which
+// BuildPlan binds when that interface is listed and online. Loopback,
+// self, and unusable addresses are never queried and stay unbound, and
+// so does a private address whose route is specific without failover, or
+// whose query failed. A nil routes queries nothing.
+//
+// The queries run one after another: a dial set rarely holds more than a
+// few private addresses, an upstream's usually one, and each query is a
+// local round trip (OI-0006 AL-R3).
+func placePrivate(ctx context.Context, routes Routes, failover bool, pas []iface.PlanAddr, allowed []classified) {
+	if routes == nil {
+		return
+	}
 	for i, a := range allowed {
-		if a.class != ClassPrivate || dl.Routes == nil {
+		if a.class != ClassPrivate {
 			continue
 		}
-		pas[i].DefaultRouted = bindsPrivate(dl.Routes.Route(ctx, a.addr.Addr()))
+		r, err := routes.Route(ctx, a.addr.Addr())
+		pas[i].DefaultRouted, pas[i].RouteIndex = placeRoute(r, err, failover)
 	}
 }
 
@@ -580,6 +591,16 @@ type UpstreamDialer struct {
 	AttemptTimeout func() time.Duration
 	// Monitor is the interface monitor, needed when Interfaces is set.
 	Monitor *iface.Monitor
+	// BindPrivate places the upstream's private addresses by their route,
+	// as a rule's bind_private does, and FailoverPrivate binds those
+	// whose specific route goes through a listed interface to that
+	// interface first (design 0012 D2, D3). Both need Interfaces.
+	BindPrivate     bool
+	FailoverPrivate bool
+	// Routes answers the route queries of BindPrivate. proxy.New refuses
+	// an upstream with bind_private without it; a nil Routes leaves every
+	// private address unbound, as a failed query does.
+	Routes Routes
 }
 
 // Dial resolves the upstream address and dials it. A failure is a
@@ -627,14 +648,18 @@ func (dl *UpstreamDialer) Dial(ctx context.Context, t authority.Authority) (net.
 		}
 		return conn, Info{Local: localClass(targets, addr)}, nil
 	}
-	// Only the grouping uses the classes: every non-public address,
-	// whatever its class, is dialed unbound (design 0008 D11).
+	// Every non-public address, whatever its class, is dialed unbound
+	// (design 0008 D11), except the private ones that bind_private
+	// places by their route (design 0012 D2, D3).
 	attempt := 3 * time.Second
 	if dl.AttemptTimeout != nil {
 		attempt = dl.AttemptTimeout()
 	}
-	return dialList(ctx, dl.Network, dl.Monitor, dl.Interfaces, dl.Stagger, attempt, dl.Timeout, targets,
-		planAddrs(targets, func(c Class) bool { return c != ClassPublic }), gone)
+	pas := planAddrs(targets, func(c Class) bool { return c != ClassPublic })
+	if dl.BindPrivate {
+		placePrivate(ctx, dl.Routes, dl.FailoverPrivate, pas, targets)
+	}
+	return dialList(ctx, dl.Network, dl.Monitor, dl.Interfaces, dl.Stagger, attempt, dl.Timeout, targets, pas, gone)
 }
 
 // groupResult collects the failed attempts of one group.

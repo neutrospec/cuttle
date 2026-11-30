@@ -1160,6 +1160,24 @@
   });
 })();
 
+/* ------------------------------------------ Private-address checkboxes */
+// "Fail over private addresses routed through these interfaces" is enabled
+// only while "Bind private addresses to these interfaces" is checked, and
+// clearing the first clears the second (design 0012 D12). The server
+// draws the same state without the script.
+(() => {
+  const { $ } = window.cuttle;
+  document.addEventListener("change", (e) => {
+    const bind = e.target;
+    if (!bind.matches || !bind.matches('input[name="bind_private"]')) return;
+    const form = bind.closest("form");
+    const failover = form && $('input[name="failover_private"][data-needs="bind_private"]', form);
+    if (!failover) return;
+    failover.disabled = !bind.checked;
+    if (!bind.checked) failover.checked = false;
+  });
+})();
+
 /* ------------------------------------------------- Remote clients page */
 // Direct is the remote default only while Allow direct is on (design 0009
 // D3.7); the server draws the same state without the script.

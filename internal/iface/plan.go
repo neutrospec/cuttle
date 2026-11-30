@@ -19,13 +19,20 @@ type PlanState struct {
 // that are dialed through system routing: loopback, self, and private
 // (design 0008 D7), and for upstreams also every other non-public class.
 // DefaultRouted is the route query's result for a private address of a
-// rule with bind_private: only the default route covers it, or no route
-// does, so it joins the bound groups like a public address and is never
-// dialed unbound (design 0010 D6).
+// rule or upstream with bind_private: only the default route covers it,
+// or no route does, so it joins the bound groups like a public address
+// and is never dialed unbound (design 0010 D6, 0012 D2).
 type PlanAddr struct {
 	Addr          netip.AddrPort
 	Unbound       bool
 	DefaultRouted bool
+	// RouteIndex is the interface index of the specific route that an
+	// unbound dial to this private address would follow, from the route
+	// query of a rule or upstream with failover_private; 0 for none or
+	// without the key. BuildPlan makes the address route-bound when a
+	// listed interface online for its family has this index (design 0012
+	// D3).
+	RouteIndex int
 }
 
 // Group is one step of a dial plan. Group 0 has no interface and is
@@ -39,7 +46,13 @@ type Group struct {
 // Plan is the dial plan of one request under a list in force (design 0008
 // D7).
 type Plan struct {
-	List   []string
+	List []string
+	// Order is the dial order before demotion: List, or the route
+	// interface of the first route-bound address followed by the rest of
+	// List (design 0012 D4). The bound groups follow it, demoted
+	// interfaces last, and Skipped lists in it. Rechecks of demoted
+	// interfaces compare positions in it (design 0012 D8).
+	Order  []string
 	Groups []Group
 	// Passed maps each listed interface that the plan passed over to its
 	// reason: an offline reason, or no_family.
@@ -47,28 +60,53 @@ type Plan struct {
 	// Demoted lists the demoted interfaces, which come last.
 	Demoted map[string]bool
 	// Public reports that the plan held an address for the bound groups,
-	// a public one or a default-routed private one, so its listed
-	// interfaces were considered.
+	// a public one or a default-routed or route-bound private one, so its
+	// listed interfaces were considered.
 	Public bool
 }
 
 // BuildPlan builds the plan for addrs, in the resolver's order, under
-// list (design 0008 D7). Group 0 holds the unbound addresses. Each online
-// interface gets a group with the public and the default-routed private
-// addresses of its families (design 0010 D6), in list order, demoted
-// interfaces last in their relative order. A plan without a group answers
-// D10.
+// list (design 0008 D7). Group 0 holds the unbound addresses. A private
+// address with a RouteIndex is route-bound when a listed interface that
+// is online for its family has that index, and stays in group 0
+// otherwise (design 0012 D3). The dial order is the list, or, when the
+// addresses hold a route-bound one, the route interface of the first
+// such address followed by the rest of the list (D4). Each online
+// interface gets a group with the public, default-routed, and
+// route-bound addresses of its families (design 0010 D6), in the dial
+// order, demoted interfaces last in their relative order. A plan without
+// a group answers D10.
 func BuildPlan(list []string, state func(string) PlanState, addrs []PlanAddr) Plan {
-	p := Plan{List: list, Passed: map[string]string{}, Demoted: map[string]bool{}}
+	p := Plan{List: list, Order: list, Passed: map[string]string{}, Demoted: map[string]bool{}}
+	// Each interface's state is read once, so that one plan sees one
+	// table.
+	states := make(map[string]PlanState, len(list))
+	stateOf := func(name string) PlanState {
+		st, ok := states[name]
+		if !ok {
+			st = state(name)
+			states[name] = st
+		}
+		return st
+	}
 	var g0 Group
 	// bound holds the addresses of the bound groups, in the resolver's
-	// order.
+	// order; route names the route interface of the first route-bound
+	// one.
 	var bound []netip.AddrPort
+	route := ""
 	for _, a := range addrs {
-		if a.Unbound && !a.DefaultRouted {
+		r := ""
+		if a.Unbound && !a.DefaultRouted && a.RouteIndex != 0 {
+			r = routeInterface(list, stateOf, a)
+		}
+		if a.Unbound && !a.DefaultRouted && r == "" {
 			g0.Addrs = append(g0.Addrs, a.Addr)
-		} else {
-			bound = append(bound, a.Addr)
+			continue
+		}
+		bound = append(bound, a.Addr)
+		if route == "" {
+			route = r
 		}
 	}
 	if len(g0.Addrs) > 0 {
@@ -78,9 +116,12 @@ func BuildPlan(list []string, state func(string) PlanState, addrs []PlanAddr) Pl
 		return p
 	}
 	p.Public = true
+	if route != "" && route != list[0] {
+		p.Order = append([]string{route}, slices.DeleteFunc(slices.Clone(list), func(n string) bool { return n == route })...)
+	}
 	var later []Group
-	for _, name := range list {
-		st := state(name)
+	for _, name := range p.Order {
+		st := stateOf(name)
 		if !st.Online {
 			p.Passed[name] = st.Reason
 			continue
@@ -106,6 +147,21 @@ func BuildPlan(list []string, state func(string) PlanState, addrs []PlanAddr) Pl
 	return p
 }
 
+// routeInterface returns the first interface of list that is online for
+// a's family and whose index is a's RouteIndex, or "" when none is: the
+// route goes through an unlisted interface, such as a utun, or through a
+// listed one that is offline or not online for the family, and the
+// address stays in group 0 (design 0012 D3).
+func routeInterface(list []string, state func(string) PlanState, a PlanAddr) string {
+	fam := FamilyOf(a.Addr.Addr())
+	for _, name := range list {
+		if st := state(name); st.Online && st.Index == a.RouteIndex && st.Families.Has(fam) {
+			return name
+		}
+	}
+	return ""
+}
+
 // Results of a bound group in one dial (design 0008 D15 skipped reasons).
 const (
 	ResultConnected   = "connected"
@@ -122,17 +178,18 @@ type Tried struct {
 }
 
 // Skipped returns the decision log's skipped field (design 0008 D15) for
-// a dial of this plan: name:reason pairs in list order, separated by
-// commas. tried lists the bound groups that ran. carried names the
-// interface that carried the connection, "" when the dial failed or group
-// 0 carried it; failed reports a failed dial.
+// a dial of this plan: name:reason pairs in the dial order, Order,
+// separated by commas (design 0012 D10). tried lists the bound groups
+// that ran. carried names the interface that carried the connection, ""
+// when the dial failed or group 0 carried it; failed reports a failed
+// dial.
 //
-// A successful dial lists the interfaces before the carrying one in list
-// order, and a failed dial those up to the one whose error ended it, or
-// every interface when it ran out. Interfaces that were tried are listed
-// wherever they are, since demotion can move them after the carrying one
-// in list order. The field is empty when the plan held no address for the
-// bound groups or group 0 carried the connection.
+// A successful dial lists the interfaces before the carrying one in the
+// dial order, and a failed dial those up to the one whose error ended it,
+// or every interface when it ran out. Interfaces that were tried are
+// listed wherever they are, since demotion can move them after the
+// carrying one in the dial order. The field is empty when the plan held
+// no address for the bound groups or group 0 carried the connection.
 func (p Plan) Skipped(tried []Tried, carried string, failed bool) string {
 	if !p.Public || (!failed && carried == "") {
 		return ""
@@ -145,15 +202,19 @@ func (p Plan) Skipped(tried []Tried, carried string, failed bool) string {
 			ended = t.Interface
 		}
 	}
-	bound := len(p.List)
+	order := p.Order
+	if order == nil {
+		order = p.List
+	}
+	bound := len(order)
 	switch {
 	case carried != "":
-		bound = slices.Index(p.List, carried)
+		bound = slices.Index(order, carried)
 	case ended != "":
-		bound = slices.Index(p.List, ended) + 1
+		bound = slices.Index(order, ended) + 1
 	}
 	var out []string
-	for i, name := range p.List {
+	for i, name := range order {
 		if name == carried {
 			continue
 		}

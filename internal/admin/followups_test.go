@@ -102,10 +102,11 @@ func TestAdminInterfaceAddTitle(t *testing.T) {
 }
 
 // iflHintRE finds the interface list editor's body and the hint near its
-// end, which hides with the body while the choice leaves the key unset; a
-// rule's bind_private checkbox may follow the hint inside the body
-// (design 0010 D12).
-var iflHintRE = regexp.MustCompile(`(?s)<div class="ifl-body">\n<ol class="iflist".*?</ol>\n<div class="iflist-add"[^\n]*</div>\n<div class="hint ifl-hint">([^<]*)</div>\n(?:<div class="field ifl-bind[^\n]*\n)?</div>`)
+// end, which hides with the body while the choice leaves the key unset;
+// the bind_private and failover_private checkboxes of a rule or an
+// upstream may follow the hint inside the body (design 0010 D12, 0012
+// D12).
+var iflHintRE = regexp.MustCompile(`(?s)<div class="ifl-body">\n<ol class="iflist".*?</ol>\n<div class="iflist-add"[^\n]*</div>\n<div class="hint ifl-hint">([^<]*)</div>\n(?:<div class="field ifl-bind[^\n]*\n)*</div>`)
 
 // TestAdminInterfaceListHint checks OI-0006 AC-R1: the interface list
 // editor's hint sits inside the part that hides while "Use the default

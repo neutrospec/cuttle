@@ -189,10 +189,51 @@ type ifListView struct {
 	// ListHint says what the list does; it shows with the list, so not
 	// while the choice leaves the key unset (OI-0006 AC-R1).
 	ListHint string
-	// Bind is a rule's bind_private checkbox, which shows with the list
-	// and so only with "Only these interfaces" (design 0010 D12); nil for
-	// the other lists.
-	Bind *fieldView
+	// Bind is the bind_private checkbox of a rule or an upstream, which
+	// shows with the list and so only with "Only these interfaces"
+	// (design 0010 D12, 0012 D12), with its hint; nil for the other
+	// lists. Failover is the failover_private checkbox beside it, enabled
+	// only while Bind is checked.
+	Bind     *fieldView
+	BindHint string
+	Failover *fieldView
+}
+
+// Hints of the bind_private checkbox of a rule and of an upstream, and of
+// the failover_private checkbox (design 0010 D12, 0012 D12).
+const (
+	ruleBindHint = "A private address that only the default route covers, or no route at all, is then dialed through these " +
+		"interfaces in this order, like a public address, and never through system routing. One with a more specific route, " +
+		"such as a VPN's or a local subnet's, keeps that route. List only interfaces of the network that holds these addresses."
+	upstreamBindHint = "Private addresses that only a default route covers use these interfaces. Other private addresses, " +
+		"such as a VPN's, follow macOS routing. List only interfaces of the network that holds these addresses."
+	failoverHint = "A private address whose own route goes through one of these interfaces starts on that interface and " +
+		"moves to the others, in this order, when it fails. List only interfaces of the network that holds these addresses."
+)
+
+// FailoverHint is the hint of the failover_private checkbox.
+func (v *ifListView) FailoverHint() string { return failoverHint }
+
+// privateChecks adds the bind_private and failover_private checkboxes of
+// f to the list editor, with bindHint under the first.
+func (v *ifListView) privateChecks(f *form, bindHint string) {
+	bind, failover := f.Field("bind_private"), f.Field("failover_private")
+	v.Bind, v.BindHint, v.Failover = &bind, bindHint, &failover
+}
+
+// privateChecks reads the two checkboxes of "Only these interfaces":
+// failover_private counts only with bind_private, so clearing the first
+// drops the second, as the page does by disabling it (design 0012 D12).
+// An unchecked box unsets its key.
+func privateChecks(f *form) (bind, failover config.Opt[bool]) {
+	if !f.Checked("bind_private") {
+		return
+	}
+	bind = config.Some(true)
+	if f.Checked("failover_private") {
+		failover = config.Some(true)
+	}
+	return
 }
 
 // ifEntry is one entry of the list.

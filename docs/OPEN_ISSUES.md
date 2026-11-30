@@ -269,7 +269,8 @@ Move resolved items to Closed with their resolving commit or evidence.
   - V11 (docs): add Consequences sections to records 0003–0007 or relax the
     convention in the design README.
   - V12 (design): note `proxy.remote.ports` in the 0003 D13 deployment notes
-    for restricted destinations on ports other than 80 and 443.
+    for restricted destinations on ports other than 80 and 443. Settled
+    in TASK-0045.
   - P1 (from the TASK-0002 review; design): a private link can drop a
     packet whose inner source address it does not expect; WireGuard, for
     example, drops one that is not in the peer's `AllowedIPs`. In the
@@ -802,7 +803,7 @@ Move resolved items to Closed with their resolving commit or evidence.
     of reach.
   - AJ-R4 (nit): 0010 D1 and 0003 D11's `self` row should say that the
     own-address cache keeps the last read that found an address, also for
-    local clients.
+    local clients. Settled in TASK-0045.
   - AJ-R5 (nit): `TestDecideRemotePrivate` adds a `nas.lan` fixture where
     Z-R9 prefers reserved names such as `nas.home.arpa`.
   - AJ-R6 (nit, performance): `ownAddrs.fresh` reads interfaces under the
@@ -915,7 +916,8 @@ Move resolved items to Closed with their resolving commit or evidence.
   - AL-R1 (from the TASK-0034 re-check, nit): canceling the context while
     a route query holds one of the 8 slots does not interrupt the exchange;
     the slot frees when the query returns, at worst at its 1 s deadline.
-    Say so in the doc comment and in 0010 OS-9.
+    Say so in the doc comment and in 0010 OS-9. Settled in TASK-0045:
+    the `routeSlots` doc comment and 0010 OS-9 say so.
   - AL-R2 (nit, test evidence): no test proves the in-flight cap of 8
     route queries; it is a load-dependent mitigation that correctness does
     not rely on.
@@ -923,7 +925,10 @@ Move resolved items to Closed with their resolving commit or evidence.
     at a time, and a slot is held through resends, so many private
     addresses or lost replies can use most of a dial's budget and leave
     default-routed addresses unbound; look at it if T3 measurements or
-    G5 show it.
+    G5 show it. Settled in TASK-0045: G5 showed no such cost, and the
+    queries stay one after another, since an upstream has one address
+    and a dial set a few private ones; the `placePrivate` doc comment
+    and 0010 OS-9 say so.
   - AM-R1 (from the TASK-0035 review, minor, test gap): no test reaches
     serve's passing of the handler part of the drain budget
     (`p.ShutdownWithin(ctx, b.handlers)` in `cmd/cuttle/serve.go`); a fixed
@@ -1081,12 +1086,17 @@ Move resolved items to Closed with their resolving commit or evidence.
   - AV-R3 (nit, stage A): 0012 D10's explain line appends
     `(bind_private)`, which changes `cuttle explain` for existing
     `bind_private` rules. Record it under 0010 D9 and in P7, or drop
-    the suffix there.
+    the suffix there. Settled in TASK-0045: the line names no key, so
+    it stays the same for a `bind_private` rule; 0012 D10 and 0010 D9
+    say so.
   - AV-R4 (nit, stage A): 0012 D11 defines the `failover_private` error
     for a table without `bind_private = true`, but also gives it to an
     `upstream:` rule that sets `bind_private = true`. Define the
     trigger as "without a valid `bind_private`" and word the message so,
-    or suppress it when `bind_private` already has an error.
+    or suppress it when `bind_private` already has an error. Settled in
+    TASK-0045: the trigger is "without a valid `bind_private = true`",
+    and where `bind_private = true` has its own error the message reads
+    `needs a valid bind_private; fix its error first` (0012 D11).
   - AV-R5 (nit, stage B): 0012 "Changes to other records" misses the
     0008 D8 target-case row "Once per demotion period" and the 0008
     Consequences sentences "cannot tell either case without probes" and
@@ -1100,16 +1110,18 @@ Move resolved items to Closed with their resolving commit or evidence.
     unchanged; with a list that mixes networks, `failover_private` can
     reach a different host at the same private address. Point the
     bullet to D3's "Which network a failover reaches", as the upstream
-    chain bullet does.
+    chain bullet does. Settled in TASK-0045.
   - AV-R8 (nit, stage A): 0012 assumption A4 names device check step 2
     as its check, but a sandbox `cuttle serve` started from Terminal is
-    exempt from local network privacy; name G5 as the evidence.
-- Next action: orchestrator — include the open items (V5, V8, V11, V12, P1,
+    exempt from local network privacy; name G5 as the evidence. Settled
+    in TASK-0045.
+- Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
-  X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R4–AJ-R6, AK-R3,
-  AK-R5, AL-R1–AL-R3, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, and AV-R1–AV-R8) in the
+  X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
+  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R1, AV-R2, AV-R5, and AV-R6) in the
   briefs of the stages they affect; the producer closes each item with
-  the commit that settles it. TASK-0040 settled AG-R3, AI-R1–AI-R3, and
+  the commit that settles it. TASK-0045 settled V12, AJ-R4, AL-R1,
+  AL-R3, AV-R3, AV-R4, AV-R7, and AV-R8; TASK-0040 settled AG-R3, AI-R1–AI-R3, and
   AQ-R1–AQ-R3; TASK-0039 settled AK-R2 (the `makePrivate`
   half), AK-R4, AN-R4, AO-R1, and AO-R2; TASK-0038 settled AN-R1–AN-R3;
   TASK-0036 settled AJ-R3 and AM-R1;

@@ -50,10 +50,11 @@ var ruleFormFields = []formField{
 	{Name: "allow_remote_private", Key: "allow_remote_private", Label: "Remote private reach", Kind: fieldCheck, Under: "action", Slot: true},
 	{Name: "ifaces", Key: "interfaces", Label: "Interfaces", Kind: fieldChoice, Options: []choiceOption{
 		{Value: "default"},
-		{Value: "only", Fields: []string{"ifaces_list", "bind_private"}},
+		{Value: "only", Fields: []string{"ifaces_list", "bind_private", "failover_private"}},
 	}},
 	{Name: "ifaces_list", Key: "interfaces", Label: "Interfaces", Kind: fieldList, Under: "ifaces"},
 	{Name: "bind_private", Key: "bind_private", Label: "Bind private", Kind: fieldCheck, Under: "ifaces", Slot: true},
+	{Name: "failover_private", Key: "failover_private", Label: "Fail over private", Kind: fieldCheck, Under: "ifaces", Slot: true},
 	{Name: "position", Label: "Position", Kind: fieldText},
 	// from names the rule that a new rule duplicates. It has only a
 	// rendered value, so that Discard returns to the copy after any
@@ -95,7 +96,8 @@ func ruleValues(r config.DocRule) map[string]string {
 		"cidrs": strings.Join(r.CIDRs.V, "\n"), "resolved_cidrs": strings.Join(r.ResolvedCIDRs.V, "\n"),
 		"ports": optInts(r.Ports), "action": route.Action, "upstream": route.Upstream,
 		"allow_loopback": optBool(r.AllowLoopback), "allow_private": optBool(r.AllowPrivate), "allow_remote_private": optBool(r.AllowRemotePrivate),
-		"ifaces": ifaces, "ifaces_list": strings.Join(r.Interfaces.V, "\n"), "bind_private": optBool(r.BindPrivate), "position": "",
+		"ifaces": ifaces, "ifaces_list": strings.Join(r.Interfaces.V, "\n"), "bind_private": optBool(r.BindPrivate),
+		"failover_private": optBool(r.FailoverPrivate), "position": "",
 	}
 }
 
@@ -111,8 +113,8 @@ func renderRuleForm(d *config.Doc, target string) (map[string]string, bool) {
 // (design 0009 D4). A changed action sets the keys its option controls
 // from that option alone, so a rule that stops being direct loses its
 // direct flags and interface list, which apply only to direct rules, and
-// bind_private, which belongs to "Only these interfaces" (design 0010
-// D12).
+// bind_private and failover_private, which belong to "Only these
+// interfaces" (design 0010 D12, 0012 D12).
 func editRuleForm(r config.DocRule, f *form, d *config.Doc) config.DocRule {
 	r.Name = f.Required("name", r.Name)
 	if r.Name == "" {
@@ -151,16 +153,14 @@ func editRuleForm(r config.DocRule, f *form, d *config.Doc) config.DocRule {
 		}
 	}
 	if r.Action != "direct" {
-		r.Interfaces, r.BindPrivate = config.Opt[[]string]{}, config.Opt[bool]{}
+		r.Interfaces, r.BindPrivate, r.FailoverPrivate = config.Opt[[]string]{}, config.Opt[bool]{}, config.Opt[bool]{}
 	} else if opt, changed := f.Choice("ifaces"); changed {
-		r.BindPrivate = config.Opt[bool]{}
+		r.BindPrivate, r.FailoverPrivate = config.Opt[bool]{}, config.Opt[bool]{}
 		switch opt {
 		case "default":
 			r.Interfaces = config.Opt[[]string]{}
 		case "only":
-			if f.Checked("bind_private") {
-				r.BindPrivate = config.Some(true)
-			}
+			r.BindPrivate, r.FailoverPrivate = privateChecks(f)
 			// An empty list stays empty, so the validator says so.
 			l := splitList(f.Value("ifaces_list"))
 			if l == nil {
@@ -520,6 +520,9 @@ func (s *Server) rulesView(ctx context.Context, st confState, doc *config.Doc, q
 		if r.BindPrivate.V {
 			row.Flags = append(row.Flags, "bind private")
 		}
+		if r.FailoverPrivate.V {
+			row.Flags = append(row.Flags, "failover private")
+		}
 		row.Hay = strings.ToLower(strings.Join(slices.Concat([]string{r.Name, r.Note.V, r.Action}, pats), " "))
 		if q != "" && !strings.Contains(row.Hay, q) {
 			continue
@@ -668,13 +671,13 @@ func (s *Server) ruleEditView(ctx context.Context, d *config.Doc, f *form) *rule
 		v.DefaultList = strings.Join(l, ", ")
 	}
 	// Without interface selection the form has no interface list and no
-	// bind_private checkbox; the page keeps the choice in a hidden input,
-	// so a save leaves both keys as the file has them (design 0011 D9).
+	// bind_private or failover_private checkbox; the page keeps the
+	// choice in a hidden input, so a save leaves the keys as the file has
+	// them (design 0011 D9, 0012 D14).
 	if s.platform.InterfaceSelection {
 		v.Interfaces = s.ifListChoice(f, cur, "default", "Use the default list ("+v.DefaultList+")",
 			"Add at least one interface, or use the default list.")
-		bind := f.Field("bind_private")
-		v.Interfaces.Bind = &bind
+		v.Interfaces.privateChecks(f, ruleBindHint)
 	}
 	if f.New {
 		chosen := f.Value("position")
@@ -732,7 +735,8 @@ func (s *Server) getRule(w http.ResponseWriter, r *http.Request, _ string, v ses
 		return
 	case name == "new":
 		vals := map[string]string{"action": "direct", "ifaces": "default", "position": "first",
-			"allow_loopback": "false", "allow_private": "false", "allow_remote_private": "false", "bind_private": "false"}
+			"allow_loopback": "false", "allow_private": "false", "allow_remote_private": "false", "bind_private": "false",
+			"failover_private": "false"}
 		if f := r.URL.Query().Get("from"); config.ValidName(config.KindRule, f) {
 			if dup, err := st.doc.DuplicateRule(f); err == nil {
 				vals = ruleValues(dup)

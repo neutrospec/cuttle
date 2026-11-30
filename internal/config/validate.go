@@ -496,7 +496,8 @@ func (v *validator) config(raw map[string]any) *Config {
 	for _, te := range v.tables(raw, "upstream") {
 		um := te.m
 		base := elem("upstream", te.i)
-		v.known(um, base, "name", "note", "address", "disclosure", "connect_timeout", "response_timeout", "unreachable_hold", "interfaces")
+		v.known(um, base, "name", "note", "address", "disclosure", "connect_timeout", "response_timeout", "unreachable_hold", "interfaces",
+			"bind_private", "failover_private")
 		v.note(um, base)
 		u := Upstream{}
 		if name, ok := v.str(um, base, "name"); ok {
@@ -539,6 +540,10 @@ func (v *validator) config(raw map[string]any) *Config {
 		if listed {
 			u.Interfaces = list
 		}
+		// bind_private binds to the upstream's own list, and
+		// failover_private needs it (design 0012 D2, D3, D11).
+		u.BindPrivate = v.bindPrivate(um, base, "", listed, "needs this upstream's own interfaces")
+		u.FailoverPrivate = v.failoverPrivate(um, base, u.BindPrivate)
 		c.Upstreams = append(c.Upstreams, u)
 		v.upstreamIdx = append(v.upstreamIdx, te.i)
 		v.upstreamListed = append(v.upstreamListed, listed)
@@ -692,7 +697,7 @@ func (v *validator) rules(raw map[string]any, c *Config, upstreams map[string]bo
 		rm := te.m
 		base := elem("rule", te.i)
 		v.known(rm, base, "name", "note", "hosts", "domains", "cidrs", "resolved_cidrs", "ports", "action", "allow_loopback", "allow_private",
-			"allow_remote_private", "interfaces", "bind_private")
+			"allow_remote_private", "interfaces", "bind_private", "failover_private")
 		v.note(rm, base)
 		r := policy.Rule{Name: "rule-" + strconv.Itoa(te.i+1)}
 		var at patternIdx
@@ -796,21 +801,14 @@ func (v *validator) rules(raw map[string]any, c *Config, upstreams map[string]bo
 				r.Interfaces = list
 			}
 		}
-		// bind_private binds to the rule's own list (design 0010 D6, D11).
-		// Without interface selection the key is refused whatever its
-		// value, as interfaces is (design 0011 D9).
-		if _, has := rm["bind_private"]; has && !v.p.InterfaceSelection {
-			v.errf(sub(base, "bind_private"), InterfacesUnavailable)
-		} else if b, ok := v.boolean(rm, base, "bind_private"); ok && b {
-			switch {
-			case r.Route.Action != policy.ActionDirect:
-				v.errf(sub(base, "bind_private"), "applies only to rules whose action is \"direct\"")
-			case !listed:
-				v.errf(sub(base, "bind_private"), "needs this rule's own interfaces, the list that its private addresses are bound to")
-			default:
-				r.BindPrivate = true
-			}
+		// bind_private binds to the rule's own list (design 0010 D6, D11),
+		// and failover_private needs it (design 0012 D3, D11).
+		notDirect := ""
+		if r.Route.Action != policy.ActionDirect {
+			notDirect = "applies only to rules whose action is \"direct\""
 		}
+		r.BindPrivate = v.bindPrivate(rm, base, notDirect, listed, "needs this rule's own interfaces, the list that its private addresses are bound to")
+		r.FailoverPrivate = v.failoverPrivate(rm, base, r.BindPrivate)
 		c.Rules = append(c.Rules, r)
 		v.ruleIdx = append(v.ruleIdx, te.i)
 		v.ruleElems = append(v.ruleElems, at)
@@ -1338,6 +1336,59 @@ func (v *validator) interfaceList(m map[string]any, base string, allowEmpty bool
 	return out, true
 }
 
+// bindPrivate reads bind_private in the table at base and reports
+// whether it is in force: set to true, allowed in the table, and with the
+// table's own interfaces (listed), the list that its private addresses
+// are bound to (design 0010 D6, 0012 D2, D11). notHere, when not "", is
+// the error of a true value in a table that may not have it, and
+// needsList that of a true value without the list. Without interface
+// selection the key is refused whatever its value, as interfaces is
+// (design 0011 D9, 0012 D14).
+func (v *validator) bindPrivate(m map[string]any, base, notHere string, listed bool, needsList string) bool {
+	path := sub(base, "bind_private")
+	if _, has := m["bind_private"]; has && !v.p.InterfaceSelection {
+		v.errf(path, InterfacesUnavailable)
+		return false
+	}
+	b, ok := v.boolean(m, base, "bind_private")
+	switch {
+	case !ok || !b:
+	case notHere != "":
+		v.errf(path, "%s", notHere)
+	case !listed:
+		v.errf(path, "%s", needsList)
+	default:
+		return true
+	}
+	return false
+}
+
+// failoverPrivate reads failover_private in the table at base and
+// reports whether it is in force: set to true with bind_private in force
+// (bind) in the same table (design 0012 D3, D11). A true value without a
+// valid bind_private = true is an error, with its own wording when
+// bind_private = true has an error of its own (OI-0006 AV-R4); false is
+// accepted anywhere and changes nothing. Without interface selection the
+// key is refused whatever its value (design 0012 D14).
+func (v *validator) failoverPrivate(m map[string]any, base string, bind bool) bool {
+	path := sub(base, "failover_private")
+	if _, has := m["failover_private"]; has && !v.p.InterfaceSelection {
+		v.errf(path, InterfacesUnavailable)
+		return false
+	}
+	b, ok := v.boolean(m, base, "failover_private")
+	switch {
+	case !ok || !b:
+	case bind:
+		return true
+	case m["bind_private"] == true:
+		v.errf(path, "needs a valid bind_private; fix its error first")
+	default:
+		v.errf(path, "needs bind_private = true")
+	}
+	return false
+}
+
 // isLoopbackPrefix reports a prefix whose every address is of class
 // loopback.
 func isLoopbackPrefix(p netip.Prefix) bool {
@@ -1368,15 +1419,33 @@ func (v *validator) interfaceWarnings(c *Config) {
 	}
 	for i, u := range c.Upstreams {
 		base := elem("upstream", v.upstreamIdx[i])
+		class, literal := netx.ClassPublic, false
+		if a, err := authority.ParseConnect(u.Address); err == nil && a.IsIP() {
+			class, literal = netx.Classify(a.Addr, nil), true
+		}
 		if !v.upstreamListed[i] {
-			if len(c.Proxy.Interfaces) > 0 {
+			// An upstream on a loopback or private literal gets system
+			// routing with or without a list, so the warning is for
+			// public addresses and names (design 0012 D11).
+			if len(c.Proxy.Interfaces) > 0 && !(literal && (class == netx.ClassLoopback || class == netx.ClassPrivate)) {
 				v.warnf(base, "has no interfaces, so its dials follow system routing; proxy.interfaces applies only to direct routes")
 			}
 			continue
 		}
 		anyList = true
-		if a, err := authority.ParseConnect(u.Address); err == nil && a.IsIP() && netx.Classify(a.Addr, nil) != netx.ClassPublic {
-			v.warnf(sub(base, "interfaces"), "the address is a loopback or private literal, which is always dialed through system routing")
+		switch {
+		case !literal || class == netx.ClassPublic:
+		case class == netx.ClassLoopback:
+			v.warnf(sub(base, "interfaces"), "the address is a loopback literal, which is always dialed through system routing")
+		case class == netx.ClassPrivate && !u.BindPrivate:
+			v.warnf(sub(base, "interfaces"), "the address is a private literal, which is dialed through system routing unless bind_private is set")
+		case class == netx.ClassUnusable:
+			v.warnf(sub(base, "interfaces"), "the address is a link-local or reserved literal, which is always dialed through system routing")
+		}
+		// bind_private places private addresses only; a host name may
+		// resolve to one, so only a literal is judged (design 0012 D11).
+		if u.BindPrivate && literal && class != netx.ClassPrivate {
+			v.warnf(sub(base, "bind_private"), "has no effect: the address is not a private literal")
 		}
 	}
 	if anyList && c.Proxy.InterfaceAttemptTimeout >= c.Proxy.ConnectTimeout {
