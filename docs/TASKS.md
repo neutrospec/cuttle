@@ -41,7 +41,7 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0045 — Design 0012 stage A: `bind_private` on upstreams and `failover_private`
+### TASK-0046 — Design 0012 stage B: demotion rechecks
 
 - Milestone: none (design 0012; the release that carries it is decided
   at approval)
@@ -51,9 +51,9 @@ A closed task becomes one line under Closed:
 - Base: the commit that opens this task
 - Candidate: none
 - Evidence: none
-- Findings: none; the brief carries AV-R3, AV-R4, AV-R7, AV-R8, AL-R1,
-  and AL-R3 from OI-0006
-- Next action: implementer — build stage A (0012 P1–P8) and run T0, T1,
+- Findings: none; the brief carries AV-R1, AV-R2, and AV-R5 from
+  OI-0006, and P1's `interface_recheck_max` cases deferred by TASK-0045
+- Next action: implementer — build stage B (0012 K1–K5) and run T0, T1,
   and T2 `scripts/admin-check`
 
 ### TASK-0043 — Publish v0.3.0
@@ -122,6 +122,14 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0045 — Design 0012 stage A: `bind_private` on upstreams and
+  `failover_private` — landed `c52daf5` (fast-forward), gates: T0 T1 T2
+  @ `5fdb0fb` (differs from the landed tree only in `docs/LESSONS.md`);
+  the review approved with three records findings: the downgrade note
+  and the 0012 status line were fixed in `c9beffc` (docs only), and the
+  settled OI-0006 items stay marked in place as earlier tasks did;
+  iteration 1 of 3; settled V12, AJ-R4, AL-R1, AL-R3, AV-R3, AV-R4,
+  AV-R7, and AV-R8
 - TASK-0044 — Interface failover for upstreams on private addresses:
   design 0012 — landed `6689149`, gates: none @ `e806765` (the landed
   tree differs from the reviewed tree `d6927b1` in the status line and
