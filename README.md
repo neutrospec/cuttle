@@ -284,13 +284,13 @@ address or BSD name, which `cuttle interfaces` lists, and orders them in
 fast local connect failure or a 3 s attempt timeout moves to the next
 interface of the list. An interface that failed while a later one
 connected is demoted: it goes last in every list, so requests stop
-waiting on it, until a connection through it succeeds. Once it is due,
-`proxy.interface_demotion` (30 s) after the demotion and then twice as
-long after each failed recheck, up to `proxy.interface_recheck_max`
-(5 min), the next request that connects through a later interface of
-its list starts a recheck in the background: one TCP connection through
-the demoted interface to the same address and port, closed without a
-byte written
+waiting on it, until a connection through it succeeds. It becomes due
+`proxy.interface_demotion` (30 s) after the demotion, and each failed
+recheck doubles that wait, up to `proxy.interface_recheck_max` (5 min).
+Once it is due, the next request that connects through a later interface
+of its list starts a recheck in the background: one TCP connection
+through the demoted interface to the same address and port, closed
+without a byte written
 ([0012 D7–D9](docs/design/0012-private-route-failover-and-rechecks.md#d7-demotion-without-expiry-revises-0008-d9)).
 `cuttle status` shows each interface's state and, for a demoted one,
 when its next recheck is due.

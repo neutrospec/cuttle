@@ -37,8 +37,9 @@ background recheck or a connection through it succeeds
   ([design 0012 D3, D4](docs/design/0012-private-route-failover-and-rechecks.md#d3-placing-private-addresses-by-their-route-failover_private)).
 - The admin UI's upstream editor has "Bind private addresses to these
   interfaces" and "Fail over private addresses routed through these
-  interfaces", the rule editor has the second one, and the upstream list
-  and the rules chain show "bind private" and "failover private" badges.
+  interfaces", the rule editor has the second one, the upstream list
+  shows "bind private" and "failover private" badges, and the rules
+  chain a "failover private" badge.
   `cuttle explain` and Test a URL say how the list places private
   addresses under the keys.
 - Rechecks of a demoted interface, on macOS: once it is due, the next
@@ -54,8 +55,8 @@ background recheck or a connection through it succeeds
   refused recheck keeps the interface demoted without lengthening the
   wait. Each recheck that does not connect logs an `interface recheck`
   line with the decision id of the request that started it, and
-  `interface_rechecks_total` counts every recheck by `interface` and
-  `result`: `connected`, `failed`, or `inconclusive`
+  `interface_rechecks_total` counts the recorded rechecks by
+  `interface` and `result`: `connected`, `failed`, or `inconclusive`
   ([design 0012 D8, D9](docs/design/0012-private-route-failover-and-rechecks.md#d8-the-recheck)).
 - The admin UI's Proxy page has "Longest recheck interval", and its
   "Demotion" field is now "First recheck after demotion".
@@ -116,11 +117,15 @@ background recheck or a connection through it succeeds
   no longer returns to its place when `proxy.interface_demotion` has
   passed, but stays last until a recheck or a connection through it
   succeeds, and cuttle now opens those rechecks, TCP connections without
-  data, through the demoted interface. `interface_demotion = "0s"` still
-  turns demotion off, and with it every recheck. A configuration without
-  lists sees no change. A script that looks for the `interface restored`
-  causes `expired` or `state_changed`, or for the `interface demoted`
-  line's `for`, no longer finds them.
+  data, through the demoted interface. A recheck uses the address family
+  that the request connected with, so an interface that is online for
+  IPv4 or IPv6 only can stay demoted, with `recheck due`, while every
+  request through a later interface connects with the other family.
+  `interface_demotion = "0s"` still turns demotion off, and with it
+  every recheck. A configuration without lists sees no change. A script
+  that looks for the `interface restored` causes `expired` or
+  `state_changed`, or for the `interface demoted` line's `for`, no
+  longer finds them.
 - A script that reads `demoted_until` from `/v1/status` or `cuttle status
   --json` finds no such field: test `state` for `demoted`, and read
   `recheck_at` for the next recheck.
