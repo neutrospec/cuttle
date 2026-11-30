@@ -41,6 +41,32 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0044 — Interface failover for upstreams on private addresses
+
+- Milestone: none (follow-up of design 0010; the release that carries it
+  is decided at approval)
+- Status: design
+- Iteration: 1/3
+- Workers: designer, on its own branch
+- Base: `0a5a6ae`
+- Candidate: none
+- Evidence: the outage of 2026-11-30 on the user's gateway. The office
+  Ethernet kept its link while its router stopped answering ARP. Direct
+  dials to public addresses, and the default-routed private addresses
+  of the `bind_private` rule, failed over to the office Wi-Fi with
+  `skipped=<ethernet>:timeout` and later `:demoted`. The egress-proxy
+  upstream on a private literal has no usable list (0008 D11) and
+  followed the Ethernet's unscoped specific route: `connection_timeout`,
+  then `host unreachable`, then the hold, so every upstream route
+  answered `503` and the edge's browser failed at once. A dial to the
+  proxy bound to the Wi-Fi connected. The user chose to leave the
+  machine as it was and to design the fix (the upstream counterpart of
+  0010 D6, and failover from a listed specific route's interface, both
+  in 0010 Follow-ups)
+- Findings: none
+- Next action: designer — propose the design record, with acceptance
+  criteria, on its own branch
+
 ### TASK-0043 — Publish v0.3.0
 
 - Milestone: M5 (first Windows release, with design 0010's keys)
