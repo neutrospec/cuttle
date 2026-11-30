@@ -41,51 +41,20 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0044 — Interface failover for upstreams on private addresses
+### TASK-0045 — Design 0012 stage A: `bind_private` on upstreams and `failover_private`
 
-- Milestone: none (follow-up of design 0010; the release that carries it
-  is decided at approval)
-- Status: design
-- Iteration: 2/3
-- Workers: designer on `t3/private-upstream-interface-failover`
-- Base: `0c73971`
-- Candidate: `5c19bd0`, tree `67e38c1`: design 0012 (Proposed), "Private-route
-  failover and demotion rechecks"; the `.env` pattern scan of the
-  commit is clean
-- Evidence: the outage of 2026-11-30 on the user's gateway. The office
-  Ethernet kept its link while its router stopped answering ARP. Direct
-  dials to public addresses, and the default-routed private addresses
-  of the `bind_private` rule, failed over to the office Wi-Fi with
-  `skipped=<ethernet>:timeout` and later `:demoted`. The egress-proxy
-  upstream on a private literal has no usable list (0008 D11) and
-  followed the Ethernet's unscoped specific route: `connection_timeout`,
-  then `host unreachable`, then the hold, so every upstream route
-  answered `503` and the edge's browser failed at once. A dial to the
-  proxy bound to the Wi-Fi connected. The user chose to leave the
-  machine as it was and to design the fix (the upstream counterpart of
-  0010 D6, and failover from a listed specific route's interface, both
-  in 0010 Follow-ups)
-- Scope added on 2026-12-01 by the user: demotion ends on confirmed
-  recovery instead of on expiry (revises 0008 D9 and its "no probe
-  traffic" decision). Requests go straight to the next listed interface,
-  a side trial to a destination a request is dialing checks the demoted
-  interface, and the interval between trials doubles up to a cap
-- Findings: the iteration 1 review of `5c19bd0` required changes. F1
-  (major): a reload that disables demotion makes a demotion permanent;
-  F2 (medium): recheck targets wider than their evidence; F3–F6 and F8
-  (minor): stale recheck results, the partial path cycle, 0003's "no
-  probes" text, device check safety, the failover target network; F7
-  and F9 (nits). All go to design. Step 1 of the device check ran
-  read-only on the gateway for the egress proxy: B1 and B2 hold on the
-  real routes
-- User decisions on 2026-12-01: route-first binding gets its own key,
-  separate from `bind_private`, so existing `bind_private` rules keep
-  today's behavior; the partial path cycle is documented, not damped;
-  `proxy.interface_recheck_max` defaults to 5 min (1 s to 1 h); the
-  optional `sudo` steps of the device check wait for consent at run
-  time; a state change resets the interval and makes a recheck due
-- Next action: designer — fix F1–F9 with the user decisions in a new
-  commit on `5c19bd0`
+- Milestone: none (design 0012; the release that carries it is decided
+  at approval)
+- Status: implement
+- Iteration: 1/3
+- Workers: implementer, on its own branch
+- Base: the commit that opens this task
+- Candidate: none
+- Evidence: none
+- Findings: none; the brief carries AV-R3, AV-R4, AV-R7, AV-R8, AL-R1,
+  and AL-R3 from OI-0006
+- Next action: implementer — build stage A (0012 P1–P8) and run T0, T1,
+  and T2 `scripts/admin-check`
 
 ### TASK-0043 — Publish v0.3.0
 
@@ -153,6 +122,14 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0044 — Interface failover for upstreams on private addresses:
+  design 0012 — landed `6689149`, gates: none @ `e806765` (the landed
+  tree differs from the reviewed tree `d6927b1` in the status line and
+  index row, and in tracking records); iteration 2 of 3; the user chose
+  a separate key `failover_private` (Q1), a 5 min recheck cap (Q2), the
+  `sudo` device steps at run time (Q3), and documenting partial path
+  failures; follow-ups AV-R1–AV-R8 in OI-0006; stages A (TASK-0045)
+  and B follow
 - TASK-0042 — v0.3.0 release preparation — landed `22837a2` (the
   candidate `3636403` with the review's three README findings fixed at
   landing), gates: T0 @ `c840e56`, run on the landed tree; the reviewed

@@ -1060,10 +1060,54 @@ Move resolved items to Closed with their resolving commit or evidence.
     their rows in the design index still read Proposed, although M1, M2,
     M3.1, and M4 landed on them. Mark each accepted with the task that
     landed it, as TASK-0042 did for 0010 and 0011.
+  - AV-R1 (from the TASK-0044 iteration 2 re-check, minor): design 0012
+    D8 starts no recheck when the demoted interface cannot carry the
+    connected address's family. A list whose demoted interface has
+    IPv4 only, before a dual-stack carrier, with IPv6 connecting first
+    every time, therefore keeps the demotion with "recheck due"
+    indefinitely, and D9's "the cap bounds how long traffic stays on
+    the next interface" does not hold there. State the limit in D8, D9,
+    and Consequences (stage B). A fallback such as a real attempt after
+    a full cap without a qualifying dial would reopen the user's
+    decision that a demotion ends only on confirmed recovery.
+  - AV-R2 (minor, stage B): 0012 Interfaces under-specifies
+    `Monitor.Context()` and the canceled recheck. The monitor starts a
+    new run with a new cancel after a reload removes and re-adds every
+    definition, so `Context()` must return the current run's context.
+    `EndRecheck` needs a release-only outcome for a canceled recheck,
+    so that `context.Canceled` never counts as inconclusive. Add a K4
+    case: remove every definition, add them back, demote, and see a
+    recheck run.
+  - AV-R3 (nit, stage A): 0012 D10's explain line appends
+    `(bind_private)`, which changes `cuttle explain` for existing
+    `bind_private` rules. Record it under 0010 D9 and in P7, or drop
+    the suffix there.
+  - AV-R4 (nit, stage A): 0012 D11 defines the `failover_private` error
+    for a table without `bind_private = true`, but also gives it to an
+    `upstream:` rule that sets `bind_private = true`. Define the
+    trigger as "without a valid `bind_private`" and word the message so,
+    or suppress it when `bind_private` already has an error.
+  - AV-R5 (nit, stage B): 0012 "Changes to other records" misses the
+    0008 D8 target-case row "Once per demotion period" and the 0008
+    Consequences sentences "cannot tell either case without probes" and
+    "for 30 s"; the replacement 0003 D5 row should keep "the hold (D8)
+    learns only from client requests".
+  - AV-R6 (nit, device check X1): the recovery line compares step 7's
+    `route -n get <U>` with step 1's whole answer, but traffic can leave
+    a cloned host route with the same gateway and interface. Compare the
+    gateway and interface, or check that the dead next hop is absent.
+  - AV-R7 (nit, stage A): 0012 D13's remote-client bullet says reach is
+    unchanged; with a list that mixes networks, `failover_private` can
+    reach a different host at the same private address. Point the
+    bullet to D3's "Which network a failover reaches", as the upstream
+    chain bullet does.
+  - AV-R8 (nit, stage A): 0012 assumption A4 names device check step 2
+    as its check, but a sandbox `cuttle serve` started from Terminal is
+    exempt from local network privacy; name G5 as the evidence.
 - Next action: orchestrator — include the open items (V5, V8, V11, V12, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R4–AJ-R6, AK-R3,
-  AK-R5, AL-R1–AL-R3, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, and AU-R1) in the
+  AK-R5, AL-R1–AL-R3, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, and AV-R1–AV-R8) in the
   briefs of the stages they affect; the producer closes each item with
   the commit that settles it. TASK-0040 settled AG-R3, AI-R1–AI-R3, and
   AQ-R1–AQ-R3; TASK-0039 settled AK-R2 (the `makePrivate`
