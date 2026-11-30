@@ -55,7 +55,7 @@ func testMonitor(t *testing.T, change func([]iface.Link)) *iface.Monitor {
 	}
 	m := iface.NewMonitor(iface.Options{Source: fakeSource{rows}, Timers: noTimers{}})
 	defs := []iface.Def{{Name: "eth-a", MAC: mac(0x0a)}, {Name: "eth-b", MAC: mac(0x0b)}, {Name: "wifi", Device: "en0"}}
-	if err := m.Configure(defs, time.Minute); err != nil {
+	if err := m.Configure(defs, time.Minute, 5*time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Stop)
@@ -234,7 +234,7 @@ func TestDialPlan(t *testing.T) {
 	t.Run("demoted interfaces last", func(t *testing.T) {
 		m := testMonitor(t, nil)
 		m.Report([]iface.Tried{{Interface: "eth-a", Result: iface.ResultTimeout}, {Interface: "eth-b", Result: iface.ResultUnreachable},
-			{Interface: "wifi", Result: iface.ResultConnected}}, "wifi")
+			{Interface: "wifi", Result: iface.ResultConnected}}, "wifi", "")
 		p := iface.BuildPlan(all, m.PlanState, []iface.PlanAddr{pa("203.0.113.10:443", false)})
 		if got := groups(p); got != "wifi=203.0.113.10 eth-a=203.0.113.10 eth-b=203.0.113.10" {
 			t.Errorf("groups %q", got)

@@ -496,7 +496,8 @@ mac = "00:00:5e:00:53:0b"
 			keys = append(keys, k)
 		}
 		slices.Sort(keys)
-		if want := []string{"demoted_until", "device", "families", "name", "primary", "reason", "since", "state"}; !slices.Equal(keys, want) {
+		if want := []string{"device", "families", "name", "primary", "reason", "recheck_at", "recheck_interval", "rechecks_failed",
+			"since", "state"}; !slices.Equal(keys, want) {
 			t.Errorf("interface fields %v, want %v", keys, want)
 		}
 	}
@@ -504,7 +505,7 @@ mac = "00:00:5e:00:53:0b"
 	json.Unmarshal([]byte(out), &st)
 	a, b := st.Interfaces[0], st.Interfaces[1]
 	if a.Name != "eth-a" || a.Device != "en7" || a.State != "online" || a.Reason != "" || !slices.Equal(a.Families, []string{"ipv4"}) ||
-		len(a.Primary) != 0 || a.Since.IsZero() || a.DemotedUntil != "" {
+		len(a.Primary) != 0 || a.Since.IsZero() || a.RecheckAt != "" || a.RecheckInterval != "" || a.RechecksFailed != 0 {
 		t.Errorf("eth-a %+v", a)
 	}
 	if b.Name != "eth-b" || b.Device != "" || b.State != "offline" || b.Reason != "absent" || len(b.Families) != 0 || len(b.Primary) != 0 {
@@ -785,9 +786,14 @@ func TestInterfacesWatchOrder(t *testing.T) {
 	}
 }
 
-// TestStatusInterfaceConsistency checks TASK-0009 N-R6: when a demotion
-// has expired unobserved, one status reply shows the interface online in
-// both interfaces and the interface_state gauge.
+// TestStatusInterfaceConsistency checks TASK-0009 N-R6 and criterion K3
+// of design 0012 (D10): one status reply shows a demoted interface as
+// demoted in both interfaces and the interface_state gauge, also after
+// its first recheck has become due, since a demotion never expires; a
+// demoted interface has recheck_at, recheck_interval, and
+// rechecks_failed, and the text form shows "recheck in" and then
+// "recheck due"; while it is offline it shows offline and an empty
+// recheck_at. The instance runs with the real clock.
 func TestStatusInterfaceConsistency(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test; skipped with -short")
@@ -822,8 +828,9 @@ mac = "00:00:5e:00:53:0b"
 		t.Fatal(err)
 	}
 	defer s.close()
-	s.network, s.selfAddrs, s.timers = n, testenv.SelfAddrs, &testenv.Timers{}
-	s.interfaces = testenv.NewInterfaces(testenv.Row(7, "en7", 0x0a, "198.18.0.7"), testenv.Row(8, "en8", 0x0b, "198.18.0.8"))
+	timers := &testenv.Timers{}
+	src := testenv.NewInterfaces(testenv.Row(7, "en7", 0x0a, "198.18.0.7"), testenv.Row(8, "en8", 0x0b, "198.18.0.8"))
+	s.network, s.selfAddrs, s.timers, s.interfaces = n, testenv.SelfAddrs, timers, src
 	var bound atomicAddr
 	listen := func(network, _ string) (net.Listener, error) {
 		ln, err := net.Listen(network, "127.0.0.1:0")
@@ -851,27 +858,70 @@ mac = "00:00:5e:00:53:0b"
 	if res, err := http.ReadResponse(bufio.NewReader(c), nil); err != nil || res.StatusCode != 200 {
 		t.Fatalf("CONNECT: %v %v", res, err)
 	}
+	demotedAt := time.Now()
 	c.Close()
-	status := func() (string, map[string]int64) {
+	status := func() control.Status {
 		t.Helper()
 		code, out, errOut := runCLI(lookup, "status", "--json")
 		if code != exitOK {
 			t.Fatalf("status: exit %d %s", code, errOut)
 		}
+		if strings.Contains(out, "demoted_until") {
+			t.Errorf("status --json still has demoted_until:\n%s", out)
+		}
 		var st control.Status
 		json.Unmarshal([]byte(out), &st)
-		return st.Interfaces[0].State, st.Counters
+		return st
+	}
+	text := func() string {
+		t.Helper()
+		code, out, errOut := runCLI(lookup, "status")
+		if code != exitOK {
+			t.Fatalf("status: exit %d %s", code, errOut)
+		}
+		return out
 	}
 	gauge := func(c map[string]int64, state string) int64 {
 		return c[`interface_state{interface="eth-a",state="`+state+`"}`]
 	}
-	if state, counters := status(); state != "demoted" || gauge(counters, "demoted") != 1 {
-		t.Fatalf("after the timeout: state %q, demoted gauge %d", state, gauge(counters, "demoted"))
+	st := status()
+	a := st.Interfaces[0]
+	if a.State != "demoted" || gauge(st.Counters, "demoted") != 1 || gauge(st.Counters, "online") != 0 {
+		t.Fatalf("after the timeout: state %q, demoted gauge %d", a.State, gauge(st.Counters, "demoted"))
 	}
-	time.Sleep(1100 * time.Millisecond)
-	state, counters := status()
-	if state != "online" || gauge(counters, "online") != 1 || gauge(counters, "demoted") != 0 {
-		t.Errorf("one reply disagrees after the demotion expired: state %q, gauge online %d demoted %d",
-			state, gauge(counters, "online"), gauge(counters, "demoted"))
+	at, err := time.Parse(time.RFC3339Nano, a.RecheckAt)
+	if err != nil || at.Before(demotedAt) || at.After(demotedAt.Add(time.Second+100*time.Millisecond)) ||
+		a.RecheckInterval != "1s" || a.RechecksFailed != 0 {
+		t.Errorf("demoted eth-a: recheck_at %q (%v), interval %q, failed %d", a.RecheckAt, err, a.RecheckInterval, a.RechecksFailed)
+	}
+	if b := st.Interfaces[1]; b.State != "online" || b.RecheckAt != "" || b.RecheckInterval != "" || b.RechecksFailed != 0 {
+		t.Errorf("eth-b %+v", b)
+	}
+	if out := text(); !regexp.MustCompile(`(?m)^  eth-a +en7 +demoted, recheck in 1s \(every 1s, 0 failed\) +since `).MatchString(out) {
+		t.Errorf("status text before the due time:\n%s", out)
+	}
+
+	// Past the due time without a qualifying dial the interface stays
+	// demoted, and one reply agrees with itself.
+	time.Sleep(time.Until(at) + 100*time.Millisecond)
+	st = status()
+	if a := st.Interfaces[0]; a.State != "demoted" || a.RecheckAt == "" || gauge(st.Counters, "demoted") != 1 || gauge(st.Counters, "online") != 0 {
+		t.Errorf("one reply disagrees after the due time: %+v, gauge online %d demoted %d",
+			a, gauge(st.Counters, "online"), gauge(st.Counters, "demoted"))
+	}
+	if out := text(); !regexp.MustCompile(`(?m)^  eth-a +en7 +demoted, recheck due \(every 1s, 0 failed\) +since `).MatchString(out) {
+		t.Errorf("status text after the due time:\n%s", out)
+	}
+
+	// Offline while demoted: state offline with its reason and an empty
+	// recheck_at.
+	src.Update("en7", func(l *iface.Link) { l.Media = iface.MediaInactive })
+	if !src.Notice() || !timers.WaitPending(2, 2*time.Second) {
+		t.Fatal("no re-read scheduled")
+	}
+	timers.Advance(iface.Debounce)
+	st = status()
+	if a := st.Interfaces[0]; a.State != "offline" || a.Reason != "link_down" || a.RecheckAt != "" {
+		t.Errorf("offline demoted eth-a: %+v", a)
 	}
 }

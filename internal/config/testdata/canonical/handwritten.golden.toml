@@ -16,6 +16,7 @@ max_connections = 2048
 interfaces = ["eth-a", "wifi"]
 interface_attempt_timeout = "2s"
 interface_demotion = "0s"
+interface_recheck_max = "10m"
 
 # Clients on other machines: allowed sources, ports, and their default.
 [proxy.remote]

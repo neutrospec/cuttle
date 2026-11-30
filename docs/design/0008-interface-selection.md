@@ -27,7 +27,10 @@ network, two USB or Thunderbolt Ethernet adapters, and two iPhones tethered
 over USB. Interfaces of the same kind must be told apart. No phone hotspot
 is joined over Wi-Fi. "Online" means that the link is up and has a usable
 address. A fast connect failure moves to the next interface, and cuttle
-sends no probe traffic. cuttle supports macOS only, so Darwin mechanisms
+sends no probe traffic; [0012 D7][d12-7] later allowed one exception, the
+recheck of a demoted interface, which opens and closes one TCP connection
+without data to an address that a request has just reached. cuttle
+supports macOS only, so Darwin mechanisms
 are acceptable, and cgo is a cost to weigh against pure-Go options. The
 stage is M1.5, after M1.4 and before M1 closes, so that the M2 statistics
 can show traffic per interface from their first version.
@@ -300,8 +303,9 @@ Validation errors, added to [0004 D4][d4-4]:
   without its own `interfaces` ([0010 D11][d10-11]), or on an upstream
   without its own `interfaces`; `failover_private` without a valid
   `bind_private = true` in the same table ([0012 D11][d12-11]).
-- `proxy.interface_attempt_timeout` outside 100 ms–10 min, or
-  `proxy.interface_demotion` outside 1 s–10 min and not `0s`.
+- `proxy.interface_attempt_timeout` outside 100 ms–10 min,
+  `proxy.interface_demotion` outside 1 s–10 min and not `0s`, or
+  `proxy.interface_recheck_max` outside 1 s–1 h ([0012 D11][d12-11]).
 
 Validation warnings:
 
@@ -328,6 +332,9 @@ Validation warnings:
   a timeout then never fails over. The warning appears only when
   `proxy.interfaces`, a rule, or an upstream has a list, because the key
   changes nothing otherwise.
+- `proxy.interface_recheck_max` below `proxy.interface_demotion`, with a
+  list and demotion on: the base interval is the cap instead
+  ([0012 D11][d12-11]).
 
 No message about an `[[interface]]` key or an `interfaces` list repeats
 the value it is about. Messages name the key path, the line, and the rule
@@ -513,15 +520,19 @@ error):
 | Cable pulled, interface stays | Skipped as `link_down` after the kernel event; before it, a failover error or the deadline | Up to the deadline, once |
 | No address or route on the interface | `ENETUNREACH` or `EHOSTUNREACH` at once (observed for UDP) | None |
 | Router answers ICMP for a dead uplink | Failover error | One round trip |
-| Silent dead uplink on a non-primary interface, or a phone without data | Names resolve through the primary; the bound dial reaches the deadline, fails over, and demotes the interface (D9) | Once per demotion period |
+| Silent dead uplink on a non-primary interface, or a phone without data | Names resolve through the primary; the bound dial reaches the deadline, fails over, and demotes the interface (D9) | Once, when the uplink dies; the interface then stays demoted, and its rechecks fail in the background until the uplink returns ([0012 D7][d12-7]) |
 | Silent dead uplink behind the primary interface's live link | Names fail at DNS first: `502 dns_error` after up to `connect_timeout` (D13, assumption F8). Only IP literals and names that mDNSResponder answers from its cache reach the dial, where the deadline, failover, and demotion apply | Up to `connect_timeout` per lookup |
 | Destination refuses | `502`, no failover | — |
 | Destination silent on every interface | `504` when the budget ends | `connect_timeout` |
 
 ### D9. Demotion
 
+Revised by [0012 D7–D9][d12-7]: a demotion no longer expires; it ends
+when a recheck or a connection through the interface succeeds.
+
 Without memory, a silent interface at the head of a list would delay every
-new connection by the attempt timeout. Demotion remembers it briefly.
+new connection by the attempt timeout. Demotion remembers it until the
+interface is seen to carry traffic again.
 
 - **Trigger.** In one dial, the group of interface X failed over, and a
   later group, through another interface, connected. The success elsewhere
@@ -529,32 +540,49 @@ new connection by the attempt timeout. Demotion remembers it briefly.
   dial in which every group failed demotes nothing. Dials for remote
   clients with `allow_direct` count too, so a remote client, such as an
   edge instance using a gateway's `direct` route, can demote an interface
-  for the gateway machine's local clients as well.
-- **Effect.** For `proxy.interface_demotion` (default `30s`; `0s`
-  disables), X comes after the non-demoted interfaces in every list that
-  holds it, keeping its place among demoted ones. X stays usable: a list
-  with X alone, or whose other interfaces fail, still dials X.
+  for the gateway machine's local clients as well. A trigger on an
+  interface that is already demoted changes nothing.
+- **Effect.** While X is demoted, it comes after the non-demoted
+  interfaces in every list that holds it, keeping its place among demoted
+  ones. X stays usable: a list with X alone, or whose other interfaces
+  fail, still dials X. `proxy.interface_demotion` (default `30s`; `0s`
+  disables) is the time until X is first due for a recheck.
+- **Recheck.** Once due, the next dial that connects through an interface
+  that X would have preceded, to an address that X's group held, starts
+  one background TCP connection bound to X, to the address and port that
+  connected. It writes nothing, is closed at once, and is never handed to
+  the request ([0012 D8][d12-8]). A failed recheck doubles the interval
+  up to `proxy.interface_recheck_max` (default `5m`); a refused or other
+  inconclusive one keeps it ([0012 D9][d12-9]).
 - **Cost effect.** Demotion is global. One destination that is
   unreachable through X but reachable through Y, for example a server
   that drops traffic from X's provider, demotes X for every destination.
   If X is the cheapest interface, all new connections in its lists use
-  costlier interfaces for up to 30 s, and plain-HTTP connections pooled
-  on them stay in use until they idle out (D12). The user accepted this in
-  iteration 2 in exchange for not waiting on a broken interface again for
-  each destination.
-- **End.** The period expires; a re-read changes X's row, such as its
-  index, families, or reason; or a connection through X succeeds. Expiry
-  is observed at the next plan or status read that looks at X, so the
-  `interface restored` line and the gauge change come at that moment.
+  costlier interfaces until a recheck through another destination
+  connects, 30 s after the demotion at the earliest, and plain-HTTP
+  connections pooled on them stay in use until X's demotion ends (D12).
+  The user accepted this in iteration 2 in exchange for not waiting on a
+  broken interface again for each destination.
+- **End.** A recheck through X connects (`rechecked`); a connection
+  through X succeeds in a plan (`connected`); or a start or reload with
+  `interface_demotion = "0s"` ends every demotion (`disabled`). A re-read
+  that changes X's row, such as its index, families, reason, or usable
+  addresses, does not end the demotion: it makes X due at once and resets
+  its interval to the base ([0012 D7][d12-7]).
 - **Logs and gauge.** One `warn` line when X is demoted,
   `msg="interface demoted" interface=eth-a device=en7 reason=timeout
-  for=30s`, where `reason` is `timeout` or `unreachable`, as in `skipped`
-  (D15). One `info` line when the demotion ends,
-  `msg="interface restored" interface=eth-a cause=expired`, where `cause`
-  is `expired`, `state_changed`, or `connected`. Concurrent dials that
-  demote X produce one line. `interface_state` shows `demoted` (D15).
-- **Clock.** The proxy's injected clock times demotion, as it times the
-  upstream hold.
+  recheck_in=30s`, where `reason` is `timeout` or `unreachable`, as in
+  `skipped` (D15). One `info` line per recheck that does not connect,
+  `msg="interface recheck" interface=eth-a device=en7 result=failed
+  reason=timeout next_in=1m0s id=7c02`. One `info` line when the
+  demotion ends, `msg="interface restored" interface=eth-a
+  cause=rechecked demoted_for=2h41m3s id=7c02`, where `cause` is
+  `rechecked`, `connected`, or `disabled`, and `id` names the dial of a
+  recheck or a connection ([0012 D10][d12-10]). Concurrent dials that
+  demote X produce one line. `interface_state` shows `demoted` from the
+  demotion to its end while X is online (D15).
+- **Clock.** The proxy's injected clock times demotion and recheck due
+  times, as it times the upstream hold.
 
 Demotion reorders and never refuses, unlike the upstream hold of
 [0003 D8][d3-8], because interfaces in a list are alternatives and a
@@ -636,12 +664,12 @@ When the plan has no group, the client gets:
   Within one list a pooled connection may be on any of its interfaces.
   This extends the pool rule of [0002 D5][d2-5].
 - cuttle closes the idle connections of every direct and upstream
-  transport whose list holds interface X when X becomes `online`, and when
-  X's demotion ends with cause `state_changed` or `connected`. The next
-  plain-HTTP request plans again and returns to the preferred interface
-  instead of staying on a costlier one. Expiry of a demotion closes
-  nothing: it is no evidence that X works again, and connections pooled
-  meanwhile age out after the transport's 90 s idle timeout.
+  transport whose list holds interface X when X becomes `online` while it
+  is not demoted, and when X's demotion ends, with any cause
+  ([0012 D5][d12-5]). The next plain-HTTP request plans again and returns
+  to the preferred interface instead of staying on a costlier one. An
+  interface that comes back online while demoted closes nothing, since
+  new plans still place it last until its recheck.
 - Established tunnels and in-flight exchanges keep their interface until
   they close, because TCP cannot move a connection. When that interface goes
   away they fail and close, and the client reconnects with a new plan.
@@ -686,8 +714,13 @@ research 0003 open question 8.
 - Every key of D2 and D6 applies on reload ([0004 D6][d4-6]). Reload
   re-reads the interface table before it swaps the snapshot.
 - A definition whose `mac`, `device`, and `kind` are unchanged keeps its
-  state, `since` time, and demotion. A changed or new definition starts
-  from the fresh table without demotion.
+  state, `since` time, and demotion with its recheck interval, due time,
+  and failed count. A reload clamps the interval to the new effective cap
+  and the due time to no later than the reload plus that interval, and
+  `interface_demotion = "0s"` ends every demotion with cause `disabled`
+  ([0012 D9][d12-9]). A changed or new definition starts from the fresh
+  table without demotion, and the result of a recheck running for the
+  old one is dropped.
 - An upstream whose `interfaces` changed counts as a changed upstream and
   gets a new transport, pool, and hold state, as a changed address does.
   So does an upstream whose list names a definition whose `mac`, `device`,
@@ -709,19 +742,29 @@ array in configuration order, and the text form shows the same fields:
 "interfaces": [
   {"name": "eth-a", "device": "en7", "state": "online", "reason": "",
    "families": ["ipv4"], "primary": ["ipv4"],
-   "since": "2026-11-25T00:00:00Z", "demoted_until": ""},
+   "since": "2026-11-25T00:00:00Z", "recheck_at": "",
+   "recheck_interval": "", "rechecks_failed": 0},
   {"name": "eth-b", "device": "en8", "state": "demoted", "reason": "",
    "families": ["ipv4"], "primary": [],
    "since": "2026-11-25T00:58:00Z",
-   "demoted_until": "2026-11-25T00:58:30Z"},
+   "recheck_at": "2026-11-25T01:06:30Z", "recheck_interval": "4m0s",
+   "rechecks_failed": 3},
   {"name": "phone-b", "device": "", "state": "offline",
    "reason": "absent", "families": [], "primary": [],
-   "since": "2026-11-25T00:00:00Z", "demoted_until": ""}]
+   "since": "2026-11-25T00:00:00Z", "recheck_at": "",
+   "recheck_interval": "", "rechecks_failed": 0}]
 ```
 
 - `state` is `online`, `demoted`, or `offline`; `reason` is one of the D4
   reasons when `offline` and empty otherwise; `families` and `primary` are
   lists of `ipv4` and `ipv6` (D4).
+- For a demoted interface, `since` is the start of the demotion,
+  `recheck_at` when it is or was due for a recheck, `recheck_interval`
+  its current interval, and `rechecks_failed` the failed rechecks of the
+  demotion; they are empty or 0 otherwise, and `recheck_at` is empty
+  while a demoted interface is offline. The text form shows `demoted,
+  recheck in 3m12s (every 4m0s, 3 failed)` or `recheck due`
+  ([0012 D10][d12-10]). `demoted_until` was removed with the expiry.
 - Each entry of `tunnels` gains `interface`, with the decision-log value
   below.
 - No MAC address from an `[[interface]]` definition appears in status
@@ -844,9 +887,9 @@ connection itself, which the dialer wraps with its binding; M1.4's
 **State lines.** `warn` when an interface leaves `online`:
 `msg="interface offline" interface=phone-b device=en9 reason=link_down`.
 `info` when it returns: `msg="interface online" interface=phone-b
-device=en9 families=ipv4 offline_for=42.3s`. Demotion lines are in D9 and
-identity warnings in D3. Each is written once per transition. At start one
-`info` line per definition gives its state.
+device=en9 families=ipv4 offline_for=42.3s`. Demotion and recheck lines
+are in D9 and identity warnings in D3. Each is written once per
+transition. At start one `info` line per definition gives its state.
 
 **Counters**, added to [0002 D7][d2-7]:
 
@@ -854,6 +897,7 @@ identity warnings in D3. Each is written once per transition. At start one
 | --- | --- |
 | `interface_state` | `interface`, `state` = `online`, `demoted`, `offline`; a 0/1 gauge like `upstream_state` |
 | `interface_bytes_total` | `interface`, `direction` = `up`, `down`; the D7 bytes of each decision whose `interface` is not empty |
+| `interface_rechecks_total` | `interface`, `result` = `connected`, `failed`, `inconclusive`; the recorded rechecks of demoted interfaces, stale and canceled ones not counted ([0012 D10][d12-10]) |
 
 The `interface` label takes configured names and `other`, so it stays
 bounded. With no definitions, neither counter exists. Per-interface dial
@@ -1071,8 +1115,13 @@ func KernelNotice(msg []byte) bool
   `testenv.Routes`.
 - The proxy calls `Watch` only while definitions exist (D5).
 - `testenv.Net` records the binding with each dial and accepts behaviors
-  per interface and address: route, refuse, a chosen errno, or blackhole.
-  An address without a per-interface behavior acts as for an unbound dial.
+  per interface and address: route, refuse, a chosen errno, a chosen
+  errno after the test releases the dial, or blackhole. An address
+  without a per-interface behavior acts as for an unbound dial. Each
+  connection it returns counts the bytes written on it
+  ([0012 Interfaces][d12-if]).
+- The monitor's recheck interface, `BeginRecheck`, `EndRecheck`, and
+  `Context`, is in [0012 Interfaces][d12-if].
 - `testenv.Interfaces` is a fake source whose rows a test sets, whose
   `Watch` channel it feeds, whose `Read` it can make fail, and which
   records each `Watch` call and when its context ends.
@@ -1113,9 +1162,9 @@ injected `SelfAddrs`.
 | I5 | A real socket gets the option. A `tcp4` dial bound to `lo0`'s index connects to a listener on `127.0.0.1`, and one to `192.0.2.1:9` fails with `ENETUNREACH` within 100 ms. A `tcp6` dial bound with `IPV6_BOUND_IF` connects to `[::1]`, and one to `[2001:db8::1]:9` fails at once with `ENETUNREACH` or `EHOSTUNREACH`. An index that names no interface fails with `ENXIO`, classified as a failover error. Where `getsockopt` supports the option, it returns the index. No packet leaves the host, and this settles the no-route half of research open question 1 for TCP. | T1 `TestBoundDial` |
 | I6 | With `proxy.interfaces = ["eth-a", "eth-b", "wifi"]`, `interface_attempt_timeout = "300ms"`, and `connect_timeout = "2s"`, a direct `CONNECT`: (a) with all reachable dials once, bound to `eth-a`, and logs `interface=eth-a` without `skipped`, also when `wifi` is `link_down`; (b) with `eth-a` `link_down` makes no `eth-a` dial and logs `skipped=eth-a:link_down`; (c) with `eth-a` failing `ENETUNREACH` starts the `eth-b` dial within 50 ms; (d) with `eth-a` blackholed starts `eth-b` 300 ± 100 ms after `eth-a` and logs `skipped=eth-a:timeout`; (e) with `eth-a` refusing gets `502 connection_refused`, no `eth-b` or `wifi` dial, an empty `interface`, and `skipped=eth-a:refused`; (f) with `eth-a` failing `EPERM` gets `502`, no other dial, and `skipped=eth-a:error`; (g) with all three blackholed gets `504 connection_timeout` after 2 s ± 200 ms, the `wifi` group having the rest of the budget. Cases (a), (b), and (d) also pass for plain HTTP. | `TestInterfaceFailover` |
 | I7 | A rule with `interfaces = ["eth-b"]` dials only `eth-b` while `eth-a` is online. With `eth-b` absent a local client gets `503` with `Proxy-Status: <name>; error=destination_unavailable; details="no usable interface (eth-b: absent)"`, outcome `no_interface`, and no dial, and a remote client with `allow_direct` gets the same without `details`. A rule with `["eth-b", "eth-a"]` uses `eth-a` when `eth-b` is `link_down`. With `proxy.interfaces` unset, a request whose rule has no list dials unbound. | `TestInterfacePinning` |
-| I8 | After I6 (d), with `interface_demotion = "1s"`, the next request to another destination connects through `eth-b` without an `eth-a` dial and logs `skipped=eth-a:demoted`, `interface_state{interface="eth-a",state="demoted"}` is 1, and one `interface demoted` line with `reason=timeout` is logged. After the injected clock passes 1 s, the next request plans `eth-a` first, and one `interface restored` line with `cause=expired` is logged at that request. A notice that changes `eth-a`'s row ends a demotion at once with `cause=state_changed`. A dial in which every group timed out demotes nothing. | `TestInterfaceDemotion` |
+| I8 | After I6 (d), with `interface_demotion = "1s"`, the next request to another destination connects through `eth-b` without an `eth-a` dial and logs `skipped=eth-a:demoted`, `interface_state{interface="eth-a",state="demoted"}` is 1, and one `interface demoted` line with `reason=timeout` is logged. After the injected clock passes 1 s, `eth-a` is still demoted (no expiry, [0012 D7][d12-7]); the next request connects through `eth-b`, and its background recheck of `eth-a` connects and logs one `interface restored` line with `cause=rechecked`, after which the next request plans `eth-a` first. A notice that changes `eth-a`'s row keeps a demotion. A dial in which every group timed out demotes nothing. The recheck schedule is [0012 K1–K4][d12-ac]. | `TestInterfaceDemotion` |
 | I9 | With every listed interface offline, the starter `loopback` rule's targets, the literals `10.20.0.5` and `192.0.2.50` (`self` from the injected `SelfAddrs`), and a name resolving to `10.20.0.5` through an `allow_private` rule are dialed unbound, while `198.18.0.10`, a row's own address, is classified `public` and gets D10. With `eth-a` online for IPv4 only and `eth-b` for both, a name with AAAA and A records gets only the IPv4 attempt on `eth-a`, an IPv6-only name skips `eth-a` with `no_family` and connects on `eth-b`, and with no interface online for IPv6 it gets D10. A name behind an `allow_private` rule that resolves to `10.20.0.5`, which refuses, and to a public address connects through `eth-a` on the public address, as in M1.4, and so it does when the private attempt fails with `EPERM`. | `TestInterfaceAddressClasses` |
-| I10 | Within one snapshot and its transports, a plain-HTTP connection pooled under the default list on `eth-a` is not reused for a request to the same host and port decided under a list pinned to `eth-b`, nor under the default list's interfaces in another order; one snapshot decides a host and port one way, so the test gives the snapshot a policy with the other list while keeping its transports. With `eth-a` offline a request pools a connection on `eth-b`; after a notice brings `eth-a` online, that idle connection is closed and the next request dials `eth-a`. A demotion of `eth-a` that ends with `cause=connected` closes `eth-b`'s idle connection, and one that ends with `cause=expired` leaves it open. | `TestInterfacePools` |
+| I10 | Within one snapshot and its transports, a plain-HTTP connection pooled under the default list on `eth-a` is not reused for a request to the same host and port decided under a list pinned to `eth-b`, nor under the default list's interfaces in another order; one snapshot decides a host and port one way, so the test gives the snapshot a policy with the other list while keeping its transports. With `eth-a` offline a request pools a connection on `eth-b`; after a notice brings `eth-a` online, that idle connection is closed and the next request dials `eth-a`. A demotion of `eth-a` that ends with `cause=connected` or `cause=rechecked` closes `eth-b`'s idle connection ([0012 D5][d12-5]). | `TestInterfacePools` |
 | I11 | An upstream without `interfaces` is dialed unbound while `proxy.interfaces` is set. An upstream with `["eth-a", "wifi"]` at a public test address dials `eth-a` and fails over to `wifi` on `ENETUNREACH`; at a private test address it is dialed unbound. With neither interface online the public one gets `503` with `error=destination_unavailable` and `next-hop` naming the upstream, outcome `no_interface`, no dial, and `upstream_state` stays `up`. When both groups time out, the hold starts as in [0003 U11][d3-ac]. A notice that brings `eth-a` online closes the idle connections of that upstream's transport. Two upstreams with one address and different lists keep separate holds. | `TestUpstreamInterfaces` |
 | I12 | Row changes followed by a notice give one `interface offline` line with the reason, one `interface online` line with `families` on recovery, and the matching `interface_state` gauge. An ambiguous definition, a `kind` mismatch, and a `device` with another MAC each log their D3 line once. `cuttle status` and `/v1/status` list each interface with the D15 fields, and each tunnel with its `interface`. Neither the status output, the log, the error lines of a reload that fails on a duplicate `mac` or on an unquoted MAC, which is a TOML syntax error, nor `last_reload_error` contains any test MAC in any case or separator form. | `TestInterfaceStateEvents`, `TestStatusInterfaces` |
 | I13 | A tunnel through `eth-b` keeps transferring across a reload that removes `eth-b` from every list and changes its definition; a request after the reload follows the new lists; a demotion of an unchanged definition survives a reload; an upstream whose `interfaces` changed gets a new transport and starts `up` while an unchanged one keeps its pooled connection and hold; after a reload that changes only the `mac` of a definition that an upstream's list names, that upstream's idle connection is not reused and its next request dials; adding the first definition makes one `Watch` call and removing the last ends its context; a reload that adds a definition to a proxy built without a source is refused with the cause in `last_reload_error`. | `TestReloadInterfaces` |
@@ -1234,12 +1283,17 @@ in group 0); D15 (tried interfaces in `skipped` wherever they come, and
   without changing macOS's own routing, and other applications keep using
   the system's primary interface.
 - A dead uplink behind a non-primary interface's live link costs one
-  attempt timeout, then a demotion period on the next interface. Behind
-  the primary interface it fails names at DNS, so most requests get
-  `502 dns_error` until the user takes the primary out of service (D13).
-  cuttle cannot tell either case without probes, which the user ruled out.
+  attempt timeout, then a demotion that keeps traffic on the next
+  interface until a recheck finds the uplink back. Behind the primary
+  interface it fails names at DNS, so most requests get `502 dns_error`
+  until the user takes the primary out of service (D13). Without traffic
+  of its own cuttle sees the first case only through failover; since
+  [0012 D7][d12-7], rechecks of the demoted interface, started by
+  connecting requests, find the uplink's return in the background. The
+  second case reaches no dial, so no recheck sees it.
 - One destination's fault can demote the cheapest interface for every
-  destination for 30 s (D9).
+  destination until a recheck through another destination connects
+  (D9).
 - DNS and unbound dials still follow the macOS service order; the user
   aligns it with `proxy.interfaces`.
 - With `proxy.interfaces` or a rule list set, public `direct` traffic
@@ -1260,7 +1314,10 @@ in group 0); D15 (tried interfaces in `skipped` wherever they come, and
   affects every application, and cannot pin single destinations.
 - **Probing reachability**, by connecting to a known host or by reading
   `NWPath`. The user ruled out probe traffic, and `NWPath` needs
-  Network.framework through cgo.
+  Network.framework through cgo. [0012 D7][d12-7] later adopted a narrow
+  form for demoted interfaces only: a recheck to the address that a
+  request has just reached through another interface, without data,
+  never to a host cuttle chooses.
 - **SystemConfiguration notifications.** They need cgo or trampolines with
   callbacks; the routing and kernel event sockets give the same triggers in
   pure Go.
@@ -1308,7 +1365,13 @@ in group 0); D15 (tried interfaces in `skipped` wherever they come, and
 [d12-2]: 0012-private-route-failover-and-rechecks.md#d2-bind_private-on-upstreams
 [d12-3]: 0012-private-route-failover-and-rechecks.md#d3-placing-private-addresses-by-their-route-failover_private
 [d12-4]: 0012-private-route-failover-and-rechecks.md#d4-the-dial-order
+[d12-5]: 0012-private-route-failover-and-rechecks.md#d5-upstream-hold-pools-and-reload
+[d12-7]: 0012-private-route-failover-and-rechecks.md#d7-demotion-without-expiry-revises-0008-d9
+[d12-8]: 0012-private-route-failover-and-rechecks.md#d8-the-recheck
+[d12-9]: 0012-private-route-failover-and-rechecks.md#d9-the-recheck-interval
 [d12-10]: 0012-private-route-failover-and-rechecks.md#d10-observability
+[d12-ac]: 0012-private-route-failover-and-rechecks.md#acceptance-criteria
+[d12-if]: 0012-private-route-failover-and-rechecks.md#interfaces
 [d12-11]: 0012-private-route-failover-and-rechecks.md#d11-validation
 [d2-1]: 0002-proxy-core-and-routing.md#d1-toolchain-dependencies-and-layout
 [d2-4]: 0002-proxy-core-and-routing.md#d4-rules-and-evaluation-order

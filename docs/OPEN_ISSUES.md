@@ -1074,7 +1074,9 @@ Move resolved items to Closed with their resolving commit or evidence.
     the next interface" does not hold there. State the limit in D8, D9,
     and Consequences (stage B). A fallback such as a real attempt after
     a full cap without a qualifying dial would reopen the user's
-    decision that a demotion ends only on confirmed recovery.
+    decision that a demotion ends only on confirmed recovery. Settled in
+    TASK-0046: 0012 D8 states the limit, without a fallback, and D9 and
+    Consequences point to it.
   - AV-R2 (minor, stage B): 0012 Interfaces under-specifies
     `Monitor.Context()` and the canceled recheck. The monitor starts a
     new run with a new cancel after a reload removes and re-adds every
@@ -1082,7 +1084,9 @@ Move resolved items to Closed with their resolving commit or evidence.
     `EndRecheck` needs a release-only outcome for a canceled recheck,
     so that `context.Canceled` never counts as inconclusive. Add a K4
     case: remove every definition, add them back, demote, and see a
-    recheck run.
+    recheck run. Settled in TASK-0046: `Context()` returns the current
+    run's context, `RecheckCanceled` only releases the reservation, and
+    K4 has the case (0012 D8, Interfaces).
   - AV-R3 (nit, stage A): 0012 D10's explain line appends
     `(bind_private)`, which changes `cuttle explain` for existing
     `bind_private` rules. Record it under 0010 D9 and in P7, or drop
@@ -1101,7 +1105,8 @@ Move resolved items to Closed with their resolving commit or evidence.
     0008 D8 target-case row "Once per demotion period" and the 0008
     Consequences sentences "cannot tell either case without probes" and
     "for 30 s"; the replacement 0003 D5 row should keep "the hold (D8)
-    learns only from client requests".
+    learns only from client requests". Settled in TASK-0046: the list
+    names them, and 0008 and 0003 carry the changes.
   - AV-R6 (nit, device check X1): the recovery line compares step 7's
     `route -n get <U>` with step 1's whole answer, but traffic can leave
     a cloned host route with the same gateway and interface. Compare the
@@ -1118,9 +1123,10 @@ Move resolved items to Closed with their resolving commit or evidence.
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
-  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R1, AV-R2, AV-R5, and AV-R6) in the
+  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, and AV-R6) in the
   briefs of the stages they affect; the producer closes each item with
-  the commit that settles it. TASK-0045 settled V12, AJ-R4, AL-R1,
+  the commit that settles it. TASK-0046 settled AV-R1, AV-R2, and AV-R5;
+  TASK-0045 settled V12, AJ-R4, AL-R1,
   AL-R3, AV-R3, AV-R4, AV-R7, and AV-R8; TASK-0040 settled AG-R3, AI-R1–AI-R3, and
   AQ-R1–AQ-R3; TASK-0039 settled AK-R2 (the `makePrivate`
   half), AK-R4, AN-R4, AO-R1, and AO-R2; TASK-0038 settled AN-R1–AN-R3;

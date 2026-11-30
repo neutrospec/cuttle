@@ -199,7 +199,7 @@ is decided:
 | `Proxy-Authorization` | Never generated; upstream URLs carry no userinfo |
 | `Max-Forwards` on `TRACE` and `OPTIONS` | Forwarded unchanged on every route. cuttle never decrements it and never answers such a request itself, even at `Max-Forwards: 0`, because either would reveal a hop. This deviates from RFC 9110 §7.6.2. |
 | `TRACE` | Forwarded like any method; its echo shows only what the upstream received |
-| Requests of cuttle's own | None: no health checks, probes, or keep-alive requests; the hold (D8) learns only from client requests |
+| Requests of cuttle's own | None: no health checks or keep-alive requests; while an interface is demoted, a recheck opens and closes one TCP connection without data ([0012 D8](0012-private-route-failover-and-rechecks.md#d8-the-recheck)); the hold (D8) learns only from client requests |
 | Error responses with cuttle's name | Sent to the client, never upstream |
 
 Standard handling that changes a request without revealing a hop stays, as
@@ -342,7 +342,9 @@ by another upstream.
   A plain-HTTP probe that the transport serves on a pooled connection,
   without a dial, ends as `up` when it relays a response, and otherwise
   leaves the upstream due for another probe. cuttle sends no background
-  probes (D5).
+  probes of an upstream (D5); interface rechecks
+  ([0012 D8](0012-private-route-failover-and-rechecks.md#d8-the-recheck))
+  send no data and never change the hold.
 - **Reload.** An upstream whose settings, its `interfaces` list, the
   definitions that list names, `bind_private`, and `failover_private`
   included, are unchanged keeps its state and

@@ -380,8 +380,9 @@ interfaces = ["eth-b", "eth-a"]
 	wantDials(t, e.net, "- 203.0.113.10:443")
 }
 
-// TestInterfaceDemotion checks demotion: its trigger, effect, logs, gauge,
-// and its end by expiry and by a row change (design 0008 D9, I8).
+// TestInterfaceDemotion checks demotion: its trigger, effect, logs, and
+// gauge, that it does not expire but ends when a recheck connects, and
+// that a row change keeps it (design 0008 D9, I8, 0012 D7, D8).
 func TestInterfaceDemotion(t *testing.T) {
 	clock := newFakeClock()
 	cfg := ifaceConfig(failoverProxy+"interface_demotion = \"1s\"\n", "")
@@ -397,7 +398,7 @@ func TestInterfaceDemotion(t *testing.T) {
 	e.net.OnInterface("eth-a", "", testenv.Blackhole)
 	e.connectClose("origin.cuttle.test:443")
 	checkSkipped(t, e.lastDecision(1), "eth-a:timeout")
-	if lines("interface demoted") != 1 || !strings.Contains(e.logs.String(), `msg="interface demoted" interface=eth-a device=en7 reason=timeout for=1s`) {
+	if lines("interface demoted") != 1 || !strings.Contains(e.logs.String(), `msg="interface demoted" interface=eth-a device=en7 reason=timeout recheck_in=1s`) {
 		t.Errorf("demoted lines:\n%s", e.logs.String())
 	}
 	if gauge(iface.StateDemoted) != 1 || gauge(iface.StateOnline) != 0 {
@@ -412,35 +413,41 @@ func TestInterfaceDemotion(t *testing.T) {
 	checkSkipped(t, d, "eth-a:demoted")
 	wantDials(t, e.net, "eth-b 203.0.113.10:443")
 
-	// After the clock passes 1 s, the next request plans eth-a first, and
-	// the restored line comes at that request.
+	// The demotion does not expire: after the clock passes 1 s eth-a is
+	// still demoted and the next request starts on eth-b; its recheck of
+	// eth-a connects in the background and ends the demotion.
 	e.net.ClearInterface("eth-a")
 	clock.Advance(time.Second)
+	if st := e.p.InterfaceStatus(); st[0].State != iface.StateDemoted || gauge(iface.StateDemoted) != 1 {
+		t.Errorf("eth-a after 1 s: %+v", st[0])
+	}
 	if lines("interface restored") != 0 {
-		t.Errorf("restored before a plan looked at eth-a")
+		t.Errorf("restored without a recheck")
 	}
 	e.net.Reset()
 	e.connectClose("other.cuttle.test:443")
-	checkDecision(t, e.lastDecision(3), map[string]string{"interface": "eth-a"})
-	wantDials(t, e.net, "eth-a 203.0.113.10:443")
-	if lines("interface restored") != 1 || !strings.Contains(e.logs.String(), `msg="interface restored" interface=eth-a cause=expired`) {
-		t.Errorf("restored lines:\n%s", e.logs.String())
-	}
+	checkDecision(t, e.lastDecision(3), map[string]string{"interface": "eth-b"})
+	waitLog(t, e, `msg="interface restored" interface=eth-a cause=rechecked`)
+	wantDials(t, e.net, "eth-b 203.0.113.10:443", "eth-a 203.0.113.10:443")
 	if gauge(iface.StateOnline) != 1 || gauge(iface.StateDemoted) != 0 {
-		t.Errorf("gauge after expiry: online %d demoted %d", gauge(iface.StateOnline), gauge(iface.StateDemoted))
+		t.Errorf("gauge after the recheck: online %d demoted %d", gauge(iface.StateOnline), gauge(iface.StateDemoted))
 	}
+	e.net.Reset()
+	e.connectClose("other.cuttle.test:443")
+	checkDecision(t, e.lastDecision(4), map[string]string{"interface": "eth-a"})
+	wantDials(t, e.net, "eth-a 203.0.113.10:443")
 
-	// A notice that changes eth-a's row ends a demotion at once.
+	// A notice that changes eth-a's row keeps the demotion.
 	e.net.OnInterface("eth-a", "", testenv.Blackhole)
 	e.connectClose("origin.cuttle.test:443")
-	e.waitDecisions(4)
+	e.waitDecisions(5)
 	if lines("interface demoted") != 2 || gauge(iface.StateDemoted) != 1 {
 		t.Fatalf("second demotion: %d lines, gauge %d", lines("interface demoted"), gauge(iface.StateDemoted))
 	}
 	src.Update("en7", func(l *iface.Link) { l.Addrs = append(l.Addrs, netip.MustParseAddr("198.18.0.17")); l.Index = 17 })
 	reread(t, src, timers)
-	if !strings.Contains(e.logs.String(), `msg="interface restored" interface=eth-a cause=state_changed`) || gauge(iface.StateOnline) != 1 {
-		t.Errorf("row change did not end the demotion:\n%s", e.logs.String())
+	if lines("interface restored") != 1 || gauge(iface.StateDemoted) != 1 {
+		t.Errorf("a row change ended the demotion:\n%s", e.logs.String())
 	}
 
 	// A dial in which every group timed out demotes nothing.
@@ -454,7 +461,7 @@ func TestInterfaceDemotion(t *testing.T) {
 	if lines("interface demoted") != 2 {
 		t.Errorf("a dial that failed everywhere demoted: %d lines", lines("interface demoted"))
 	}
-	for _, name := range []string{"eth-a", "eth-b", "wifi"} {
+	for _, name := range []string{"eth-b", "wifi"} {
 		if live.Get(stats.InterfaceState, "interface", name, "state", iface.StateDemoted) != 0 {
 			t.Errorf("%s demoted", name)
 		}
@@ -577,8 +584,8 @@ func pooledGet(t *testing.T, c *http.Client, url string) {
 
 // TestInterfacePools checks that pooled plain-HTTP connections stay with
 // their interface list, and that an interface coming online or a demotion
-// ending with cause connected closes idle connections while expiry does
-// not (design 0008 D12, I10).
+// ending with cause rechecked or connected closes idle connections
+// (design 0008 D12, I10, 0012 D5).
 func TestInterfacePools(t *testing.T) {
 	cfg := ifaceConfig(`interfaces = ["eth-a", "eth-b"]
 interface_attempt_timeout = "300ms"
@@ -659,7 +666,7 @@ interfaces = ["eth-b", "eth-a"]
 	})
 
 	t.Run("demotion ends", func(t *testing.T) {
-		for _, cause := range []string{iface.CauseExpired, iface.CauseConnected} {
+		for _, cause := range []string{iface.CauseRechecked, iface.CauseConnected} {
 			clock := newFakeClock()
 			e, _, _ := newIfaceEnv(t, cfg, envOptions{clock: clock.Now})
 			e.net.Map("third.cuttle.test", "203.0.113.11")
@@ -669,24 +676,27 @@ interfaces = ["eth-b", "eth-a"]
 			pooledGet(t, c, "http://plain.cuttle.test/echo")
 			wantDials(t, e.net, "eth-a 203.0.113.10:80", "eth-b 203.0.113.10:80")
 			e.net.ClearInterface("eth-a")
-			if cause == iface.CauseExpired {
+			if cause == iface.CauseRechecked {
+				// Due: a dial through eth-b rechecks eth-a, which connects.
 				clock.Advance(time.Second)
-				e.p.InterfaceStatus() // observes the expiry
+				pooledGet(t, c, "http://third.cuttle.test/echo")
 			} else {
 				// eth-b fails over and the demoted eth-a connects.
 				e.net.OnInterface("eth-b", "203.0.113.11", testenv.Errno(syscall.ENETUNREACH))
 				pooledGet(t, c, "http://third.cuttle.test/echo")
 			}
-			if !strings.Contains(e.logs.String(), `msg="interface restored" interface=eth-a cause=`+cause) {
-				t.Fatalf("%s: no restored line:\n%s", cause, e.logs.String())
+			waitLog(t, e, `msg="interface restored" interface=eth-a cause=`+cause)
+			// The plain-HTTP dial through the transport carries the
+			// decision id to the restored line (design 0012 D10).
+			d := byTarget(t, e.waitDecisions(2), "http", "third.cuttle.test:80")
+			for _, line := range strings.Split(e.logs.String(), "\n") {
+				if strings.Contains(line, `msg="interface restored" interface=eth-a cause=`+cause) && !strings.HasSuffix(line, " id="+d["id"]) {
+					t.Errorf("%s: restored line without the GET's id %s: %s", cause, d["id"], line)
+				}
 			}
 			e.net.Reset()
 			pooledGet(t, c, "http://plain.cuttle.test/echo")
-			if cause == iface.CauseExpired {
-				wantDials(t, e.net) // the idle connection on eth-b stays open
-			} else {
-				wantDials(t, e.net, "eth-a 203.0.113.10:80")
-			}
+			wantDials(t, e.net, "eth-a 203.0.113.10:80")
 		}
 	})
 }
@@ -938,7 +948,7 @@ kind = "cellular"
 }
 
 // TestReloadInterfaces checks reload with interfaces (design 0008 D14,
-// I13).
+// I13), and the recheck schedule across reloads (design 0012 K4).
 func TestReloadInterfaces(t *testing.T) {
 	head := `interfaces = ["eth-a", "eth-b"]
 interface_attempt_timeout = "300ms"
@@ -1104,6 +1114,8 @@ listen = ""
 	if bare.p.Config().Interfaces != nil {
 		t.Errorf("refused configuration applied")
 	}
+
+	t.Run("rechecks", reloadRechecks)
 }
 
 // byteServer reads exactly up bytes, then writes down bytes and closes.

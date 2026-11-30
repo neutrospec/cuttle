@@ -138,9 +138,19 @@ commits and the research notes use older wording; the
   fast connect failure or an attempt timeout ([0008 D8][d8-8]). It keeps
   the route: it is neither a fallback from an upstream to `direct` nor a
   move to another upstream.
-- **Demotion.** Placing an interface after the others in every list for a
-  short period after it failed while a later interface connected
-  ([0008 D9][d8-9]). It applies to all destinations at once.
+- **Demotion.** Placing an interface after the others in every list after
+  it failed while a later interface connected ([0008 D9][d8-9]). It
+  applies to all destinations at once and never ends by time: only a
+  recheck or a connection through the interface that succeeds ends it, or
+  turning demotion off with `interface_demotion = "0s"`
+  ([0012 D7][d12-7]).
+- **Recheck.** One TCP connection that cuttle opens in the background
+  through a demoted interface that is **due**, to the address and port
+  that a request has just reached through an interface the demoted one
+  would have preceded, and closes at once without writing a byte. A
+  recheck that connects ends the demotion; one that fails doubles the
+  interval until the next, from `interface_demotion` up to
+  `interface_recheck_max` ([0012 D8][d12-8], [D9][d12-9]).
 
 ## Admin UI
 
@@ -242,6 +252,9 @@ notes, which keep their original wording.
 [d11-13]: design/0011-windows-platform.md#d13-release-assets
 [d11-15]: design/0011-windows-platform.md#d15-outside-tester-and-milestone-close
 [d12-3]: design/0012-private-route-failover-and-rechecks.md#d3-placing-private-addresses-by-their-route-failover_private
+[d12-7]: design/0012-private-route-failover-and-rechecks.md#d7-demotion-without-expiry-revises-0008-d9
+[d12-8]: design/0012-private-route-failover-and-rechecks.md#d8-the-recheck
+[d12-9]: design/0012-private-route-failover-and-rechecks.md#d9-the-recheck-interval
 [d2-4]: design/0002-proxy-core-and-routing.md#d4-rules-and-evaluation-order
 [d2-8]: design/0002-proxy-core-and-routing.md#d8-decision-log
 [d3-1]: design/0003-upstream-chaining-and-exposure.md#d1-upstreams-and-disclosure-modes

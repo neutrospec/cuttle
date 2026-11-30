@@ -51,6 +51,7 @@ type DocProxy struct {
 	Interfaces              Opt[[]string]
 	InterfaceAttemptTimeout Opt[string]
 	InterfaceDemotion       Opt[string]
+	InterfaceRecheckMax     Opt[string]
 }
 
 // DocRemote is the [proxy.remote] table of a Doc.
@@ -160,6 +161,7 @@ func docOf(raw map[string]any) *Doc {
 			Interfaces:              optStrings(pm, "interfaces"),
 			InterfaceAttemptTimeout: optStr(pm, "interface_attempt_timeout"),
 			InterfaceDemotion:       optStr(pm, "interface_demotion"),
+			InterfaceRecheckMax:     optStr(pm, "interface_recheck_max"),
 		}
 		d.Proxy.Default, _ = pm["default"].(string)
 		if rm, ok := pm["remote"].(map[string]any); ok {

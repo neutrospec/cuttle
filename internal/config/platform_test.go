@@ -217,7 +217,7 @@ func TestConfigInterfacesUnavailable(t *testing.T) {
 		t.Errorf("starter on Windows: %v %v", sr.Errors, sr.Warnings)
 	}
 	s := string(starter)
-	if strings.Contains(s, "this Mac") || strings.Count(s, "this PC") != 2 || strings.Count(s, "(macOS only)") != 2 {
+	if strings.Contains(s, "this Mac") || strings.Count(s, "this PC") != 2 || strings.Count(s, "(macOS only)") != 3 {
 		t.Errorf("Windows starter wording:\n%s", s)
 	}
 	if d := StarterTemplateFor(sysx.Darwin); strings.Contains(d, "this PC") || strings.Count(d, "this Mac") != 2 ||

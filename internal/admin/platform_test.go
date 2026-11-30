@@ -125,15 +125,21 @@ func TestAdminWindowsPlatform(t *testing.T) {
 		if u, _ := docOf(t, p.file()).Upstream("gateway"); u.Interfaces.Set || u.Note.V != "edited" {
 			t.Errorf("upstream gateway: %+v", u)
 		}
-		// A proxy save keeps the interface timings, which stay valid.
-		p.write(strings.Replace(p.file(), "[proxy]\n", "[proxy]\ninterface_attempt_timeout = \"2s\"\ninterface_demotion = \"1m\"\n", 1))
-		form = with(pageForm(t, p.get("/proxy"), settingsFormStart), "connect_timeout", "20s")
-		if form.Get("interface_attempt_timeout") != "2s" || form.Get("interface_demotion") != "1m" {
-			t.Errorf("proxy form timings: %q %q", form.Get("interface_attempt_timeout"), form.Get("interface_demotion"))
+		// A proxy save keeps the interface timings, which stay valid, the
+		// recheck cap among them (design 0012 D12, D14).
+		p.write(strings.Replace(p.file(), "[proxy]\n", "[proxy]\ninterface_attempt_timeout = \"2s\"\ninterface_demotion = \"1m\"\ninterface_recheck_max = \"10m\"\n", 1))
+		proxyPage := p.get("/proxy")
+		if !strings.Contains(proxyPage, `<input type="hidden" name="interface_recheck_max" value="10m">`) {
+			t.Errorf("the Windows proxy page lacks the cap's hidden input")
+		}
+		form = with(pageForm(t, proxyPage, settingsFormStart), "connect_timeout", "20s")
+		if form.Get("interface_attempt_timeout") != "2s" || form.Get("interface_demotion") != "1m" || form.Get("interface_recheck_max") != "10m" {
+			t.Errorf("proxy form timings: %q %q %q", form.Get("interface_attempt_timeout"), form.Get("interface_demotion"), form.Get("interface_recheck_max"))
 		}
 		p.apply(p.review(form, http.StatusOK))
 		px := docOf(t, p.file()).Proxy
-		if px.ConnectTimeout.V != "20s" || px.InterfaceAttemptTimeout.V != "2s" || px.InterfaceDemotion.V != "1m" || px.Interfaces.Set {
+		if px.ConnectTimeout.V != "20s" || px.InterfaceAttemptTimeout.V != "2s" || px.InterfaceDemotion.V != "1m" ||
+			px.InterfaceRecheckMax.V != "10m" || px.Interfaces.Set {
 			t.Errorf("proxy after the save: %+v", px)
 		}
 

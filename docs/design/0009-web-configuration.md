@@ -127,10 +127,10 @@ overview has no interface states panel and no interface count; the
 domains page has no interface filter; the rule, upstream, and proxy forms
 have no interface list, no `bind_private` or `failover_private` checkbox
 or badge ([0012 D14][d12-14]), and on the Proxy page
-no Interfaces section, whose two timings travel unchanged in hidden
-inputs so that a save keeps them; and a rule or upstream form keeps its
-interface choice in a hidden input, so that no form save writes an
-interface key. The sign-in page, the forms, and their hints say `this PC`
+no Interfaces section, whose three timings, `interface_recheck_max`
+included, travel unchanged in hidden inputs so that a save keeps them;
+and a rule or upstream form keeps its interface choice in a hidden
+input, so that no form save writes an interface key. The sign-in page, the forms, and their hints say `this PC`
 where macOS says `this Mac`. The Live page has no Interface column, and
 the Connect hint says "all addresses together" without interfaces. The
 restart line of the banner and the toast reads "Restart cuttle (`cuttle
@@ -185,7 +185,9 @@ Changes to the [0005 D9][d5-9] overview, delivered in M4.4:
   each list's head gives the route's hosts, requests, and failures, and
   the legend its bytes. The domains page keeps the full columns.
 - Upstream and interface states become compact rows with state badges;
-  each name links to its configuration page.
+  each name links to its configuration page. A demoted interface's badge
+  reads "Demoted, recheck in 3 min, every 4 min", or "Demoted, recheck
+  due" once its recheck time has passed ([0012 D12][d12-12]).
 - A configuration summary: the number of rules, upstreams, and
   interfaces, when the file was last saved, and the restart-required
   keys, with links.
@@ -371,8 +373,9 @@ answer `200` with only the page title and the empty-state panel
 upstreams follow Windows routing."; they read neither the file nor the
 interface table ([0011 D9][d11-9]). Elsewhere the page has two sections:
 
-- **Defined interfaces**: name, note, state (online, demoted until a
-  time, offline with the [0008 D4][d8-4] reason), the matched device, the
+- **Defined interfaces**: name, note, state (online; demoted, with
+  "recheck in 3 min, every 4 min" or "recheck due" ([0012 D12][d12-12]);
+  offline with the [0008 D4][d8-4] reason), the matched device, the
   identity keys in words ("hardware address", "device en0, Wi-Fi"),
   where the definition is used (proxy.interfaces position 1, rule
   `video`, upstream `gateway`), and its 24-hour bytes.
@@ -413,9 +416,13 @@ next start".
 - **Proxy**: Listeners (list input, Restart); Default route for local
   clients (action control as in D3.4); Timeouts: connect, response, idle
   ("0s keeps idle tunnels open"); Connection limit; Interfaces: the
-  default list editor, attempt timeout, and demotion. The interface
-  fields are collapsed, with a one-line summary, when no interface is
-  defined.
+  default list editor, attempt timeout, "First recheck after demotion"
+  (`interface_demotion`, hint "A demoted interface is tried again in the
+  background after this long, and after twice as long each time it still
+  fails, up to the longest interval. 0s turns demotion off."), and
+  "Longest recheck interval" (`interface_recheck_max`, placeholder "5m,
+  the default") ([0012 D12][d12-12]). The interface fields are
+  collapsed, with a one-line summary, when no interface is defined.
 - **Remote clients**: Sources (CIDR list input); Ports as three choices,
   "Default (80 and 443)", "These ports" with a list input, and "No ports
   (remote clients refused)", which writes `ports = []`; Default route for
@@ -602,7 +609,7 @@ The last column says what an empty, cleared, or unset field means.
 | `proxy.connect_timeout`, `response_timeout`, `idle_timeout` | Proxy | Duration text | Cleared unsets (10s, 60s, 1h); a typed `"0s"` keeps idle tunnels open |
 | `proxy.max_connections` | Proxy | Integer | Cleared unsets (1024) |
 | `proxy.interfaces` | Proxy | Interface list editor | `[]` and unset both mean system routing; an emptied list unsets |
-| `proxy.interface_attempt_timeout`, `interface_demotion` | Proxy | Duration text | Cleared unsets (3s, 30s); a typed `"0s"` disables demotion |
+| `proxy.interface_attempt_timeout`, `interface_demotion`, `interface_recheck_max` | Proxy | Duration text | Cleared unsets (3s, 30s, 5m); a typed `"0s"` disables demotion ([0012 D12][d12-12]) |
 | `proxy.remote.sources` | Remote clients | List input of CIDRs | `[]` and unset both mean no remote source; an emptied list unsets |
 | `proxy.remote.ports` | Remote clients | Three choices: Default, These ports (list input), No ports | Default unsets (80 and 443); No ports writes `[]`, which refuses remote clients on every port; These ports with an empty list is a form error, "List at least one port, or choose No ports" |
 | `proxy.remote.default` | Remote clients | Action control | Unset is `block`; untouched stays unset |
@@ -693,7 +700,8 @@ explicitly, so that a later reorder does not rename it.
   `allow_private`, `allow_remote_private`, `interfaces`, `bind_private`,
   `failover_private`; for an upstream, `name`, `note`, `address`,
   `disclosure`, `connect_timeout`, `response_timeout`,
-  `unreachable_hold`, `interfaces`, `bind_private`, `failover_private`
+  `unreachable_hold`, `interfaces`, `bind_private`, `failover_private`;
+  in `[proxy]`, `interface_recheck_max` after `interface_demotion`
   ([0012 D12][d12-12]). Only keys that the model sets are
   written; a table with no set key is left out. The change summary
   counts `resolved_cidrs` entries as for other lists, as in

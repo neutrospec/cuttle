@@ -370,6 +370,22 @@ func (dl *Dialer) Dial(ctx context.Context, d policy.Decision, started time.Time
 	return dialList(ctx, dl.Network, dl.Interfaces, d.Interfaces, dl.Stagger, dl.AttemptTimeout, dl.Timeout, allowed, pas, gone)
 }
 
+// decisionKey is the context key of the decision id.
+type decisionKey struct{}
+
+// WithDecisionID returns ctx carrying the id of the decision whose
+// request dials, for the recheck log lines (design 0012 D10). The proxy
+// sets it before every dial.
+func WithDecisionID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, decisionKey{}, id)
+}
+
+// DecisionID returns the id that WithDecisionID stored, or "".
+func DecisionID(ctx context.Context) string {
+	id, _ := ctx.Value(decisionKey{}).(string)
+	return id
+}
+
 // planAddrs returns the plan addresses of allowed, each unbound when
 // unbound reports true for its class (design 0008 D7, D11).
 func planAddrs(allowed []classified, unbound func(Class) bool) []iface.PlanAddr {
@@ -445,7 +461,9 @@ func localClass(list []classified, addr netip.AddrPort) bool {
 // allowed: group 0 with the unbound ones, then one bound group per usable
 // interface (design 0008 D7, D8, D11, 0010 D6). It reports the dial to
 // the monitor, which demotes and restores interfaces and re-reads a stale
-// table (D5, D9).
+// table (D5, D9). After a bound group connected, it starts the rechecks
+// of the demoted interfaces that the dial qualifies for (design 0012
+// D8).
 func dialList(ctx context.Context, n Network, mon *iface.Monitor, list []string, stagger, attempt, timeout time.Duration,
 	allowed []classified, pas []iface.PlanAddr, gone func() bool) (net.Conn, Info, error) {
 	plan := iface.BuildPlan(list, mon.PlanState, pas)
@@ -460,9 +478,16 @@ func dialList(ctx context.Context, n Network, mon *iface.Monitor, list []string,
 			Skipped: strings.Join(un, ","), Unusable: detail}
 	}
 	conn, res, err := runPlan(ctx, n, stagger, attempt, plan.Groups)
-	mon.Report(res.tried, res.carried)
+	mon.Report(res.tried, res.carried, DecisionID(ctx))
 	if res.stale {
 		mon.StaleTable()
+	}
+	if err == nil {
+		// Only after the request's own dial has connected, so a recheck
+		// never competes with it (design 0012 D8).
+		for _, name := range plan.Rechecks(res.tried, res.carried, res.addr) {
+			recheck(ctx, n, mon, name, res.addr, attempt)
+		}
 	}
 	skipped := plan.Skipped(res.tried, res.carried, err != nil)
 	if err != nil {
@@ -471,6 +496,57 @@ func dialList(ctx context.Context, n Network, mon *iface.Monitor, list []string,
 		return nil, Info{}, de
 	}
 	return conn, Info{Interface: res.carried, Local: localClass(allowed, res.addr), Skipped: skipped}, nil
+}
+
+// recheck starts the recheck of the demoted interface name to addr, the
+// address and port that the request has just connected to through a later
+// interface, unless BeginRecheck refuses it (design 0012 D8). It runs in
+// the background under the monitor's run, detached from the request,
+// with the deadline that the interface would get as a group of a plan,
+// attempt. A connection is closed at once with a normal close and no
+// byte written, and is never handed to the request. ctx gives only the
+// decision id for the log.
+func recheck(ctx context.Context, n Network, mon *iface.Monitor, name string, addr netip.AddrPort, attempt time.Duration) {
+	tok, index, ok := mon.BeginRecheck(name)
+	if !ok {
+		return
+	}
+	id := DecisionID(ctx)
+	run := mon.Context()
+	go func() {
+		rctx, cancel := context.WithTimeout(run, attempt)
+		defer cancel()
+		c, err := n.DialContext(rctx, addr, Binding{Name: name, Index: index})
+		if err == nil {
+			c.Close()
+			mon.EndRecheck(tok, iface.RecheckConnected, "", id)
+			return
+		}
+		if isStale(err) {
+			mon.StaleTable()
+		}
+		result, reason := recheckResult(run, rctx, err)
+		mon.EndRecheck(tok, result, reason, id)
+	}()
+}
+
+// recheckResult classifies a recheck that did not connect (design 0012
+// D8): canceled with the monitor's run, which records nothing (OI-0006
+// AV-R2); failed on its deadline (reason timeout) or a failover error
+// (unreachable); inconclusive on a refusal or reset (refused) and on any
+// other error (error).
+func recheckResult(run, ctx context.Context, err error) (result, reason string) {
+	switch {
+	case run.Err() != nil || errors.Is(err, context.Canceled):
+		return iface.RecheckCanceled, ""
+	case ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || isTimeout(err):
+		return iface.RecheckFailed, iface.ResultTimeout
+	case IsFailover(err):
+		return iface.RecheckFailed, iface.ResultUnreachable
+	case refusedClass(ErrorClass(err)):
+		return iface.RecheckInconclusive, iface.ResultRefused
+	}
+	return iface.RecheckInconclusive, iface.ResultError
 }
 
 // planResult is what runPlan reports about a dial.

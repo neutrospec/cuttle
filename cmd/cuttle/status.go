@@ -74,6 +74,22 @@ func warnPathMismatch(stderr io.Writer, service, own paths.Paths) {
 	}
 }
 
+// recheckText describes a demoted interface's recheck schedule for the
+// text form: ", recheck in 3m12s (every 4m0s, 3 failed)", or ", recheck
+// due (...)" once recheck_at has passed (design 0012 D10).
+func recheckText(i control.Interface, now time.Time) string {
+	at, err := time.Parse(time.RFC3339Nano, i.RecheckAt)
+	if err != nil {
+		return ""
+	}
+	s := ", recheck due"
+	if left := at.Sub(now); left > 0 {
+		// Rounded up, so it never reads due before it is.
+		s = ", recheck in " + (left + time.Second - 1).Truncate(time.Second).String()
+	}
+	return s + fmt.Sprintf(" (every %s, %d failed)", i.RecheckInterval, i.RechecksFailed)
+}
+
 func printStatus(w io.Writer, st *control.Status, now time.Time) {
 	tw := tabwriter.NewWriter(w, 0, 8, 2, ' ', 0)
 	fmt.Fprintf(tw, "name\t%s\n", st.Name)
@@ -155,15 +171,15 @@ func printStatus(w io.Writer, st *control.Status, now time.Time) {
 			if i.Reason != "" {
 				line += " (" + i.Reason + ")"
 			}
+			if i.State == "demoted" {
+				line += recheckText(i, now)
+			}
 			line += fmt.Sprintf("\tsince %s", i.Since.Format(time.RFC3339))
 			if len(i.Families) > 0 {
 				line += "\tfamilies " + strings.Join(i.Families, ",")
 			}
 			if len(i.Primary) > 0 {
 				line += "\tprimary " + strings.Join(i.Primary, ",")
-			}
-			if i.DemotedUntil != "" {
-				line += "\tdemoted until " + i.DemotedUntil
 			}
 			fmt.Fprintln(tw, line)
 		}

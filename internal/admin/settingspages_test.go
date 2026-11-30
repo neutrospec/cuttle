@@ -61,21 +61,23 @@ func TestAdminSettingsForms(t *testing.T) {
 	}
 	rv := p.save("/proxy", "listen", "127.0.0.1:41728\n127.0.0.1:41740", "default", "upstream:gateway", "connect_timeout", "15s",
 		"response_timeout", "90s", "idle_timeout", "0s", "max_connections", "2048", "interfaces", "wifi\neth-a",
-		"interface_attempt_timeout", "2s", "interface_demotion", "0s")
+		"interface_attempt_timeout", "2s", "interface_demotion", "0s", "interface_recheck_max", "10m")
 	if !strings.Contains(rv, "<code>proxy.listen</code> changes apply at the next start.") {
 		t.Errorf("the review does not list the restart-only key:\n%s", rv)
 	}
 	px := doc().Proxy
 	if got := []string{strings.Join(px.Listen.V, ","), px.Default, px.ConnectTimeout.V, px.ResponseTimeout.V, px.IdleTimeout.V,
-		optIntText(px.MaxConnections), strings.Join(px.Interfaces.V, ","), px.InterfaceAttemptTimeout.V, px.InterfaceDemotion.V}; !slices.Equal(got,
-		[]string{"127.0.0.1:41728,127.0.0.1:41740", "upstream:gateway", "15s", "90s", "0s", "2048", "wifi,eth-a", "2s", "0s"}) {
+		optIntText(px.MaxConnections), strings.Join(px.Interfaces.V, ","), px.InterfaceAttemptTimeout.V, px.InterfaceDemotion.V,
+		px.InterfaceRecheckMax.V}; !slices.Equal(got,
+		[]string{"127.0.0.1:41728,127.0.0.1:41740", "upstream:gateway", "15s", "90s", "0s", "2048", "wifi,eth-a", "2s", "0s", "10m"}) {
 		t.Errorf("proxy keys: %q", got)
 	}
 	p.save("/proxy", "listen", "", "connect_timeout", "", "response_timeout", "", "idle_timeout", "", "max_connections", "",
-		"interfaces", "", "interface_attempt_timeout", "", "interface_demotion", "")
+		"interfaces", "", "interface_attempt_timeout", "", "interface_demotion", "", "interface_recheck_max", "")
 	px = doc().Proxy
 	if px.Listen.Set || px.ConnectTimeout.Set || px.ResponseTimeout.Set || px.IdleTimeout.Set || px.MaxConnections.Set ||
-		px.Interfaces.Set || px.InterfaceAttemptTimeout.Set || px.InterfaceDemotion.Set || px.Default != "upstream:gateway" {
+		px.Interfaces.Set || px.InterfaceAttemptTimeout.Set || px.InterfaceDemotion.Set || px.InterfaceRecheckMax.Set ||
+		px.Default != "upstream:gateway" {
 		t.Errorf("cleared proxy keys: %+v", px)
 	}
 	if c := p.f.be.Config().Proxy; c.ConnectTimeout != 10*time.Second || c.MaxConnections != 1024 || c.IdleTimeout != time.Hour {

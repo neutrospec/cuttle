@@ -1,0 +1,5 @@
+# want: 5 proxy.interface_recheck_max: 500ms is out of range 1s-1h0m0s
+name = "cuttle-test"
+[proxy]
+default = "direct"
+interface_recheck_max = "500ms"

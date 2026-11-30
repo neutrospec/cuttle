@@ -438,6 +438,16 @@ waiting (D7).
   the next dial that meets all three. No result is recorded: an
   inconclusive one would push the next recheck a full interval away on
   evidence that says nothing about X.
+- **Limit: a family mismatch** (OI-0006 AV-R1). When X is online for one
+  family only and every dial that connects through a later interface
+  connects with the other family, as with an IPv4-only X ahead of a
+  dual-stack carrier whose dials all connect over IPv6, no dial meets
+  condition 3. X then stays demoted and "recheck due" for as long as that
+  traffic lasts, and the cap of D9 does not bound it. There is no
+  fallback: a real attempt through X, or a recheck to an address that no
+  interface reached, would end or extend a demotion on evidence that the
+  user ruled out (Decisions of the user). A change of X's row, or a dial
+  with X's family, rechecks it as usual.
 - **Order.** The recheck starts after the request's own dial has
   connected, never alongside it, so it never competes with the request's
   own connection attempt.
@@ -455,8 +465,11 @@ waiting (D7).
 - **Deadline.** `proxy.interface_attempt_timeout`, the time X would get
   as a group of a plan, independent of the request's budget. The recheck
   runs detached from the request, so the request's end, success, or
-  cancellation never cuts it short; shutdown and the end of the monitor
-  cancel it, and a canceled recheck records nothing and leaves X due.
+  cancellation never cuts it short; shutdown and the end of the
+  monitor's run, when a reload removes the last definition, cancel it,
+  and a canceled recheck only releases its reservation: it records
+  nothing, never counts as inconclusive, and leaves X due (OI-0006
+  AV-R2).
 - **The close.** A recheck that connects is closed at once with a normal
   close; it writes no byte, so no TLS handshake, no `CONNECT`, and no
   request reaches the destination or an upstream. It is never handed to
@@ -499,9 +512,10 @@ waiting (D7).
   `proxy.interface_demotion`, so a configuration that sets a long
   demotion stays valid; a cap below the base is a warning (D11). 5 min
   bounds how long traffic stays on the next interface after the path
-  returns without any state change, while a dead path costs a handful
-  of connections per hour. A deployment whose next interface is costly,
-  such as a phone, may lower it.
+  returns without any state change, as long as qualifying dials come
+  (D8; a family mismatch can keep X due longer, D8 Limit), while a dead
+  path costs a handful of connections per hour. A deployment whose next
+  interface is costly, such as a phone, may lower it.
 - **Reset.** Every end of a demotion (D7) returns the interval to the
   base for X's next demotion, and a change of X's row returns it to the
   base and makes X due at once. An inconclusive recheck keeps it.
@@ -950,33 +964,60 @@ const (
     CauseDisabled       = "disabled"
 )
 
+// RecheckCanceled is release-only: a recheck that shutdown or the end of
+// the monitor's run canceled releases its reservation and records
+// nothing (OI-0006 AV-R2).
+const RecheckCanceled = "canceled"
+
 // RecheckToken ties a recheck to the definition entry, the demotion,
 // and the row it started under (design 0012 D8).
 type RecheckToken struct{ /* entry, demotion and row generations */ }
 
+// Configure applies the definitions, interface_demotion, and
+// interface_recheck_max at start and on every reload (D9).
+func (m *Monitor) Configure(defs []Def, demotion, recheckMax time.Duration) error
+
+// Report records a dial's outcome; id is its decision id, which the
+// restored line with cause connected carries.
+func (m *Monitor) Report(tried []Tried, carried, id string)
+
 // BeginRecheck reserves the one recheck of a demoted, online, due
 // interface and returns its token and index; ok is false when the
 // interface is not demoted, not online, not due, or already being
-// rechecked.
+// rechecked, or the monitor is not running.
 func (m *Monitor) BeginRecheck(name string) (t RecheckToken, index int, ok bool)
 
 // EndRecheck releases the reservation and records the result unless the
 // token is stale: a reload replaced the definition's entry, the demotion
-// ended or another began, or the row changed since BeginRecheck. A stale
-// result changes nothing, counts nothing, and writes no line. Connected
-// ends the demotion with cause rechecked; failed doubles the interval up
-// to the cap; inconclusive keeps it. id is the decision id for the log.
+// ended or another began, the row changed since BeginRecheck, or the run
+// ended. A stale result, and RecheckCanceled, change nothing, count
+// nothing, and write no line. Connected ends the demotion with cause
+// rechecked; failed doubles the interval up to the cap; inconclusive
+// keeps it. id is the decision id for the log.
 func (m *Monitor) EndRecheck(t RecheckToken, result, reason, id string)
 
-// Context is canceled when the monitor stops; rechecks run under it.
+// Context returns the current run's context: a reload that removes every
+// definition ends the run and cancels it, and one that adds them back
+// starts a new run with a new context (OI-0006 AV-R2). A monitor that is
+// not running returns a canceled context. Rechecks run under it.
 func (m *Monitor) Context() context.Context
+
+// SetRecheckHook sets the test hook that EndRecheck calls with the
+// interface, the result, and whether it was recorded.
+func (m *Monitor) SetRecheckHook(f func(name, result string, recorded bool))
+
+// Plan.Due lists the demoted interfaces that were due when the plan was
+// built, and Plan.Rechecks returns those that a dial carried by the
+// group of carried, through addr, qualifies to recheck (D8).
+func (p Plan) Rechecks(tried []Tried, carried string, addr netip.AddrPort) []string
 ```
 
-- `iface.Options` gains `RecheckMax time.Duration`, set from the
-  configuration on start and reload. The monitor bumps a demotion's
-  generation at every end and every new demotion, and a row's generation
-  at every row change; a reload that replaces an entry replaces its
-  generations with it. On start and on reload with
+- `Monitor.Configure` takes `interface_recheck_max` as its third
+  argument, on start and reload, beside `interface_demotion`; the
+  monitor's options are fixed at construction. The monitor bumps a
+  demotion's generation at every end and every new demotion, and a
+  row's generation at every row change; a reload that replaces an entry
+  replaces its generations with it. On start and on reload with
   `interface_demotion = "0s"` it ends every demotion with
   `CauseDisabled`, and on reload it clamps intervals and due times (D9).
   `Report` keeps its demotion trigger; the expiry of `displayLocked` is
@@ -990,12 +1031,14 @@ func (m *Monitor) Context() context.Context
   `RouteIndex` from a `RouteSpecific` answer only under
   `failover_private`.
 - `dialList`, after a dial connected through a bound group, calls
-  `BeginRecheck` for each interface whose plan state is `Due`, that
-  comes before the carrying interface in `Plan.Order`, and whose group
-  holds the connected address (D8). Each recheck runs in a goroutine
-  under `Monitor.Context()` with `interface_attempt_timeout`: one
-  `Network.DialContext` bound to the interface, `Close` on success,
-  then `EndRecheck` with the id from `netx.DecisionID`.
+  `BeginRecheck` for each interface that `Plan.Rechecks` returns: due
+  in the plan, before the carrying interface in `Plan.Order`, with a
+  group that holds the connected address, and not run in the dial (D8).
+  Each recheck runs in a goroutine under `Monitor.Context()` with
+  `interface_attempt_timeout`: one `Network.DialContext` bound to the
+  interface, `Close` on success, then `EndRecheck` with the id from
+  `netx.DecisionID`; a recheck that the run's end canceled ends with
+  `RecheckCanceled`.
 - The proxy wraps every request's context with `netx.WithDecisionID` as
   soon as the decision id exists and before any dial, for `CONNECT`,
   plain HTTP, and upgrades, direct and upstream. `netx` cannot read the
@@ -1023,8 +1066,8 @@ func (m *Monitor) Context() context.Context
   every group failed, or a refusal or another error ended it (D5); no
   usable interface answers `503 no_interface` without touching the hold.
 - A demoted interface is never waited on while another interface of the
-  list works. A recheck that cannot run, or whose result is stale, records
-  nothing.
+  list works. A recheck that cannot run, whose result is stale, or that
+  shutdown or the end of the monitor's run canceled, records nothing.
 - A recheck never changes a request's outcome: it starts after the
   request's dial connected, writes nothing, and is closed.
 - With `interface_demotion = "0s"` nothing is demoted or rechecked, and
@@ -1062,7 +1105,7 @@ Demotion rechecks (stage B):
 | K1 | With the injected clock, `interface_demotion = "30s"`, and `interface_recheck_max = "5m"`: a demotion at 0 is due at 30 s; failed rechecks ending at 30 s, 1 m 30 s, 3 m 30 s, 7 m 30 s, and 12 m 30 s make it due 1 m, 2 m, 4 m, 5 m, and 5 m later; an inconclusive one keeps the interval; `BeginRecheck` is false before the due time, while a recheck runs, and while the interface is offline, and true once; ends with `rechecked` and `connected` reset the next demotion to 30 s; a change of the row's index, reason, families, or usable addresses keeps the interface demoted, makes it due at once, and resets the interval to 30 s; a trigger while demoted changes nothing; with `interface_recheck_max = "10s"` the intervals stay 30 s; a monitor started with `"0s"` demotes nothing; neither `expired` nor `state_changed` is ever a cause. Stale tokens: a token taken before a row change, one taken before a `connected` end and a new demotion, and one taken before a reload that changed only the definition's `kind` each make `EndRecheck` with `failed` change no interval, count nothing, and write no line. | T0 `TestDemotionRecheck` |
 | K2 | With `proxy.interfaces = ["eth-a", "eth-b"]`, `interface_demotion = "1s"`, and `interface_recheck_max = "4s"`, after eth-a was demoted on a blackhole: (a) before the due time, requests make no eth-a dial; (b) after the clock passes 1 s, the next request connects through eth-b with no eth-a dial in its plan, and then exactly one eth-a dial starts, to the address and port that connected, after the eth-b connection; it ends after 300 ± 100 ms, one `interface recheck` line has `result=failed reason=timeout next_in=2s` and the request's `id`, and `interface_rechecks_total{interface="eth-a",result="failed"}` is 1; (c) no recheck starts before the next due time, 2 s after the first recheck ended, and the following failed rechecks are due 4 s and 4 s after each other; (d) 20 concurrent requests while due make exactly one recheck dial; (e) with eth-a routing again, the next recheck connects, its connection has zero bytes written and is closed, `interface restored cause=rechecked` is logged, `interface_state` shows eth-a `online`, the idle plain-HTTP connection pooled on eth-b is closed, and the next request dials eth-a first; (f) eth-a refusing the recheck: `result=inconclusive reason=refused`, the interval unchanged, eth-a still demoted; (g) while eth-a is demoted and not due, a notice that changes its row and leaves it online makes it due at once: the next request still connects on eth-b without an eth-a attempt, then starts a recheck, and the interval is back at 1 s; with eth-a `link_down` no recheck starts, and a notice that brings it back online closes no idle eth-b connection; (h) with a rule pinned to `["eth-a"]` while eth-a is demoted and due, the request dials eth-a in its plan and no separate recheck runs; (i) a remote client's request starts a recheck like a local one; (j) on an upstream route with `interfaces = ["eth-a", "eth-b"]`, the recheck dials the upstream's address, writes zero bytes, and the recording upstream records no request from it; (k) while eth-a is due, no recheck starts for a dial that group 0 carried (a name with a private address that connects unbound and a public one), for a dial whose carrier came first in its order before demotion (a rule with `interfaces = ["eth-a", "eth-b"]`, `bind_private`, and `failover_private` and an address whose route is through eth-b), or for an IPv6 address that connected while eth-a is online for IPv4 only; eth-a stays due, and the next IPv4 dial through eth-b rechecks it with that dial's address; (l) shutdown while a recheck runs cancels it and records no result; (m) a notice that changes eth-a's row while its recheck is in flight, which then fails with `ENXIO`, leaves the interval at 1 s and the counter unchanged, and the next qualifying dial after that recheck ended starts a new one. No decision line carries a recheck. | `TestInterfaceRecheck` |
 | K3 | `cuttle status` and `/v1/status` show `recheck_at`, `recheck_interval`, and `rechecks_failed` for a demoted interface, empty or zero otherwise, and no `demoted_until`; the text form shows `recheck in` and `recheck due`; a demoted interface that is offline shows `offline` and an empty `recheck_at`. | `TestStatusInterfaces` |
-| K4 | A reload that keeps eth-a's definition keeps its demotion, interval, due time, and failed count; one that changes its `mac` starts it fresh, and the result of a recheck that was running then is dropped. A reload that sets `interface_demotion = "0s"` while eth-a is demoted and a recheck runs ends the demotion with `interface restored cause=disabled`, closes eth-b's idle pooled connection, drops the recheck's result, and the next request dials eth-a first. A reload that lowers `interface_recheck_max` from `4s` to `2s` while eth-a is due 4 s later makes it due within 2 s of the reload. | `TestReloadInterfaces` |
+| K4 | A reload that keeps eth-a's definition keeps its demotion, interval, due time, and failed count; one that changes its `mac` starts it fresh, and the result of a recheck that was running then is dropped. A reload that sets `interface_demotion = "0s"` while eth-a is demoted and a recheck runs ends the demotion with `interface restored cause=disabled`, closes eth-b's idle pooled connection, drops the recheck's result, and the next request dials eth-a first. A reload that lowers `interface_recheck_max` from `4s` to `2s` while eth-a is due 4 s later makes it due within 2 s of the reload. A reload that removes every definition and one that adds them back, then a demotion of eth-a and a qualifying dial once it is due, run a recheck that is recorded as `failed`, not canceled (OI-0006 AV-R2). | `TestReloadInterfaces` |
 | K5 | The Interfaces page and the overview show "demoted" with "recheck in …, every …" and "recheck due"; the Proxy page round-trips `interface_recheck_max` in canonical order; with the Windows platform the field is a hidden input that a save keeps; `TestFormCoverage` lists the key. | T0 `TestFormCoverage`; T1 `TestAdminInterfacesRecheck`; T2 `scripts/admin-check` |
 
 With the user:
@@ -1182,7 +1225,9 @@ behavior:
   checks, probes, or keep-alive requests" becomes "None: no health
   checks or keep-alive requests; while an interface is demoted, a
   recheck opens and closes one TCP connection without data
-  ([0012 D8](0012-private-route-failover-and-rechecks.md#d8-the-recheck))";
+  ([0012 D8](0012-private-route-failover-and-rechecks.md#d8-the-recheck))",
+  and keeps its clause "the hold (D8) learns only from client requests"
+  (OI-0006 AV-R5);
   D8, the sentence "cuttle sends no background probes" gains "of an
   upstream; interface rechecks send no data and never change the hold";
   D8 (the plan failure, a refusal included, also for an upstream's
@@ -1198,11 +1243,14 @@ behavior:
 - **0007:** D3 (`testenv.Net` byte counts per connection, the
   `EndRecheck` test hook).
 - **0008:** Context and Alternatives (the probe revision, D7); D6 (the
-  warnings of D11); D9 (D7–D9 here); D11 (`bind_private` and
+  warnings of D11); D8 (the target-case row "Once per demotion period",
+  OI-0006 AV-R5); D9 (D7–D9 here); D11 (`bind_private` and
   `failover_private`); D12 (idle connections closed at every end of a
   demotion, and not when a demoted interface comes online); D14
   (recheck state on reload, `"0s"`, the clamp); D15 (status, lines,
-  counter, dial order); I8 (rechecks instead of expiry).
+  counter, dial order); I8 and I10 (rechecks instead of expiry);
+  Consequences (the sentences "cannot tell either case without probes"
+  and "for 30 s", OI-0006 AV-R5).
 - **0009:** D3.1, D3.3, D3.4, D3.5, D3.6, D3.7, D4, and D6 as in D12.
 - **0010:** D6 (the "Not adopted" paragraph now points to
   `failover_private`, and "Upstreams are not covered" to D2 here); D9
@@ -1279,6 +1327,10 @@ with their answers.
 - cuttle now opens a TCP connection of its own, without data, while an
   interface is demoted: at most one per interval per interface, to an
   address and port that a request has just connected to.
+- A demoted interface that is online for one family only stays demoted
+  while every dial through a later interface connects with the other
+  family, since no such dial can recheck it; the cap does not bound
+  that case (D8 Limit, OI-0006 AV-R1).
 - One dead specific route on an interface demotes it for every
   destination until a recheck through another destination succeeds.
 - Decision lines name the bound interface for these dials, and `skipped`

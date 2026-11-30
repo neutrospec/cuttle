@@ -27,7 +27,8 @@ var (
 		{Name: "max_connections", Key: "proxy.max_connections", Label: "Connection limit", Kind: fieldInt},
 		{Name: "interfaces", Key: "proxy.interfaces", Label: "Default interface list", Kind: fieldList},
 		{Name: "interface_attempt_timeout", Key: "proxy.interface_attempt_timeout", Label: "Attempt timeout", Kind: fieldText},
-		{Name: "interface_demotion", Key: "proxy.interface_demotion", Label: "Demotion", Kind: fieldText},
+		{Name: "interface_demotion", Key: "proxy.interface_demotion", Label: "First recheck after demotion", Kind: fieldText},
+		{Name: "interface_recheck_max", Key: "proxy.interface_recheck_max", Label: "Longest recheck interval", Kind: fieldText},
 	}
 	remoteFormFields = []formField{
 		{Name: "sources", Key: "proxy.remote.sources", Label: "Sources", Kind: fieldList},
@@ -71,7 +72,8 @@ func init() {
 		"proxy.save/idle_timeout":                {Hint: "How long a tunnel may stay idle. 0s keeps idle tunnels open.", Placeholder: "1h, the default", Mono: true},
 		"proxy.save/max_connections":             {Hint: "Client connections at once, 16 to 65536.", Placeholder: "1024, the default", Mono: true, Numeric: true},
 		"proxy.save/interface_attempt_timeout":   {Hint: "Connect time one interface gets before the next one of the list is tried.", Placeholder: "3s, the default", Mono: true},
-		"proxy.save/interface_demotion":          {Hint: "How long an interface that failed stays behind the others. 0s disables demotion.", Placeholder: "30s, the default", Mono: true},
+		"proxy.save/interface_demotion":          {Hint: "A demoted interface is tried again in the background after this long, and after twice as long each time it still fails, up to the longest interval. 0s turns demotion off.", Placeholder: "30s, the default", Mono: true},
+		"proxy.save/interface_recheck_max":       {Hint: "The most time between two tries of a demoted interface, 1s to 1h.", Placeholder: "5m, the default", Mono: true},
 		"remote.save/sources":                    {Hint: "CIDRs of the machines that may connect, one per line, such as 192.0.2.0/24. Empty: no remote client is accepted.", Mono: true},
 		"remote.save/ports_list":                 {Hint: "Destination ports, one per line.", Mono: true},
 		"remote.save/allow_direct":               {Hint: "Remote clients may then take direct routes to public addresses, and to private ones only through a direct rule that lets them; never this Mac or its loopback. Without it, a direct rule refuses them."},
@@ -119,6 +121,7 @@ func renderProxy(d *config.Doc, _ string) (map[string]string, bool) {
 		"connect_timeout": p.ConnectTimeout.V, "response_timeout": p.ResponseTimeout.V, "idle_timeout": p.IdleTimeout.V,
 		"max_connections": optIntText(p.MaxConnections), "interfaces": lines(p.Interfaces.V),
 		"interface_attempt_timeout": p.InterfaceAttemptTimeout.V, "interface_demotion": p.InterfaceDemotion.V,
+		"interface_recheck_max": p.InterfaceRecheckMax.V,
 	}, true
 }
 
@@ -133,6 +136,7 @@ func editProxy(d *config.Doc, f *form) error {
 	p.Interfaces = f.List("interfaces", p.Interfaces)
 	p.InterfaceAttemptTimeout = f.Text("interface_attempt_timeout", p.InterfaceAttemptTimeout)
 	p.InterfaceDemotion = f.Text("interface_demotion", p.InterfaceDemotion)
+	p.InterfaceRecheckMax = f.Text("interface_recheck_max", p.InterfaceRecheckMax)
 	return nil
 }
 

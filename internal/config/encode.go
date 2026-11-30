@@ -64,6 +64,7 @@ func (d *Doc) Encode() []byte {
 		e.strs("interfaces", p.Interfaces)
 		e.optStr("interface_attempt_timeout", p.InterfaceAttemptTimeout)
 		e.optStr("interface_demotion", p.InterfaceDemotion)
+		e.optStr("interface_recheck_max", p.InterfaceRecheckMax)
 	})
 	r := d.Remote
 	e.table(remoteComment, "[proxy.remote]", func() {

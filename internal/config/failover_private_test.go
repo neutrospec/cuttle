@@ -7,30 +7,34 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/neutrospec/cuttle/internal/policy"
 	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
-// TestConfigFailoverPrivate checks the stage A part of P1 of design 0012
-// (D11, D14): each error has a sample that fails with its key path and
-// line and no other error, bind_private on an upstream without its own
-// interfaces, failover_private without bind_private on a rule and on an
-// upstream, and both keys on an upstream: rule, which gets both errors
-// with the failover_private message of OI-0006 AV-R4; failover_private =
-// false without bind_private passes; each warning sample has exactly its
-// documented warnings: bind_private on upstreams at a public and a
-// loopback literal, none for their failover_private; the split list
-// warning for a loopback literal and for a private literal without
-// bind_private, none for a private literal with it; and the "has no
-// interfaces" warning for a public literal and a name but not for a
-// private or loopback literal. With the Windows platform, bind_private
-// and failover_private on an upstream and failover_private on a rule,
-// each false, get the one 0011 D9 error and nothing else. The canonical
-// form writes the keys after interfaces and bind_private (D12).
+// TestConfigFailoverPrivate checks P1 of design 0012 (D11, D14): each
+// error has a sample that fails with its key path and line and no other
+// error, bind_private on an upstream without its own interfaces,
+// failover_private without bind_private on a rule and on an upstream,
+// both keys on an upstream: rule, which gets both errors with the
+// failover_private message of OI-0006 AV-R4, and interface_recheck_max
+// of 500ms and 2h; failover_private = false without bind_private passes;
+// each warning sample has exactly its documented warnings: bind_private
+// on upstreams at a public and a loopback literal, none for their
+// failover_private; the split list warning for a loopback literal and for
+// a private literal without bind_private, none for a private literal with
+// it; the "has no interfaces" warning for a public literal and a name but
+// not for a private or loopback literal; and interface_recheck_max = 10s
+// with interface_demotion = 30s, which is not shown without a list or
+// with demotion off. With the Windows platform, bind_private and
+// failover_private on an upstream and failover_private on a rule, each
+// false, get the one 0011 D9 error and nothing else, and
+// interface_recheck_max none. The canonical form writes the keys after
+// interfaces and bind_private (D12).
 func TestConfigFailoverPrivate(t *testing.T) {
 	invalid, _ := filepath.Glob("testdata/failover/invalid/*.toml")
-	if len(invalid) < 4 {
+	if len(invalid) < 6 {
 		t.Fatalf("only %d invalid samples", len(invalid))
 	}
 	for _, path := range invalid {
@@ -65,7 +69,7 @@ func TestConfigFailoverPrivate(t *testing.T) {
 	}
 
 	warn, _ := filepath.Glob("testdata/failover/warn/*.toml")
-	if len(warn) < 3 {
+	if len(warn) < 4 {
 		t.Fatalf("only %d warning samples", len(warn))
 	}
 	for _, path := range warn {
@@ -86,10 +90,27 @@ func TestConfigFailoverPrivate(t *testing.T) {
 		}
 	}
 
-	// Windows: each key, whatever its value, gets the one D9 error.
+	// The recheck cap: its default, and no warning without a list or with
+	// demotion off (design 0012 D9, D11).
+	if cfg.Proxy.InterfaceRecheckMax != 5*time.Minute {
+		t.Errorf("default interface_recheck_max %v", cfg.Proxy.InterfaceRecheckMax)
+	}
+	for _, text := range []string{
+		"name = \"cuttle-test\"\n[proxy]\ndefault = \"direct\"\ninterface_demotion = \"30s\"\ninterface_recheck_max = \"10s\"\n",
+		strings.Replace(string(data0(t, "testdata/failover/warn/recheck-max.toml")), `interface_demotion = "30s"`, `interface_demotion = "0s"`, 1),
+	} {
+		c, r := ParseFor([]byte(text), "cap.toml", sysx.Darwin)
+		if c == nil || len(r.Warnings) != 0 || c.Proxy.InterfaceRecheckMax != 10*time.Second {
+			t.Errorf("cap below the base without effect: %v %v\n%s", r.Errors, r.Warnings, text)
+		}
+	}
+
+	// Windows: each key, whatever its value, gets the one D9 error;
+	// interface_recheck_max is valid and has no effect (D14).
 	src := `name = "cuttle-test"
 [proxy]
 default = "direct"
+interface_recheck_max = "2m"
 
 [[upstream]]
 name = "egress"
@@ -120,7 +141,8 @@ failover_private = false
 	if !reflect.DeepEqual(got, want) || len(wr.Warnings) != 0 {
 		t.Errorf("Windows:\n got %v, warnings %v\nwant %v", got, wr.Warnings, want)
 	}
-	if dc, dr := ParseFor([]byte(src), "w.toml", sysx.Darwin); dc == nil || len(dr.Errors)+len(dr.Warnings) != 0 {
+	if dc, dr := ParseFor([]byte(src), "w.toml", sysx.Darwin); dc == nil || len(dr.Errors)+len(dr.Warnings) != 0 ||
+		dc.Proxy.InterfaceRecheckMax != 2*time.Minute {
 		t.Errorf("darwin: %v %v", dr.Errors, dr.Warnings)
 	}
 

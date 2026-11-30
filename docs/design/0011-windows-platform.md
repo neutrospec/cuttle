@@ -586,8 +586,11 @@ every platform the drain of [0006 D6][d6-6].
   `failover_private` are refused whatever their value, `false` and a
   wrong type included, and an
   `interface` value that is an empty array or not an array gets the error
-  at `interface`. `proxy.interface_attempt_timeout` and
-  `proxy.interface_demotion` stay valid and have no effect. `cuttle
+  at `interface`. `proxy.interface_attempt_timeout`,
+  `proxy.interface_demotion`, and `proxy.interface_recheck_max`
+  ([0012 D14](0012-private-route-failover-and-rechecks.md#d14-windows))
+  stay valid and have no effect, since no monitor runs, so nothing is
+  demoted or rechecked. `cuttle
   check`, `cuttle explain`, `cuttle serve`, reload, and the admin UI's
   review, Advanced editor, and previous version all use this
   validation.
@@ -612,8 +615,9 @@ every platform the drain of [0006 D6][d6-6].
   and no `bind_private` or `failover_private` checkbox, and the lists no
   badge of them, so no form save writes one: the rule
   and upstream forms keep their interface choice in a hidden input, and
-  the Proxy page drops its Interfaces section and carries the two
-  timings in hidden inputs, so a save keeps them; and the domains page
+  the Proxy page drops its Interfaces section and carries the three
+  timings, `interface_recheck_max` included, in hidden inputs, so a save
+  keeps them; and the domains page
   has no interface filter. The panel uses an existing
   component of the [0009][d9] visual system; the orchestrator decided that
   these text and visibility changes need no prototype round.

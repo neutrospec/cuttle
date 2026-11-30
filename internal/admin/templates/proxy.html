@@ -17,13 +17,13 @@
 <fieldset class="fsec"{{if .ReadOnly}} disabled{{end}}><header><h2>Timeouts and limits</h2><p>Go durations such as <code>10s</code> or <code>1m30s</code>. Clear a field to use the default.</p></header><div class="fields"><div class="row2">
 {{template "text-field" ($.Data.Form.Field "connect_timeout")}}{{template "text-field" ($.Data.Form.Field "response_timeout")}}{{template "text-field" ($.Data.Form.Field "idle_timeout")}}{{template "text-field" ($.Data.Form.Field "max_connections")}}</div></div></fieldset>
 {{/* Without interface selection the page has no interface fields; the
-   two timings stay valid, have no effect, and travel unchanged in hidden
-   inputs, so a save keeps them (design 0011 D9). */}}{{if not .Interfaces}}<input type="hidden" name="interface_attempt_timeout" value="{{$.Data.Form.Value "interface_attempt_timeout"}}"><input type="hidden" name="interface_demotion" value="{{$.Data.Form.Value "interface_demotion"}}">
+   three timings stay valid, have no effect, and travel unchanged in
+   hidden inputs, so a save keeps them (design 0011 D9, 0012 D12). */}}{{if not .Interfaces}}<input type="hidden" name="interface_attempt_timeout" value="{{$.Data.Form.Value "interface_attempt_timeout"}}"><input type="hidden" name="interface_demotion" value="{{$.Data.Form.Value "interface_demotion"}}"><input type="hidden" name="interface_recheck_max" value="{{$.Data.Form.Value "interface_recheck_max"}}">
 {{else}}<fieldset class="fsec"{{if .ReadOnly}} disabled{{end}}><header><h2>Interfaces</h2><p>The default list for direct routes. A rule's own list replaces it.</p></header><div class="fields">
 {{/* Without definitions the fields change nothing yet, so they are
    collapsed under a one-line summary (design 0009 D3.7). */}}{{if not .Defined}}<details class="disclosure if-group"{{if $.Data.Form.HasErrors}} open{{end}}><summary>{{.Summary}}: no interface is defined</summary>
 <div class="fields">{{end}}
-{{template "iflist" .Interfaces}}<div class="row2">{{template "text-field" ($.Data.Form.Field "interface_attempt_timeout")}}{{template "text-field" ($.Data.Form.Field "interface_demotion")}}</div>
+{{template "iflist" .Interfaces}}<div class="row2">{{template "text-field" ($.Data.Form.Field "interface_attempt_timeout")}}{{template "text-field" ($.Data.Form.Field "interface_demotion")}}{{template "text-field" ($.Data.Form.Field "interface_recheck_max")}}</div>
 {{if not .Defined}}</div></details>{{end}}</div></fieldset>
 {{end}}{{if not .ReadOnly}}<div class="form-foot">
 <button type="submit" class="btn primary" name="intent" value="review" data-primary data-fragment="review" data-alt="form-issues">Review changes</button>

@@ -277,7 +277,7 @@ func (s *Server) fillStates(d *overview, st control.Status) {
 		d.UpRows = append(d.UpRows, stateRow{Name: u.Name, Href: "/upstreams/" + u.Name, State: us.State, Text: us.Text})
 	}
 	for _, i := range st.Interfaces {
-		d.IfRows = append(d.IfRows, stateRow{Name: i.Name, Href: "/interfaces/" + i.Name, State: i.State, Text: stateText(i, s.loc)})
+		d.IfRows = append(d.IfRows, stateRow{Name: i.Name, Href: "/interfaces/" + i.Name, State: i.State, Text: stateText(i, s.now())})
 	}
 	cs := s.confState()
 	d.Conf = confSummary{Rules: len(cs.doc.Rules), Upstreams: len(cs.doc.Upstreams), Interfaces: len(cs.doc.Interfaces)}

@@ -177,6 +177,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ex.source = tc.source
+	// The decision id goes with every dial of the request, CONNECT, plain
+	// HTTP, and upgrades, direct and upstream, for the recheck lines
+	// (design 0012 D10); netx cannot read the exchange.
+	r = r.WithContext(netx.WithDecisionID(r.Context(), ex.id))
 	if _, ok := classify(tc.peer, ex.snap.cfg.Proxy.Remote.Sources); !ok {
 		// A reload removed the source after the connection was accepted.
 		// The request gets no response and the connection closes; tunnels

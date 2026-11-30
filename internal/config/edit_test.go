@@ -466,7 +466,7 @@ u = 'it"s'
 		t.Errorf("canonical form: %d %d", lines, eol)
 	}
 	starter, _ := Starter()
-	if lines, eol := HandComments(starter); lines != 34 || eol != 3 {
+	if lines, eol := HandComments(starter); lines != 39 || eol != 3 {
 		t.Errorf("starter: %d %d", lines, eol)
 	}
 }

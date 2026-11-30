@@ -385,6 +385,7 @@ func (s *summary) settings(old, new *Doc) {
 	}
 	key("proxy.interface_attempt_timeout", diff(o.InterfaceAttemptTimeout, n.InterfaceAttemptTimeout))
 	key("proxy.interface_demotion", diff(o.InterfaceDemotion, n.InterfaceDemotion))
+	key("proxy.interface_recheck_max", diff(o.InterfaceRecheckMax, n.InterfaceRecheckMax))
 	or, nr := old.Remote, new.Remote
 	key("proxy.remote.sources", listDiff(or.Sources, nr.Sources))
 	key("proxy.remote.ports", listDiff(intStrings(or.Ports), intStrings(nr.Ports)))

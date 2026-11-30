@@ -35,6 +35,10 @@ const (
 	// InterfaceBytesTotal counts the bytes of each decision whose
 	// interface field is not empty, by interface and direction.
 	InterfaceBytesTotal = "interface_bytes_total"
+	// InterfaceRechecksTotal counts the recorded rechecks of demoted
+	// interfaces by interface and result: connected, failed, or
+	// inconclusive (design 0012 D10).
+	InterfaceRechecksTotal = "interface_rechecks_total"
 	// StatsWriteErrorsTotal counts failed statistics flushes, and
 	// StatsFoldedTotal the records folded into host * (design 0005 D4).
 	StatsWriteErrorsTotal = "stats_write_errors_total"

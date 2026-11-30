@@ -641,11 +641,12 @@ servers of every network adapter. Windows differs from macOS here:
   configuration error, with the message
   `is not available on Windows: interface selection works only on macOS`
   at its key and line: each `[[interface]]` table, `proxy.interfaces`,
-  a rule's or an upstream's `interfaces`, and `bind_private` with any
-  value. `cuttle check`, `cuttle serve`, reload, and the admin UI all
-  refuse such a file, so remove these keys from a configuration copied
-  from a Mac. `proxy.interface_attempt_timeout` and
-  `proxy.interface_demotion` are accepted and have no effect. Direct
+  a rule's or an upstream's `interfaces`, and `bind_private` and
+  `failover_private` with any value. `cuttle check`, `cuttle serve`,
+  reload, and the admin UI all refuse such a file, so remove these keys
+  from a configuration copied from a Mac.
+  `proxy.interface_attempt_timeout`, `proxy.interface_demotion`, and
+  `proxy.interface_recheck_max` are accepted and have no effect. Direct
   routes and upstreams follow Windows routing, and `cuttle explain`
   prints `interfaces  system routing`. `cuttle interfaces` prints
   `cuttle: interface selection is not available on Windows; cuttle

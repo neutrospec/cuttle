@@ -382,7 +382,7 @@ func New(cfg *config.Config, deps Deps) (*Proxy, error) {
 	if err := checkRoutes(cfg, ups); err != nil {
 		return nil, err
 	}
-	if err := p.ifm.Configure(cfg.Defs(), cfg.Proxy.InterfaceDemotion); err != nil {
+	if err := p.ifm.Configure(cfg.Defs(), cfg.Proxy.InterfaceDemotion, cfg.Proxy.InterfaceRecheckMax); err != nil {
 		return nil, fmt.Errorf("proxy: %w", err)
 	}
 	p.snap.Store(p.newSnapshot(cfg, ups))
@@ -617,9 +617,9 @@ func (s *snapshot) closeIdle() {
 }
 
 // reconnect closes the idle connections of every direct and upstream
-// transport whose list holds the interface, when it comes online or its
-// demotion ends with cause state_changed or connected, so the next
-// plain-HTTP request plans again (design 0008 D12).
+// transport whose list holds the interface, when it comes online while it
+// is not demoted and when its demotion ends, with any cause, so the next
+// plain-HTTP request plans again (design 0008 D12, 0012 D5).
 func (p *Proxy) reconnect(name string) {
 	s := p.snap.Load()
 	if s == nil {
@@ -699,7 +699,7 @@ func (p *Proxy) Reload(cfg *config.Config) error {
 	}
 	// The table is read again before the new snapshot is used (design
 	// 0008 D14).
-	if err := p.ifm.Configure(cfg.Defs(), cfg.Proxy.InterfaceDemotion); err != nil {
+	if err := p.ifm.Configure(cfg.Defs(), cfg.Proxy.InterfaceDemotion, cfg.Proxy.InterfaceRecheckMax); err != nil {
 		return fmt.Errorf("proxy: %w", err)
 	}
 	p.snap.Store(p.newSnapshot(cfg, ups))

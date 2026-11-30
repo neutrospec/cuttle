@@ -28,6 +28,11 @@ default = "direct"  # direct, block, or upstream:<name>
 # Interfaces for direct routes, in priority order (macOS only); list them
 # with ` + "`cuttle interfaces`" + `. Unset, macOS chooses as for other applications.
 # interfaces = ["eth-a", "wifi"]
+# An interface that fails goes last until a background recheck reaches
+# it, first after interface_demotion and at most every
+# interface_recheck_max (macOS only):
+# interface_demotion = "30s"
+# interface_recheck_max = "5m"
 
 [admin]
 listen = "127.0.0.1:3129"  # set a password with ` + "`cuttle admin passwd`" + `

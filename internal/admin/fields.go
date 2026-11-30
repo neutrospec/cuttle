@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -137,24 +138,34 @@ func (s *Server) ifStates(d *config.Doc) []ifState {
 		is := ifState{Name: x.Name, State: "unknown", Text: "Not loaded yet"}
 		if c, ok := byName[x.Name]; ok {
 			is.Device = c.Device
-			is.State, is.Text = c.State, stateText(c, s.loc)
+			is.State, is.Text = c.State, stateText(c, s.now())
 		}
 		out = append(out, is)
 	}
 	return out
 }
 
-// stateText says an interface's state in words: "Online", "Demoted until
-// 10:42", or "Offline: absent".
-func stateText(c control.Interface, loc *time.Location) string {
+// stateText says an interface's state in words: "Online", "Demoted,
+// recheck in 3 min, every 4 min", "Demoted, recheck due", or "Offline:
+// absent" (design 0012 D12).
+func stateText(c control.Interface, now time.Time) string {
 	switch c.State {
 	case "online":
 		return "Online"
 	case "demoted":
-		if t, err := time.Parse(time.RFC3339, c.DemotedUntil); err == nil {
-			return "Demoted until " + t.In(loc).Format("15:04:05")
+		at, err := time.Parse(time.RFC3339Nano, c.RecheckAt)
+		if err != nil {
+			return "Demoted"
 		}
-		return "Demoted"
+		left := at.Sub(now)
+		if left <= 0 {
+			return "Demoted, recheck due"
+		}
+		text := "Demoted, recheck in " + humanSeconds(math.Ceil(left.Seconds()))
+		if every, err := time.ParseDuration(c.RecheckInterval); err == nil && every > 0 {
+			text += ", every " + humanSeconds(every.Seconds())
+		}
+		return text
 	case "offline":
 		if c.Reason != "" {
 			return "Offline: " + strings.ReplaceAll(c.Reason, "_", " ")
@@ -360,6 +371,7 @@ func runningDoc(c *config.Config) *config.Doc {
 	}
 	p.InterfaceAttemptTimeout = config.Some(durText(c.Proxy.InterfaceAttemptTimeout))
 	p.InterfaceDemotion = config.Some(durText(c.Proxy.InterfaceDemotion))
+	p.InterfaceRecheckMax = config.Some(durText(c.Proxy.InterfaceRecheckMax))
 	rm := c.Proxy.Remote
 	var sources []string
 	for _, s := range rm.Sources {

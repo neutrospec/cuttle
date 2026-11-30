@@ -55,9 +55,15 @@ type Proxy struct {
 	// InterfaceAttemptTimeout is the connect time each interface group but
 	// the last gets (design 0008 D8).
 	InterfaceAttemptTimeout time.Duration
-	// InterfaceDemotion is how long a demoted interface stays behind the
-	// others; 0 disables demotion (design 0008 D9).
+	// InterfaceDemotion is the first recheck interval of a demoted
+	// interface, which stays behind the others until a recheck or a
+	// connection through it succeeds; 0 disables demotion (design 0008 D9,
+	// 0012 D7, D9).
 	InterfaceDemotion time.Duration
+	// InterfaceRecheckMax is the longest interval between rechecks of a
+	// demoted interface; the effective cap is the larger of it and
+	// InterfaceDemotion (design 0012 D9).
+	InterfaceRecheckMax time.Duration
 }
 
 // Remote is the [proxy.remote] table.

@@ -219,11 +219,21 @@ type Interface struct {
 	State  string `json:"state"`  // online, demoted, or offline
 	Reason string `json:"reason"` // offline reason; "" otherwise
 	// Families and Primary list ipv4 and ipv6.
-	Families []string  `json:"families"`
-	Primary  []string  `json:"primary"`
-	Since    time.Time `json:"since"`
-	// DemotedUntil is the end of a demotion in RFC 3339 form, or "".
-	DemotedUntil string `json:"demoted_until"`
+	Families []string `json:"families"`
+	Primary  []string `json:"primary"`
+	// Since is the start of the state; for a demoted interface, the start
+	// of the demotion.
+	Since time.Time `json:"since"`
+	// RecheckAt is when a demoted, online interface is or was due for a
+	// recheck, in RFC 3339 form with fractional seconds, or "" (design
+	// 0012 D10).
+	RecheckAt string `json:"recheck_at"`
+	// RecheckInterval is the current recheck interval of a demoted
+	// interface as a Go duration, such as "4m0s", or "".
+	RecheckInterval string `json:"recheck_interval"`
+	// RechecksFailed counts the failed rechecks of the demotion; 0
+	// unless demoted.
+	RechecksFailed int `json:"rechecks_failed"`
 }
 
 // Config is the state of the configuration (design 0004 D6).

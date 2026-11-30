@@ -13,6 +13,9 @@ type PlanState struct {
 	Families Families
 	Index    int
 	Demoted  bool
+	// Due reports a demoted interface that is online and due for a
+	// recheck (design 0012 D8).
+	Due bool
 }
 
 // PlanAddr is one allowed destination address. Unbound marks the classes
@@ -57,8 +60,11 @@ type Plan struct {
 	// Passed maps each listed interface that the plan passed over to its
 	// reason: an offline reason, or no_family.
 	Passed map[string]string
-	// Demoted lists the demoted interfaces, which come last.
+	// Demoted lists the demoted interfaces, which come last, and Due
+	// those of them that were due for a recheck when the plan was built
+	// (design 0012 D8).
 	Demoted map[string]bool
+	Due     map[string]bool
 	// Public reports that the plan held an address for the bound groups,
 	// a public one or a default-routed or route-bound private one, so its
 	// listed interfaces were considered.
@@ -77,7 +83,7 @@ type Plan struct {
 // order, demoted interfaces last in their relative order. A plan without
 // a group answers D10.
 func BuildPlan(list []string, state func(string) PlanState, addrs []PlanAddr) Plan {
-	p := Plan{List: list, Order: list, Passed: map[string]string{}, Demoted: map[string]bool{}}
+	p := Plan{List: list, Order: list, Passed: map[string]string{}, Demoted: map[string]bool{}, Due: map[string]bool{}}
 	// Each interface's state is read once, so that one plan sees one
 	// table.
 	states := make(map[string]PlanState, len(list))
@@ -138,6 +144,9 @@ func BuildPlan(list []string, state func(string) PlanState, addrs []PlanAddr) Pl
 		}
 		if st.Demoted {
 			p.Demoted[name] = true
+			if st.Due {
+				p.Due[name] = true
+			}
 			later = append(later, g)
 			continue
 		}
@@ -160,6 +169,39 @@ func routeInterface(list []string, state func(string) PlanState, a PlanAddr) str
 		}
 	}
 	return ""
+}
+
+// Rechecks returns the interfaces that a dial of this plan starts a
+// recheck of after the bound group of carried connected through addr
+// (design 0012 D8): each was demoted and due when the plan was built,
+// comes before carried in the order before demotion, Order, so the dial
+// would have tried it first, has a group that holds addr, so the plan
+// would have bound addr to it, and did not run in the dial, since a group
+// that ran made a real attempt. A dial that failed or that group 0
+// carried rechecks nothing. BeginRecheck still decides whether each
+// recheck runs.
+func (p Plan) Rechecks(tried []Tried, carried string, addr netip.AddrPort) []string {
+	if carried == "" || len(p.Due) == 0 {
+		return nil
+	}
+	order := p.Order
+	if order == nil {
+		order = p.List
+	}
+	end := slices.Index(order, carried)
+	if end < 0 {
+		return nil
+	}
+	var out []string
+	for _, name := range order[:end] {
+		if !p.Due[name] || slices.ContainsFunc(tried, func(t Tried) bool { return t.Interface == name }) {
+			continue
+		}
+		if slices.ContainsFunc(p.Groups, func(g Group) bool { return g.Interface == name && slices.Contains(g.Addrs, addr) }) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // Results of a bound group in one dial (design 0008 D15 skipped reasons).

@@ -589,6 +589,7 @@ func (v *validator) proxy(raw map[string]any, c *Config, upstreams map[string]bo
 	p.MaxConnections = 1024
 	p.InterfaceAttemptTimeout = 3 * time.Second
 	p.InterfaceDemotion = 30 * time.Second
+	p.InterfaceRecheckMax = 5 * time.Minute
 	p.Remote = Remote{Ports: []uint16{80, 443}, Default: policy.Route{Action: policy.ActionBlock}, MaxConnectionsPerSource: 128}
 
 	pm, ok := v.table(raw, "", "proxy")
@@ -599,7 +600,7 @@ func (v *validator) proxy(raw map[string]any, c *Config, upstreams map[string]bo
 		return
 	}
 	v.known(pm, "proxy", "listen", "default", "connect_timeout", "response_timeout", "idle_timeout", "max_connections", "remote",
-		"interfaces", "interface_attempt_timeout", "interface_demotion")
+		"interfaces", "interface_attempt_timeout", "interface_demotion", "interface_recheck_max")
 
 	if raw, present := pm["listen"]; present {
 		// Check every string element, even when another one has the wrong
@@ -650,6 +651,9 @@ func (v *validator) proxy(raw map[string]any, c *Config, upstreams map[string]bo
 	}
 	p.InterfaceAttemptTimeout = v.duration(pm, "proxy", "interface_attempt_timeout", p.InterfaceAttemptTimeout, minTimeout, maxTimeout, false)
 	p.InterfaceDemotion = v.duration(pm, "proxy", "interface_demotion", p.InterfaceDemotion, time.Second, maxTimeout, true)
+	// Valid on every platform; without interface selection it has no
+	// effect, like the two timings above (design 0012 D14).
+	p.InterfaceRecheckMax = v.duration(pm, "proxy", "interface_recheck_max", p.InterfaceRecheckMax, time.Second, time.Hour, false)
 
 	if rm, ok := v.table(pm, "proxy", "remote"); ok {
 		base := "proxy.remote"
@@ -1450,5 +1454,8 @@ func (v *validator) interfaceWarnings(c *Config) {
 	}
 	if anyList && c.Proxy.InterfaceAttemptTimeout >= c.Proxy.ConnectTimeout {
 		v.warnf("proxy.interface_attempt_timeout", "is at or above proxy.connect_timeout, so a timeout never moves to the next interface")
+	}
+	if anyList && c.Proxy.InterfaceDemotion > 0 && c.Proxy.InterfaceRecheckMax < c.Proxy.InterfaceDemotion {
+		v.warnf("proxy.interface_recheck_max", "is below proxy.interface_demotion, which is used as the cap instead")
 	}
 }

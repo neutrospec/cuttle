@@ -666,3 +666,24 @@ removes entries. Append new entries at the end, oldest first.
   `internal/proxy/failover_private_test.go` does, and count the decisions
   the test expects (`n++`, then `e.lastDecision(n)`) instead of reading
   the log's current count.
+
+### 2026-12-01 — implementer — wrapped Markdown in scripted doc edits
+
+- Task: TASK-0046, editing design records with a `python3 - <<'EOF'`
+  script that asserts each old text once before writing any file.
+- Attempts: 2 failures of the same kind.
+- What failed: the old texts were typed from an earlier, partial view
+  of the paragraph. In `docs/design/0004-configuration-and-reload.md`
+  the pattern ended `interface timeouts out of range.` at a line end,
+  but the file continues `No message about ...` on the same line; in
+  `docs/design/0012-private-route-failover-and-rechecks.md` the pattern
+  started `  for the next dial that meets all three.`, but the file
+  breaks the line before `for`. Both scripts stopped with
+  `AssertionError` before writing, so nothing was lost, but each edit
+  had to be redone.
+- What to do instead: print the exact lines with `sed -n 'A,Bp' <file>`
+  right before writing the script and copy the old text from that
+  output, line breaks included; never rebuild a wrapped paragraph from
+  memory or from a `grep` hit that shows one line of it. Keep the
+  all-patterns-first assertion, and run `git diff --stat <file>` after
+  a failure.

@@ -2,11 +2,13 @@ package testenv
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
 	"os"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -17,7 +19,8 @@ import (
 // from a map; dials go to real mock listeners on 127.0.0.1 through routes
 // from test addresses. Every lookup and dial is recorded in order, each
 // dial with its interface binding. A test can give an interface and
-// address its own behavior (design 0008 Interfaces).
+// address its own behavior (design 0008 Interfaces). Each connection that
+// a dial returns counts the bytes written on it (design 0012 Interfaces).
 type Net struct {
 	mu        sync.Mutex
 	names     map[string]nameEntry
@@ -27,6 +30,7 @@ type Net struct {
 	limits    map[netip.AddrPort]int
 	bound     map[boundKey]Behavior
 	events    []Event
+	resets    int // counts Reset calls, so a dial ending after one records nothing
 }
 
 // boundKey selects the dials bound to one interface: to one address and
@@ -39,8 +43,9 @@ type boundKey struct {
 
 // Behavior is what a dial bound to an interface does (design 0007 D3).
 type Behavior struct {
-	kind  int
-	errno syscall.Errno
+	kind    int
+	errno   syscall.Errno
+	release <-chan struct{}
 }
 
 // Behaviors of a bound dial.
@@ -56,6 +61,14 @@ var (
 
 // Errno fails a bound dial with errno, as a real connect would report it.
 func Errno(e syscall.Errno) Behavior { return Behavior{kind: 2, errno: e} }
+
+// ErrnoAfter blocks a bound dial until release is closed and then fails
+// it with errno, so a test can act while the dial is in flight, such as a
+// recheck (design 0012 D8); a dial whose context ends first fails with
+// the context's error.
+func ErrnoAfter(release <-chan struct{}, e syscall.Errno) Behavior {
+	return Behavior{kind: 4, errno: e, release: release}
+}
 
 type nameEntry struct {
 	addrs []netip.Addr
@@ -79,7 +92,26 @@ type Event struct {
 	Interface string
 	Index     int
 	At        time.Time
+	// conn is the connection that the dial returned; nil while the dial
+	// runs and for a dial that failed.
+	conn *countConn
 }
+
+// Connected reports whether the dial returned a connection.
+func (e Event) Connected() bool { return e.conn != nil }
+
+// Written returns the bytes written on the connection that the dial
+// returned, 0 for a dial without one.
+func (e Event) Written() int64 {
+	if e.conn == nil {
+		return 0
+	}
+	return e.conn.written.Load()
+}
+
+// Closed reports whether the connection that the dial returned was
+// closed.
+func (e Event) Closed() bool { return e.conn != nil && e.conn.closed.Load() }
 
 func (e Event) String() string {
 	if e.Op == "lookup" {
@@ -302,6 +334,7 @@ func (n *Net) Reset() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.events = nil
+	n.resets++
 }
 
 // LookupNetIP answers from the map, or from the name's sequence. An
@@ -346,18 +379,30 @@ func (n *Net) DialContext(ctx context.Context, addr netip.AddrPort, b netx.Bindi
 	limit, limited := n.limits[addr]
 	hole := n.blackhole[addr.Addr()] || n.holePorts[addr]
 	var fail syscall.Errno
+	var release <-chan struct{}
 	if bh, set := n.boundBehavior(b.Name, addr); set {
 		switch bh.kind {
 		case 2:
 			fail = bh.errno
 		case 3:
 			hole = true
+		case 4:
+			fail, release = bh.errno, bh.release
 		}
 	}
 	n.events = append(n.events, Event{Op: "dial", Addr: addr, Interface: b.Name, Index: b.Index, At: time.Now()})
+	seq := len(n.events) - 1
+	gen := n.resets
 	n.mu.Unlock()
 	opErr := func(err error) error {
 		return &net.OpError{Op: "dial", Net: "tcp", Addr: net.TCPAddrFromAddrPort(addr), Err: err}
+	}
+	if release != nil {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return nil, opErr(ctx.Err())
+		}
 	}
 	switch {
 	case fail != 0:
@@ -374,9 +419,43 @@ func (n *Net) DialContext(ctx context.Context, addr netip.AddrPort, b netx.Bindi
 		return nil, opErr(fmt.Errorf("route to %s: %w", real, err))
 	}
 	if limited {
-		return &limitConn{Conn: c, left: limit}, nil
+		c = &limitConn{Conn: c, left: limit}
 	}
-	return c, nil
+	cc := &countConn{Conn: c}
+	n.mu.Lock()
+	if gen == n.resets {
+		n.events[seq].conn = cc
+	}
+	n.mu.Unlock()
+	return cc, nil
+}
+
+// countConn counts the bytes written on a returned connection and notes
+// its close.
+type countConn struct {
+	net.Conn
+	written atomic.Int64
+	closed  atomic.Bool
+}
+
+func (c *countConn) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	c.written.Add(int64(n))
+	return n, err
+}
+
+func (c *countConn) Close() error {
+	c.closed.Store(true)
+	return c.Conn.Close()
+}
+
+// CloseWrite half-closes the connection when the underlying one supports
+// it, as a *net.TCPConn does.
+func (c *countConn) CloseWrite() error {
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return errors.ErrUnsupported
 }
 
 // limitConn accepts a limited number of written bytes (Net.LimitWrites).

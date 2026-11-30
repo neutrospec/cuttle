@@ -74,8 +74,19 @@ A refused upstream is an address whose port the test bound and closed.
   block or an upstream failure made zero direct dials.
 - `DialContext` takes the interface binding of [0008 D7][d8-7] and records
   it with the dial. A test can give an interface and address its own
-  behavior: route, refuse, fail with a chosen errno, or blackhole. Without
-  one, a bound dial behaves like an unbound dial to that address.
+  behavior: route, refuse, fail with a chosen errno, fail with a chosen
+  errno once the test releases the dial, or blackhole. Without one, a
+  bound dial behaves like an unbound dial to that address.
+- Each connection that `DialContext` returns counts the bytes written on
+  it and records its close with its dial, so a test can show that a
+  recheck writes nothing and is closed
+  ([0012 Interfaces](0012-private-route-failover-and-rechecks.md#interfaces)).
+
+The interface monitor has a test hook that `EndRecheck` calls with the
+interface, the result, and whether it was recorded, so a test waits for a
+recheck's end, a stale or canceled one included, without sleeping; the
+injected clock moves due times, and the recheck's own deadline is
+`interface_attempt_timeout` ([0012 D9](0012-private-route-failover-and-rechecks.md#d9-the-recheck-interval)).
 
 `testenv.Interfaces` is the injected interface source of
 [0008](0008-interface-selection.md#interfaces): the test sets its rows,

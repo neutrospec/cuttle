@@ -79,7 +79,8 @@ Top level:
 | `max_connections` | integer | `1024` | reload | Client connection cap, 16–65536 |
 | `interfaces` | array of interface names | `[]` | reload | Default interface list for `direct` routes, in priority order; `[]` follows system routing ([0008 D6][d8-6]) |
 | `interface_attempt_timeout` | duration | `"3s"` | reload | Connect time one interface gets before the next interface of the list is tried, 100 ms–10 min ([0008 D8][d8-8]) |
-| `interface_demotion` | duration | `"30s"` | reload | How long an interface that failed while a later one connected stays behind the others, 1 s–10 min; `"0s"` disables ([0008 D9][d8-9]) |
+| `interface_demotion` | duration | `"30s"` | reload | First recheck of an interface that failed while a later one connected: it stays behind the others until a recheck or a connection through it succeeds, and is first rechecked this long after the demotion, 1 s–10 min; `"0s"` disables demotion and ends every demotion ([0008 D9][d8-9], [0012 D7][d12-7], [D9][d12-9]) |
+| `interface_recheck_max` | duration | `"5m"` | reload | Longest interval between rechecks of a demoted interface, which doubles from `interface_demotion` after each failed recheck, 1 s–1 h; the larger of the two is the cap ([0012 D9][d12-9]) |
 
 `[proxy.remote]`:
 
@@ -235,7 +236,9 @@ Errors:
   definition name, `mac`, or `device`, the name `other`, a list naming an
   unknown or repeated interface, an empty `interfaces` list in a rule or an
   upstream, `interfaces` on a rule whose action is not `direct`, and the
-  interface timeouts out of range. No message about an `[[interface]]` key
+  interface timeouts out of range, `proxy.interface_recheck_max` outside
+  1 s–1 h among them ([0012 D11][d12-11]). No message about an
+  `[[interface]]` key
   or an `interfaces` list repeats the value it is about. A TOML syntax
   error whose `LastKey` is `interface`, starts with `interface.`, or ends
   with `interfaces` is reported with its position and the fixed text
@@ -248,9 +251,9 @@ Errors:
   `proxy.interfaces`, a rule's or an upstream's `interfaces`, and a
   rule's or an upstream's `bind_private` and `failover_private`, with
   the one message `is not available on Windows: interface selection
-  works only on macOS` and no other check of the key ([0012 D14][d12-14]). `proxy.interface_attempt_timeout` and
-  `proxy.interface_demotion` stay valid and have no effect there
-  ([0011 D9][d11-9]).
+  works only on macOS` and no other check of the key ([0012 D14][d12-14]). `proxy.interface_attempt_timeout`,
+  `proxy.interface_demotion`, and `proxy.interface_recheck_max` stay
+  valid and have no effect there ([0011 D9][d11-9]).
 
 Upstream addresses need not be distinct; only upstream names must be
 unique. Two `[[upstream]]` entries with one address and different
@@ -300,8 +303,11 @@ Warnings, printed by `cuttle check` and the settings page:
   through system routing unless bind_private is set`); `bind_private` on
   an upstream whose address is an IP literal outside `private` (`has no
   effect: the address is not a private literal`), with no warning of its
-  own for `failover_private` ([0012 D11][d12-11]); and
-  `proxy.interface_attempt_timeout` at or above `proxy.connect_timeout`.
+  own for `failover_private` ([0012 D11][d12-11]);
+  `proxy.interface_attempt_timeout` at or above `proxy.connect_timeout`;
+  and, with a list and demotion on, `proxy.interface_recheck_max` below
+  `proxy.interface_demotion` (`is below proxy.interface_demotion, which
+  is used as the cap instead`).
 
 ### D5. Starter configuration
 
@@ -323,6 +329,11 @@ default = "direct"  # direct, block, or upstream:<name>
 # Interfaces for direct routes, in priority order (macOS only); list them
 # with `cuttle interfaces`. Unset, macOS chooses as for other applications.
 # interfaces = ["eth-a", "wifi"]
+# An interface that fails goes last until a background recheck reaches
+# it, first after interface_demotion and at most every
+# interface_recheck_max (macOS only):
+# interface_demotion = "30s"
+# interface_recheck_max = "5m"
 
 [admin]
 listen = "127.0.0.1:3129"  # set a password with `cuttle admin passwd`
@@ -495,6 +506,8 @@ target's DACL was, as they are 0600 whatever its mode was on macOS.
 [d12-2]: 0012-private-route-failover-and-rechecks.md#d2-bind_private-on-upstreams
 [d12-3]: 0012-private-route-failover-and-rechecks.md#d3-placing-private-addresses-by-their-route-failover_private
 [d12-5]: 0012-private-route-failover-and-rechecks.md#d5-upstream-hold-pools-and-reload
+[d12-7]: 0012-private-route-failover-and-rechecks.md#d7-demotion-without-expiry-revises-0008-d9
+[d12-9]: 0012-private-route-failover-and-rechecks.md#d9-the-recheck-interval
 [d12-11]: 0012-private-route-failover-and-rechecks.md#d11-validation
 [d12-14]: 0012-private-route-failover-and-rechecks.md#d14-windows
 [d2-3]: 0002-proxy-core-and-routing.md#d3-authority-normalization

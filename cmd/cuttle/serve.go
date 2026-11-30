@@ -562,9 +562,13 @@ func (s *serveState) Status() control.Status {
 	for _, i := range interfaces {
 		ci := control.Interface{Name: i.Name, Device: i.Device, State: i.State, Reason: i.Reason,
 			Families: i.Families.List(), Primary: i.Primary.List(), Since: i.Since.UTC()}
-		if !i.DemotedUntil.IsZero() {
-			ci.DemotedUntil = i.DemotedUntil.UTC().Format(time.RFC3339)
+		if !i.RecheckAt.IsZero() {
+			ci.RecheckAt = i.RecheckAt.UTC().Format(time.RFC3339Nano)
 		}
+		if i.RecheckInterval > 0 {
+			ci.RecheckInterval = i.RecheckInterval.String()
+		}
+		ci.RechecksFailed = i.RechecksFailed
 		st.Interfaces = append(st.Interfaces, ci)
 	}
 	for _, t := range s.p.Tunnels() {

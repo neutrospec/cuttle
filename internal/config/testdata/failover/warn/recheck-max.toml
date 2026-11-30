@@ -1,0 +1,11 @@
+# warn: 7 proxy.interface_recheck_max: is below proxy.interface_demotion, which is used as the cap instead
+name = "cuttle-test"
+[proxy]
+default = "direct"
+interfaces = ["eth-a"]
+interface_demotion = "30s"
+interface_recheck_max = "10s"
+
+[[interface]]
+name = "eth-a"
+mac = "00:00:5e:00:53:0a"

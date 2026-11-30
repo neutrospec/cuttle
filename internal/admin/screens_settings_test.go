@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/neutrospec/cuttle/internal/config"
+	"github.com/neutrospec/cuttle/internal/control"
 	"github.com/neutrospec/cuttle/internal/sysx"
 	"github.com/neutrospec/cuttle/internal/testenv"
 )
@@ -24,9 +26,12 @@ import (
 // appearance, with no sideways scrolling, console error, or
 // Content-Security-Policy violation; the overview with a long upstream
 // address without hyphens stays within a phone's width (OI-0006 T-R1).
+// A demoted interface's "Demoted, recheck in …, every …" badge on the
+// overview and the Interfaces page, and the Proxy page's longest recheck
+// interval field, stay within the width (design 0012 K5).
 // It then drives the flows with the script: define an interface from the
 // detected table in the dialog, reorder and extend the proxy interface
-// list in place, choose "No ports", choose "On at" for the admin
+// list in place, set the longest recheck interval, choose "No ports", choose "On at" for the admin
 // listener, and change the password and stay signed in; and the same
 // flows again with scripts disabled, through the plain buttons and the
 // review page. Last, a server with the Windows platform renders the
@@ -154,7 +159,21 @@ func TestAdminScreensSettings(t *testing.T) {
 	long := "averyveryverylongupstreamhostnamewithoutanyhyphensatall.internal.example:3128"
 	f.be.mu.Lock()
 	f.be.status.Upstreams[1].Address = long
+	// eth-a is demoted with its recheck schedule (design 0012 D12).
+	f.be.status.Interfaces[0] = control.Interface{Name: "eth-a", Device: "en7", State: "demoted", Families: []string{"ipv4"},
+		Since: f.clock.Now().Add(-10 * time.Minute), RecheckAt: f.clock.Now().Add(3*time.Minute + 12*time.Second).UTC().Format(time.RFC3339Nano),
+		RecheckInterval: "4m0s", RechecksFailed: 3}
 	f.be.mu.Unlock()
+	// inside reports "" when the element that sel names is rendered within
+	// the viewport's width, or what is wrong with it.
+	inside := func(sel string) string {
+		t.Helper()
+		var why string
+		eval(`(() => { const e = document.querySelector(`+fmt.Sprintf("%q", sel)+`); if (!e) return "missing";
+			const r = e.getBoundingClientRect(); if (r.width <= 0 || r.height <= 0) return "not rendered";
+			return r.left >= 0 && r.right <= document.documentElement.clientWidth ? "" : "outside: " + r.left + "-" + r.right; })()`, &why)
+		return why
+	}
 
 	pages := []struct{ path, h1, name string }{
 		{"/", "Overview", "overview-long-address"},
@@ -195,6 +214,28 @@ func TestAdminScreensSettings(t *testing.T) {
 			for _, pg := range pages {
 				p.Navigate(base + pg.path)
 				check(pg.name, pg.h1)
+				var sel string
+				switch pg.path {
+				case "/", "/interfaces":
+					var text string
+					eval(`[...document.querySelectorAll(".state.demoted")].map((e) => e.textContent).join("|")`, &text)
+					if text != "Demoted, recheck in 3 min, every 4 min" {
+						t.Errorf("%s%s: demoted badges %q", pg.name, suffix, text)
+					}
+					sel = ".state.demoted"
+				case "/proxy":
+					var label string
+					eval(`(document.querySelector('label[for="f-interface_recheck_max"]') || {}).textContent || ""`, &label)
+					if !strings.HasPrefix(label, "Longest recheck interval") {
+						t.Errorf("proxy%s: cap label %q", suffix, label)
+					}
+					sel = `.settings-form input[name="interface_recheck_max"]`
+				}
+				if sel != "" {
+					if why := inside(sel); why != "" {
+						t.Errorf("%s%s: %s: %s", pg.name, suffix, sel, why)
+					}
+				}
 			}
 			// The Define… dialog over the Interfaces page.
 			p.Navigate(base + "/interfaces")
@@ -288,6 +329,15 @@ func TestAdminScreensSettings(t *testing.T) {
 	applyReview("proxy-list")
 	if got := strings.Join(file().Proxy.Interfaces.V, ","); got != "wifi,eth-a,eth-b" {
 		t.Errorf("proxy.interfaces after the review: %q", got)
+	}
+	// The longest recheck interval, written after interface_demotion
+	// (design 0012 D12).
+	p.Navigate(base + "/proxy")
+	setValue(`.settings-form input[name="interface_recheck_max"]`, "2m")
+	click(`.settings-form [data-primary]`, false)
+	applyReview("proxy-recheck-max")
+	if got := file().Proxy.InterfaceRecheckMax.V; got != "2m" {
+		t.Errorf("interface_recheck_max after the review: %q", got)
 	}
 	// Remote clients: No ports.
 	p.Navigate(base + "/remote")

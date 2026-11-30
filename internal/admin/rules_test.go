@@ -543,7 +543,8 @@ func TestFormCoverage(t *testing.T) {
 	paths := schemaPaths(t)
 	if len(paths) < 40 || !slices.Contains(paths, "rule.note") || !slices.Contains(paths, "proxy.remote.ports") ||
 		!slices.Contains(paths, "interface.kind") || !slices.Contains(paths, "rule.failover_private") ||
-		!slices.Contains(paths, "upstream.bind_private") || !slices.Contains(paths, "upstream.failover_private") {
+		!slices.Contains(paths, "upstream.bind_private") || !slices.Contains(paths, "upstream.failover_private") ||
+		!slices.Contains(paths, "proxy.interface_recheck_max") {
 		t.Fatalf("schema paths: %q", paths)
 	}
 	controls := map[string][]string{}

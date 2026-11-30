@@ -420,6 +420,7 @@ overview and live pages ([0005 D9][d5-9]).
 | `upstream_state` | `upstream`, `state` = `up`, `down`, `probing`; a 0/1 gauge that is 1 for the upstream's current state and 0 for the others. The state's start time and the last error are reported with the status ([0003 D8][d3-8]) |
 | `interface_state` | `interface`, `state` = `online`, `demoted`, `offline`; a 0/1 gauge like `upstream_state` ([0008 D15][d8-15]) |
 | `interface_bytes_total` | `interface`, `direction` = `up`, `down`; the bytes of each decision whose `interface` field is not empty |
+| `interface_rechecks_total` | `interface`, `result` = `connected`, `failed`, `inconclusive`; the recorded rechecks of demoted interfaces ([0012 D10][d12-10]) |
 | `stats_write_errors_total`, `stats_folded_total` | — (M2, [0005 D4][d5-4]) |
 
 `connections_total` and `connections_active` count only accepted
@@ -541,6 +542,10 @@ func (p *Policy) Decide(t authority.Authority, k Kind, s SourceClass, lookup Loo
 The handler stores the decision in the request context, so the direct
 transport's dial function applies the matching address policy and uses
 the decision lookup's result without a second lookup ([0010 D5][d10-5]).
+It also stores the decision id there with `netx.WithDecisionID` before
+any dial, for `CONNECT`, plain HTTP, and upgrades, direct and upstream,
+so that the recheck lines a dial starts name the decision
+([0012 D10][d12-10]).
 `proxy.New(cfg, deps)` takes the listeners as `net.Listener` values, so
 tests can supply listeners that report chosen remote addresses
 ([0007 D4][d7-4]).

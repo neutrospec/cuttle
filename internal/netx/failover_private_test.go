@@ -88,7 +88,7 @@ func TestDialPlanRouteFirst(t *testing.T) {
 
 	t.Run("demoted route interface", func(t *testing.T) {
 		m := testMonitor(t, nil)
-		m.Report([]iface.Tried{{Interface: "eth-b", Result: iface.ResultTimeout}, {Interface: "eth-a", Result: iface.ResultConnected}}, "eth-a")
+		m.Report([]iface.Tried{{Interface: "eth-b", Result: iface.ResultTimeout}, {Interface: "eth-a", Result: iface.ResultConnected}}, "eth-a", "")
 		p := iface.BuildPlan(all, m.PlanState, []iface.PlanAddr{rb("10.20.0.5:443", 8)})
 		check(t, p, "eth-b,eth-a,wifi", "eth-a=10.20.0.5 wifi=10.20.0.5 eth-b=10.20.0.5")
 		if !p.Demoted["eth-b"] {

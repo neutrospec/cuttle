@@ -34,12 +34,31 @@ const (
 
 var displayStates = [...]string{StateOnline, StateDemoted, StateOffline}
 
-// Causes that end a demotion (design 0008 D9).
+// Causes that end a demotion (design 0012 D7). A demotion never expires.
 const (
-	CauseExpired      = "expired"
-	CauseStateChanged = "state_changed"
-	CauseConnected    = "connected"
+	// CauseRechecked: a recheck through the interface connected.
+	CauseRechecked = "rechecked"
+	// CauseConnected: a connection through the interface succeeded in a
+	// plan.
+	CauseConnected = "connected"
+	// CauseDisabled: a start or reload with interface_demotion = "0s".
+	CauseDisabled = "disabled"
 )
+
+// Results of a recheck (design 0012 D8). RecheckCanceled is release-only:
+// a recheck that shutdown or the end of the monitor's run canceled
+// releases its reservation and records nothing, so the interface stays
+// due (OI-0006 AV-R2).
+const (
+	RecheckConnected    = "connected"
+	RecheckFailed       = "failed"
+	RecheckInconclusive = "inconclusive"
+	RecheckCanceled     = "canceled"
+)
+
+// DefaultRecheckMax is the default of proxy.interface_recheck_max, the
+// longest interval between rechecks (design 0012 D9).
+const DefaultRecheckMax = 5 * time.Minute
 
 // Timers schedules the monitor's re-reads. RealTimers uses time.AfterFunc;
 // tests inject a timer they advance (design 0007 D3).
@@ -62,16 +81,17 @@ type Options struct {
 	Source Source
 	Logger *slog.Logger
 	Live   *stats.Live
-	// Clock times state changes and demotion; nil means time.Now.
+	// Clock times state changes, demotions, and recheck due times; nil
+	// means time.Now.
 	Clock  func() time.Time
 	Timers Timers // nil means RealTimers
 	// SelfChanged is called after each successful re-read, so the self
 	// address class follows new addresses (design 0008 D5).
 	SelfChanged func()
 	// Reconnect is called, outside the monitor's lock, when an interface
-	// comes online and when its demotion ends with cause state_changed or
-	// connected, so the transports whose lists hold it close their idle
-	// connections (design 0008 D12).
+	// comes online while it is not demoted and when its demotion ends,
+	// with any cause, so the transports whose lists hold it close their
+	// idle connections (design 0008 D12, 0012 D5).
 	Reconnect func(name string)
 }
 
@@ -82,38 +102,74 @@ var ErrNoSource = errors.New("interface definitions need an interface source")
 // Monitor keeps the state of the configured interfaces: it reads the
 // table at start, at every reload, after notices and bound-dial failures
 // that show a stale table, and every SafetyInterval; it logs transitions,
-// publishes the interface_state gauge, and remembers demotions (design
-// 0008 D3-D5, D9, D15). It runs only while definitions exist.
+// publishes the interface_state gauge, and keeps demotions and their
+// recheck schedule (design 0008 D3-D5, D15, 0012 D7-D10). It runs only
+// while definitions exist.
 type Monitor struct {
 	opt Options
 
 	// readMu serializes re-reads, so their results apply in order.
 	readMu sync.Mutex
 
-	mu       sync.Mutex
-	defs     []Def
-	entries  map[string]*entry
-	demotion time.Duration
-	table    []Link
-	readable bool // the table was read successfully at least once
-	failing  bool // in a run of failed re-reads
-	running  bool
+	mu         sync.Mutex
+	defs       []Def
+	entries    map[string]*entry
+	demotion   time.Duration // proxy.interface_demotion, the base interval
+	recheckMax time.Duration // proxy.interface_recheck_max
+	table      []Link
+	readable   bool // the table was read successfully at least once
+	failing    bool // in a run of failed re-reads
+	running    bool
+	// ctx is the current run's context, canceled when the run ends; the
+	// rechecks of the run run under it (OI-0006 AV-R2).
+	ctx      context.Context
 	cancel   context.CancelFunc
 	gen      int // changes when the monitor stops, so stale timers do nothing
 	pending  bool
 	stopDeb  func() bool
 	stopSafe func() bool
+	// recheckHook is called after every EndRecheck, for tests.
+	recheckHook func(name, result string, recorded bool)
 }
 
 // entry is the state of one definition.
 type entry struct {
-	def   Def
-	m     Match
-	since time.Time // start of the displayed state
-	// until is the end of a demotion, zero when not demoted.
-	until    time.Time
-	identity string // the D3 identity condition last logged
+	def      Def
+	m        Match
+	since    time.Time // start of the displayed state
+	identity string    // the D3 identity condition last logged
+
+	// A demotion (design 0012 D7, D9) lasts from demotedAt until it ends
+	// with a cause; it never expires. The interface is due for a recheck
+	// from due on while it is online; interval is the current recheck
+	// interval and failed counts the failed rechecks of this demotion.
+	demoted   bool
+	demotedAt time.Time
+	interval  time.Duration
+	due       time.Time
+	failed    int
+	// rechecking is set while a recheck holds the interface's one
+	// reservation (design 0012 D8).
+	rechecking bool
+	// demGen changes at every demotion and at every end of one, rowGen
+	// at every change of the matched row; recheck tokens compare them.
+	demGen, rowGen uint64
 }
+
+// RecheckToken ties a recheck to the definition entry, the demotion, and
+// the row it started under (design 0012 D8). The zero token is never
+// valid.
+type RecheckToken struct {
+	e        *entry
+	dem, row uint64
+}
+
+// canceled is the context of a monitor that is not running.
+var canceled = func() context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	return ctx
+}()
 
 // NewMonitor returns a monitor without definitions.
 func NewMonitor(opt Options) *Monitor {
@@ -129,7 +185,7 @@ func NewMonitor(opt Options) *Monitor {
 	if opt.Timers == nil {
 		opt.Timers = RealTimers{}
 	}
-	return &Monitor{opt: opt, entries: map[string]*entry{}}
+	return &Monitor{opt: opt, entries: map[string]*entry{}, ctx: canceled}
 }
 
 // Check reports whether Configure would accept defs.
@@ -140,14 +196,20 @@ func (m *Monitor) Check(defs []Def) error {
 	return nil
 }
 
-// Configure applies the definitions of a configuration, at start and at
-// every reload, before the new snapshot is used (design 0008 D14). The
-// first definition starts the monitor: Watch is called before the table is
-// read, so no change falls between them. With definitions already in
-// place the table is read again. A definition whose mac, device, and kind
-// are unchanged keeps its state, since time, and demotion. Removing the
-// last definition ends the Watch call's context.
-func (m *Monitor) Configure(defs []Def, demotion time.Duration) error {
+// Configure applies the definitions and the demotion timings of a
+// configuration, at start and at every reload, before the new snapshot is
+// used (design 0008 D14, 0012 D9). demotion is proxy.interface_demotion,
+// the base recheck interval, and 0 disables demotion; recheckMax is
+// proxy.interface_recheck_max. The first definition starts the monitor:
+// Watch is called before the table is read, so no change falls between
+// them. With definitions already in place the table is read again. A
+// definition whose mac, device, and kind are unchanged keeps its state,
+// since time, demotion, recheck interval, due time, and failed count; a
+// reload clamps the interval to the effective cap and the due time to no
+// later than now plus that interval. demotion 0 ends every demotion with
+// cause disabled. Removing the last definition ends the run, its Watch
+// call's context, and its rechecks.
+func (m *Monitor) Configure(defs []Def, demotion, recheckMax time.Duration) error {
 	if err := m.Check(defs); err != nil {
 		return err
 	}
@@ -157,7 +219,7 @@ func (m *Monitor) Configure(defs []Def, demotion time.Duration) error {
 		for name := range m.entries {
 			m.deleteGaugesLocked(name)
 		}
-		m.defs, m.entries, m.demotion = nil, map[string]*entry{}, demotion
+		m.defs, m.entries, m.demotion, m.recheckMax = nil, map[string]*entry{}, demotion, recheckMax
 		// A later first definition starts from a fresh read, as at start.
 		m.table, m.readable, m.failing = nil, false, false
 		m.mu.Unlock()
@@ -166,7 +228,7 @@ func (m *Monitor) Configure(defs []Def, demotion time.Duration) error {
 	start := !m.running
 	if start {
 		ctx, cancel := context.WithCancel(context.Background())
-		m.running, m.cancel = true, cancel
+		m.running, m.ctx, m.cancel = true, ctx, cancel
 		ch := m.opt.Source.Watch(ctx)
 		go func() {
 			for range ch {
@@ -182,11 +244,19 @@ func (m *Monitor) Configure(defs []Def, demotion time.Duration) error {
 	var after []func()
 	m.applyReadLocked(links, err, start, &after)
 	now := m.opt.Clock()
+	m.demotion, m.recheckMax = demotion, recheckMax
 	next := make(map[string]*entry, len(defs))
 	for _, d := range defs {
 		if e := m.entries[d.Name]; e != nil && e.def.Same(d) {
 			e.def = d
 			m.updateLocked(e, now, &after)
+			if e.demoted {
+				if demotion <= 0 {
+					m.restoreLocked(e, now, CauseDisabled, "", &after)
+				} else {
+					m.clampLocked(e, now)
+				}
+			}
 			next[d.Name] = e
 			continue
 		}
@@ -201,9 +271,9 @@ func (m *Monitor) Configure(defs []Def, demotion time.Duration) error {
 			m.deleteGaugesLocked(name)
 		}
 	}
-	m.defs, m.entries, m.demotion = defs, next, demotion
+	m.defs, m.entries = defs, next
 	for _, e := range m.entries {
-		m.publishLocked(e, now)
+		m.publishLocked(e)
 	}
 	if start {
 		m.armSafetyLocked()
@@ -214,8 +284,8 @@ func (m *Monitor) Configure(defs []Def, demotion time.Duration) error {
 	return nil
 }
 
-// Stop ends the Watch call and the timers. The proxy calls it at
-// shutdown.
+// Stop ends the run: its Watch call, its timers, and its rechecks. The
+// proxy calls it at shutdown.
 func (m *Monitor) Stop() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -237,6 +307,16 @@ func (m *Monitor) stopLocked() {
 		m.stopSafe()
 		m.stopSafe = nil
 	}
+}
+
+// Context returns the current run's context, which is canceled when the
+// run ends: at shutdown, or when a reload removes the last definition. A
+// monitor that is not running returns a canceled context. Rechecks run
+// under it (design 0012 D8, OI-0006 AV-R2).
+func (m *Monitor) Context() context.Context {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.ctx
 }
 
 func run(fs []func()) {
@@ -285,8 +365,9 @@ func (m *Monitor) armSafetyLocked() {
 	})
 }
 
-// StaleTable schedules a re-read after a bound dial failed with ENXIO,
-// EADDRNOTAVAIL, or ENETDOWN, sharing the notice window (design 0008 D5).
+// StaleTable schedules a re-read after a bound dial or a recheck failed
+// with ENXIO, EADDRNOTAVAIL, or ENETDOWN, sharing the notice window
+// (design 0008 D5, 0012 D8).
 func (m *Monitor) StaleTable() { m.notice() }
 
 // reread reads the table and applies it, unless the monitor stopped since
@@ -341,7 +422,10 @@ func (m *Monitor) applyReadLocked(links []Link, err error, start bool, after *[]
 }
 
 // updateLocked evaluates one definition against the current table and
-// handles its transitions.
+// handles its transitions. A change of the matched row of a demoted
+// interface keeps the demotion, makes the interface due at once, and
+// resets its interval to the base (design 0012 D7); coming online while
+// demoted closes no idle connection (D5).
 func (m *Monitor) updateLocked(e *entry, now time.Time, after *[]func()) {
 	old := e.m
 	e.m = Evaluate(e.def, m.table, m.readable)
@@ -359,25 +443,41 @@ func (m *Monitor) updateLocked(e *entry, now time.Time, after *[]func()) {
 		m.opt.Logger.Info("interface online", "interface", name, "device", e.m.Link.Device,
 			"families", e.m.Families.String(), "offline_for", logx.Duration(now.Sub(e.since)))
 		e.since = now
-		reconnect = true
+		reconnect = !e.demoted
 	}
 	m.identityLocked(e)
-	if !e.until.IsZero() && rowChanged(old, e.m) {
-		m.restoreLocked(e, now, CauseStateChanged)
-		reconnect = true
+	if rowChanged(old, e.m) {
+		e.rowGen++
+		if e.demoted {
+			e.interval, e.due = m.demotion, now
+		}
 	}
-	m.publishLocked(e, now)
-	if reconnect && m.opt.Reconnect != nil {
-		f := m.opt.Reconnect
-		*after = append(*after, func() { f(name) })
+	m.publishLocked(e)
+	if reconnect {
+		m.reconnectLocked(e, after)
 	}
 }
 
-// rowChanged reports a change of the matched row that ends a demotion:
-// its index, device, families, or reason (design 0008 D9).
+// rowChanged reports a change of the matched row: its index, device,
+// online state, reason, families, or usable addresses (design 0012 D7).
+// The usable addresses count so that a new lease makes a demoted
+// interface due.
 func rowChanged(a, b Match) bool {
 	return a.Online != b.Online || a.Reason != b.Reason || a.Families != b.Families ||
-		a.Link.Index != b.Link.Index || a.Link.Device != b.Link.Device
+		a.Link.Index != b.Link.Index || a.Link.Device != b.Link.Device || !slices.Equal(usable(a.Link), usable(b.Link))
+}
+
+// usable returns the usable addresses of a row in a fixed order, so that a
+// reordered read compares equal.
+func usable(l Link) []netip.Addr {
+	var out []netip.Addr
+	for _, a := range l.Addrs {
+		if Usable(a) {
+			out = append(out, a.Unmap().WithZone(""))
+		}
+	}
+	slices.SortFunc(out, func(x, y netip.Addr) int { return x.Compare(y) })
+	return slices.Compact(out)
 }
 
 // logStateLocked writes the info line that gives a definition's state when
@@ -426,39 +526,76 @@ func (m *Monitor) identityLocked(e *entry) {
 	}
 }
 
-// displayLocked returns the displayed state, ending an expired demotion
-// first: expiry is observed at the next read that looks at the interface
-// (design 0008 D9).
-func (m *Monitor) displayLocked(e *entry, now time.Time) string {
-	if !e.until.IsZero() && !now.Before(e.until) {
-		m.restoreLocked(e, now, CauseExpired)
-		m.publishLocked(e, now)
-	}
+// displayLocked returns the displayed state. A demotion has no expiry, so
+// reading the state never changes it (design 0012 D7).
+func displayLocked(e *entry) string {
 	switch {
 	case !e.m.Online:
 		return StateOffline
-	case !e.until.IsZero():
+	case e.demoted:
 		return StateDemoted
 	}
 	return StateOnline
 }
 
-func (m *Monitor) restoreLocked(e *entry, now time.Time, cause string) {
-	e.until = time.Time{}
-	e.since = now
-	m.opt.Logger.Info("interface restored", "interface", e.def.Name, "cause", cause)
+// dueLocked reports whether a demoted interface is online and its due
+// time has come (design 0012 D7, D8).
+func dueLocked(e *entry, now time.Time) bool {
+	return e.demoted && e.m.Online && !now.Before(e.due)
+}
+
+// capLocked is the effective recheck cap: the larger of
+// interface_recheck_max and interface_demotion (design 0012 D9).
+func (m *Monitor) capLocked() time.Duration {
+	c := m.recheckMax
+	if c <= 0 {
+		c = DefaultRecheckMax
+	}
+	return max(c, m.demotion)
+}
+
+// clampLocked applies a reload's cap to a kept demotion: the interval to
+// the effective cap, and the due time to no later than now plus that
+// interval, so a lowered cap takes effect at once (design 0012 D9).
+func (m *Monitor) clampLocked(e *entry, now time.Time) {
+	e.interval = min(e.interval, m.capLocked())
+	if limit := now.Add(e.interval); e.due.After(limit) {
+		e.due = limit
+	}
+}
+
+// restoreLocked ends a demotion with cause: it resets the recheck
+// schedule for the next demotion, makes a recheck in flight stale, logs
+// the end with the dial's id when one is given, and closes the idle
+// connections of the transports whose lists hold the interface (design
+// 0012 D5, D7, D10).
+func (m *Monitor) restoreLocked(e *entry, now time.Time, cause, id string, after *[]func()) {
+	attrs := []any{"interface", e.def.Name, "cause", cause, "demoted_for", logx.Duration(now.Sub(e.demotedAt))}
+	if id != "" {
+		attrs = append(attrs, "id", id)
+	}
+	e.demoted, e.demotedAt, e.interval, e.due, e.failed = false, time.Time{}, 0, time.Time{}, 0
+	e.demGen++
+	if e.m.Online {
+		e.since = now
+	}
+	m.opt.Logger.Info("interface restored", attrs...)
+	m.publishLocked(e)
+	m.reconnectLocked(e, after)
+}
+
+// reconnectLocked queues the Reconnect call for the interface.
+func (m *Monitor) reconnectLocked(e *entry, after *[]func()) {
+	if f := m.opt.Reconnect; f != nil {
+		name := e.def.Name
+		*after = append(*after, func() { f(name) })
+	}
 }
 
 // publishLocked sets the interface_state gauge: 1 for the displayed state
 // and 0 for the others.
-func (m *Monitor) publishLocked(e *entry, now time.Time) {
-	state := StateOffline
-	if e.m.Online {
-		state = StateOnline
-		if !e.until.IsZero() {
-			state = StateDemoted
-		}
-	}
+func (m *Monitor) publishLocked(e *entry) {
+	state := displayLocked(e)
 	for _, s := range displayStates {
 		v := int64(0)
 		if s == state {
@@ -489,20 +626,21 @@ func (m *Monitor) PlanState(name string) PlanState {
 	if e == nil {
 		return PlanState{Reason: ReasonAbsent}
 	}
-	state := m.displayLocked(e, m.opt.Clock())
 	return PlanState{
 		Online:   e.m.Online,
 		Reason:   e.m.Reason,
 		Families: e.m.Families,
 		Index:    e.m.Link.Index,
-		Demoted:  state == StateDemoted,
+		Demoted:  displayLocked(e) == StateDemoted,
+		Due:      dueLocked(e, m.opt.Clock()),
 	}
 }
 
-// Report records the outcome of a dial (design 0008 D9): when a bound
-// group connected, every interface that failed over before it is demoted,
-// and a demotion of the carrying interface ends with cause connected.
-func (m *Monitor) Report(tried []Tried, carried string) {
+// Report records the outcome of a dial (design 0008 D9, 0012 D7): when a
+// bound group connected, every interface that failed over before it is
+// demoted, and a demotion of the carrying interface ends with cause
+// connected. id is the decision id of the dial, for the restored line.
+func (m *Monitor) Report(tried []Tried, carried, id string) {
 	if carried == "" {
 		return
 	}
@@ -518,13 +656,8 @@ func (m *Monitor) Report(tried []Tried, carried string) {
 		case ResultTimeout, ResultUnreachable:
 			m.demoteLocked(e, now, t.Result)
 		case ResultConnected:
-			if !e.until.IsZero() {
-				m.restoreLocked(e, now, CauseConnected)
-				m.publishLocked(e, now)
-				if f := m.opt.Reconnect; f != nil {
-					name := e.def.Name
-					after = append(after, func() { f(name) })
-				}
+			if e.demoted {
+				m.restoreLocked(e, now, CauseConnected, id, &after)
 			}
 		}
 	}
@@ -532,26 +665,94 @@ func (m *Monitor) Report(tried []Tried, carried string) {
 	run(after)
 }
 
-// demoteLocked puts an interface behind the others for the demotion
-// period. Concurrent dials that demote it write one line.
+// demoteLocked puts an interface behind the others until a recheck or a
+// connection shows that it carries traffic again; it becomes due one base
+// interval later (design 0012 D7, D9). A trigger on an interface that is
+// already demoted changes nothing, so concurrent dials that demote it
+// write one line.
 func (m *Monitor) demoteLocked(e *entry, now time.Time, reason string) {
-	if m.demotion <= 0 || !e.m.Online {
+	if m.demotion <= 0 || !e.m.Online || e.demoted {
 		return
 	}
-	// A demotion that expired unobserved ends first, so its restored line
-	// comes before the next demoted line.
-	if !e.until.IsZero() && !now.Before(e.until) {
-		m.restoreLocked(e, now, CauseExpired)
-	}
-	already := !e.until.IsZero() && now.Before(e.until)
-	e.until = now.Add(m.demotion)
-	if already {
-		return
-	}
+	e.demoted, e.demotedAt, e.interval, e.due, e.failed = true, now, m.demotion, now.Add(m.demotion), 0
+	e.demGen++
 	e.since = now
 	m.opt.Logger.Warn("interface demoted", "interface", e.def.Name, "device", e.m.Link.Device,
-		"reason", reason, "for", m.demotion.String())
-	m.publishLocked(e, now)
+		"reason", reason, "recheck_in", m.demotion.String())
+	m.publishLocked(e)
+}
+
+// BeginRecheck reserves the one recheck of a demoted, online, due
+// interface and returns its token and its current index; ok is false when
+// the interface is not demoted, not online, not due, or already being
+// rechecked, or the monitor is not running (design 0012 D8).
+func (m *Monitor) BeginRecheck(name string) (t RecheckToken, index int, ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e := m.entries[name]
+	if e == nil || !m.running || e.rechecking || !dueLocked(e, m.opt.Clock()) {
+		return RecheckToken{}, 0, false
+	}
+	e.rechecking = true
+	return RecheckToken{e: e, dem: e.demGen, row: e.rowGen}, e.m.Link.Index, true
+}
+
+// EndRecheck releases the reservation and records the result unless the
+// token is stale: a reload replaced the definition's entry, the demotion
+// ended or another began, the row changed since BeginRecheck, or the
+// run ended. A stale result, and RecheckCanceled, change nothing, count
+// nothing, and write no line, so the interface stays due. Connected ends
+// the demotion with cause rechecked; failed doubles the interval up to
+// the cap; inconclusive keeps it; either makes the interface due one
+// interval after now. reason is the failure's reason for the log, and id
+// the decision id of the dial that started the recheck (design 0012 D8,
+// D9, D10).
+func (m *Monitor) EndRecheck(t RecheckToken, result, reason, id string) {
+	e := t.e
+	if e == nil {
+		return
+	}
+	m.mu.Lock()
+	e.rechecking = false
+	name := e.def.Name
+	recorded := result != RecheckCanceled && m.running && m.entries[name] == e &&
+		e.demoted && e.demGen == t.dem && e.rowGen == t.row
+	var after []func()
+	if recorded {
+		now := m.opt.Clock()
+		if result != RecheckConnected && result != RecheckFailed {
+			result = RecheckInconclusive
+		}
+		m.opt.Live.Add(1, stats.InterfaceRechecksTotal, "interface", name, "result", result)
+		switch result {
+		case RecheckConnected:
+			m.restoreLocked(e, now, CauseRechecked, id, &after)
+		case RecheckFailed:
+			e.failed++
+			e.interval = min(2*e.interval, m.capLocked())
+			fallthrough
+		default:
+			e.due = now.Add(e.interval)
+			m.opt.Logger.Info("interface recheck", "interface", name, "device", e.m.Link.Device,
+				"result", result, "reason", reason, "next_in", e.interval.String(), "id", id)
+		}
+	}
+	hook := m.recheckHook
+	m.mu.Unlock()
+	run(after)
+	if hook != nil {
+		hook(name, result, recorded)
+	}
+}
+
+// SetRecheckHook sets a function that EndRecheck calls, after it has
+// released the reservation, with the interface's name, the result, and
+// whether it was recorded. Tests use it to wait for a recheck's end,
+// stale ones included (design 0012 Interfaces).
+func (m *Monitor) SetRecheckHook(f func(name, result string, recorded bool)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.recheckHook = f
 }
 
 // Attribute names the definition whose interface holds the local address
@@ -582,27 +783,35 @@ func (m *Monitor) Attribute(local netip.Addr) string {
 	return owner
 }
 
-// Status is one definition's state for status displays (design 0008 D15).
+// Status is one definition's state for status displays (design 0008 D15,
+// 0012 D10).
 type Status struct {
-	Name         string
-	Device       string
-	State        string // StateOnline, StateDemoted, or StateOffline
-	Reason       string // offline reason; "" otherwise
-	Families     Families
-	Primary      Families
-	Since        time.Time
-	DemotedUntil time.Time // zero unless demoted
+	Name     string
+	Device   string
+	State    string // StateOnline, StateDemoted, or StateOffline
+	Reason   string // offline reason; "" otherwise
+	Families Families
+	Primary  Families
+	// Since is the start of the displayed state; for a demoted interface,
+	// the start of the demotion.
+	Since time.Time
+	// RecheckAt is when a demoted, online interface is or was due for a
+	// recheck; zero otherwise, also while a demoted interface is offline.
+	RecheckAt time.Time
+	// RecheckInterval is the current recheck interval and RechecksFailed
+	// the failed rechecks of the demotion; zero unless demoted.
+	RecheckInterval time.Duration
+	RechecksFailed  int
 }
 
 // Status returns every definition's state in configuration order.
 func (m *Monitor) Status() []Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	now := m.opt.Clock()
 	out := make([]Status, 0, len(m.defs))
 	for _, d := range m.defs {
 		e := m.entries[d.Name]
-		st := Status{Name: d.Name, State: m.displayLocked(e, now), Since: e.since, DemotedUntil: e.until}
+		st := Status{Name: d.Name, State: displayLocked(e), Since: e.since}
 		switch e.m.Reason {
 		case ReasonAbsent, ReasonAmbiguous, ReasonUnknown:
 		default:
@@ -612,6 +821,12 @@ func (m *Monitor) Status() []Status {
 			st.Families, st.Primary = e.m.Families, e.m.Primary
 		} else {
 			st.Reason = e.m.Reason
+		}
+		if e.demoted {
+			st.RecheckInterval, st.RechecksFailed = e.interval, e.failed
+			if e.m.Online {
+				st.Since, st.RecheckAt = e.demotedAt, e.due
+			}
 		}
 		out = append(out, st)
 	}

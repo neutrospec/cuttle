@@ -29,8 +29,43 @@ follow [Semantic Versioning](https://semver.org/).
   interfaces", the rule editor has the second one, and the upstream list
   and the rules chain show their badges. `cuttle explain` and Test a URL
   say how the list places private addresses under the keys.
+- Rechecks of a demoted interface, on macOS: once it is due, the next
+  request that connects through an interface it would have preceded
+  starts one TCP connection through it in the background, to the address
+  and port that the request reached, which writes no byte and is closed
+  at once. A recheck that connects restores the interface; one that fails
+  doubles the wait for the next, from `proxy.interface_demotion` up to
+  the new key `proxy.interface_recheck_max`, default `"5m"`, 1 s–1 h. A
+  refused recheck keeps the interface demoted without lengthening the
+  wait. Each recheck that does not connect logs an `interface recheck`
+  line with the triggering request's decision id, and
+  `interface_rechecks_total` counts them by result
+  ([design 0012 D8, D9](docs/design/0012-private-route-failover-and-rechecks.md#d8-the-recheck)).
+- The admin UI's Proxy page has "Longest recheck interval", and the
+  interface states read "Demoted, recheck in 3 min, every 4 min" or
+  "Demoted, recheck due".
 
 ### Changed
+
+- A demoted interface no longer returns to its place when
+  `proxy.interface_demotion` has passed: it stays last until a recheck or
+  a connection through it succeeds, so requests stop waiting on a dead
+  path every 30 s. A change of the interface's state, such as a new
+  address, makes it due for a recheck at once instead of ending the
+  demotion. `interface_demotion = "0s"` ends every demotion at start and
+  on reload. The `interface restored` line's `cause` is `rechecked`,
+  `connected`, or `disabled`, never `expired` or `state_changed`, and
+  carries `demoted_for` and the decision id; the `interface demoted` line
+  has `recheck_in` instead of `for`. An interface that comes back online
+  while demoted closes no idle connection, and every end of a demotion
+  closes them
+  ([design 0012 D7](docs/design/0012-private-route-failover-and-rechecks.md#d7-demotion-without-expiry-revises-0008-d9)).
+- `cuttle status` and `/v1/status` drop `demoted_until` from each
+  interface and add `recheck_at`, `recheck_interval`, and
+  `rechecks_failed`; the text form shows `demoted, recheck in 3m12s
+  (every 4m0s, 3 failed)` or `recheck due`. A demoted interface's `since`
+  is the start of its demotion. Scripts that read `demoted_until` break
+  ([design 0012 D10](docs/design/0012-private-route-failover-and-rechecks.md#d10-observability)).
 
 - The decision log's `skipped` field lists interfaces in the dial
   order, which differs from the list only when `failover_private` puts
@@ -47,9 +82,12 @@ follow [Semantic Versioning](https://semver.org/).
 ### Upgrading
 
 - 0.3.0 and earlier refuse a file that contains a `failover_private`
-  key, or a `bind_private` key in an `[[upstream]]` table, as an unknown
-  key. Before downgrading, remove every such line from the
-  configuration.
+  key, a `bind_private` key in an `[[upstream]]` table, or
+  `proxy.interface_recheck_max`, as an unknown key. Before downgrading,
+  remove every such line from the configuration.
+- A script that reads `demoted_until` from `/v1/status` or `cuttle status
+  --json` finds no such field: test `state` for `demoted`, and read
+  `recheck_at` for the next recheck.
 
 ## [0.3.0] - 2026-11-29
 

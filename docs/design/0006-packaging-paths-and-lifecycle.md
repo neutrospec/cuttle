@@ -285,7 +285,8 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
  "interfaces": [{"name": "eth-a", "device": "en7", "state": "online",
                  "reason": "", "families": ["ipv4"],
                  "primary": ["ipv4"], "since": "2026-11-25T00:00:00Z",
-                 "demoted_until": ""}],
+                 "recheck_at": "", "recheck_interval": "",
+                 "rechecks_failed": 0}],
  "config": {"path": "/Users/me/.config/cuttle/config.toml",
             "sha256": "9f2c...", "loaded_at": "2026-11-25T00:00:00Z",
             "restart_required": [], "last_reload_error": ""},
@@ -316,7 +317,16 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
   decision-log value of [0008 D15][d8-15]: a configured interface name,
   `other`, or empty. `interfaces` lists the `[[interface]]` definitions in
   configuration order with their state, and is empty without
-  definitions; it never contains a MAC address. `stats` is `enabled`,
+  definitions; it never contains a MAC address. A demoted interface's
+  `since` is the start of its demotion, `recheck_at` when it is or was
+  due for a recheck, `recheck_interval` its current interval as a Go
+  duration, and `rechecks_failed` the failed rechecks of the demotion;
+  these are empty or 0 otherwise, and `recheck_at` is empty while a
+  demoted interface is offline. The text form shows `demoted, recheck in
+  3m12s (every 4m0s, 3 failed)`, or `recheck due` once `recheck_at` has
+  passed ([0012 D10](0012-private-route-failover-and-rechecks.md#d10-observability)).
+  `demoted_until`, which 0.3.0 had, is removed: a demotion has no end
+  time. `stats` is `enabled`,
   or `unavailable` when the database could not be opened, migrated, or
   written at start, with the reason in `stats_error`; the text form
   prints `stats  unavailable: <reason>` ([0005 D4][d5-4]).
@@ -449,8 +459,12 @@ shutdown, and Task Scheduler's End terminate cuttle without a drain.
   Windows has no launchd file: panics and fatal errors also go to
   `crash.log` beside the log (D5), which cuttle never rotates.
 - Levels: `debug` adds tunnel-open and connection events; `info` has
-  decisions, lifecycle events, and interfaces coming online or leaving
-  demotion; `warn` has rejected sources and connection limits, retrying
+  decisions, lifecycle events, interfaces coming online or leaving
+  demotion (`interface restored` with `cause` `rechecked`, `connected`,
+  or `disabled`), and rechecks that do not connect (`interface recheck`
+  with `result`, `reason`, `next_in`, and the triggering decision's
+  `id`, [0012 D10](0012-private-route-failover-and-rechecks.md#d10-observability));
+  `warn` has rejected sources and connection limits, retrying
   listeners, statistics write errors, interfaces going offline or demoted,
   and the interface identity warnings ([0008 D3][d8-3]);
   `error` has failures that stop a component. Rejected-source and limit
