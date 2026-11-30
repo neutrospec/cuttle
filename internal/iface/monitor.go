@@ -128,6 +128,12 @@ type Monitor struct {
 	pending  bool
 	stopDeb  func() bool
 	stopSafe func() bool
+	// rechecking holds the names of the interfaces whose one recheck is
+	// in flight. It is kept by name, not per entry, so that a recheck
+	// started before a reload replaced the definition's entry still holds
+	// the reservation until it ends: at most one recheck per interface in
+	// the whole process (design 0012 D8).
+	rechecking map[string]bool
 	// recheckHook is called after every EndRecheck, for tests.
 	recheckHook func(name, result string, recorded bool)
 }
@@ -148,9 +154,6 @@ type entry struct {
 	interval  time.Duration
 	due       time.Time
 	failed    int
-	// rechecking is set while a recheck holds the interface's one
-	// reservation (design 0012 D8).
-	rechecking bool
 	// demGen changes at every demotion and at every end of one, rowGen
 	// at every change of the matched row; recheck tokens compare them.
 	demGen, rowGen uint64
@@ -161,6 +164,7 @@ type entry struct {
 // valid.
 type RecheckToken struct {
 	e        *entry
+	name     string
 	dem, row uint64
 }
 
@@ -185,7 +189,7 @@ func NewMonitor(opt Options) *Monitor {
 	if opt.Timers == nil {
 		opt.Timers = RealTimers{}
 	}
-	return &Monitor{opt: opt, entries: map[string]*entry{}, ctx: canceled}
+	return &Monitor{opt: opt, entries: map[string]*entry{}, rechecking: map[string]bool{}, ctx: canceled}
 }
 
 // Check reports whether Configure would accept defs.
@@ -685,16 +689,17 @@ func (m *Monitor) demoteLocked(e *entry, now time.Time, reason string) {
 // BeginRecheck reserves the one recheck of a demoted, online, due
 // interface and returns its token and its current index; ok is false when
 // the interface is not demoted, not online, not due, or already being
-// rechecked, or the monitor is not running (design 0012 D8).
+// rechecked, also under an entry that a reload has since replaced, or the
+// monitor is not running (design 0012 D8).
 func (m *Monitor) BeginRecheck(name string) (t RecheckToken, index int, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	e := m.entries[name]
-	if e == nil || !m.running || e.rechecking || !dueLocked(e, m.opt.Clock()) {
+	if e == nil || !m.running || m.rechecking[name] || !dueLocked(e, m.opt.Clock()) {
 		return RecheckToken{}, 0, false
 	}
-	e.rechecking = true
-	return RecheckToken{e: e, dem: e.demGen, row: e.rowGen}, e.m.Link.Index, true
+	m.rechecking[name] = true
+	return RecheckToken{e: e, name: name, dem: e.demGen, row: e.rowGen}, e.m.Link.Index, true
 }
 
 // EndRecheck releases the reservation and records the result unless the
@@ -713,8 +718,8 @@ func (m *Monitor) EndRecheck(t RecheckToken, result, reason, id string) {
 		return
 	}
 	m.mu.Lock()
-	e.rechecking = false
-	name := e.def.Name
+	name := t.name
+	delete(m.rechecking, name)
 	recorded := result != RecheckCanceled && m.running && m.entries[name] == e &&
 		e.demoted && e.demGen == t.dem && e.rowGen == t.row
 	var after []func()

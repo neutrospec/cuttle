@@ -305,9 +305,10 @@ Warnings, printed by `cuttle check` and the settings page:
   effect: the address is not a private literal`), with no warning of its
   own for `failover_private` ([0012 D11][d12-11]);
   `proxy.interface_attempt_timeout` at or above `proxy.connect_timeout`;
-  and, with a list and demotion on, `proxy.interface_recheck_max` below
-  `proxy.interface_demotion` (`is below proxy.interface_demotion, which
-  is used as the cap instead`).
+  and, with a list and demotion on, a `proxy.interface_recheck_max` that
+  the file sets below `proxy.interface_demotion` (`is below
+  proxy.interface_demotion, which is used as the cap instead`); the
+  default cap never gets it.
 
 ### D5. Starter configuration
 

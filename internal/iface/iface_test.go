@@ -921,13 +921,24 @@ func TestDemotionRecheck(t *testing.T) {
 			if err := r.m.Configure(changed, 30*time.Second, 5*time.Minute); err != nil {
 				t.Fatal(err)
 			}
-			r.m.EndRecheck(tok, iface.RecheckFailed, iface.ResultTimeout, "7c07")
 			if s := r.status("eth-a"); s.State != iface.StateOnline || s.RechecksFailed != 0 {
 				t.Errorf("after the reload: %+v", s)
 			}
+			// The new entry is demoted and due while the old entry's
+			// recheck is still in flight: it gets no second recheck until
+			// that one ends (design 0012 D8, "in the whole process").
+			demote(r.m, "eth-a")
+			r.at(time.Minute)
+			if st := r.m.PlanState("eth-a"); !st.Demoted || !st.Due {
+				t.Fatalf("new entry not due: %+v", st)
+			}
+			r.begin("eth-a", false)
+			r.m.EndRecheck(tok, iface.RecheckFailed, iface.ResultTimeout, "7c07")
 			if n := r.count("eth-a", iface.RecheckFailed); n != 0 || strings.Contains(r.logs(), "interface recheck") {
 				t.Errorf("a stale result counted %d:\n%s", n, r.logs())
 			}
+			r.wantSchedule("eth-a", "due 1m0s every 30s failed 0")
+			r.begin("eth-a", true)
 		})
 	})
 

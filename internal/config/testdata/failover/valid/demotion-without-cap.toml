@@ -1,0 +1,9 @@
+name = "cuttle-test"
+[proxy]
+default = "direct"
+interfaces = ["eth-a"]
+interface_demotion = "6m"
+
+[[interface]]
+name = "eth-a"
+mac = "00:00:5e:00:53:0a"

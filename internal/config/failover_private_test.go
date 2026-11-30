@@ -26,8 +26,9 @@ import (
 // a private literal without bind_private, none for a private literal with
 // it; the "has no interfaces" warning for a public literal and a name but
 // not for a private or loopback literal; and interface_recheck_max = 10s
-// with interface_demotion = 30s, which is not shown without a list or
-// with demotion off. With the Windows platform, bind_private and
+// with interface_demotion = 30s, which is not shown without a list,
+// with demotion off, or for a file that does not set the cap, such as one
+// with interface_demotion = 6m alone. With the Windows platform, bind_private and
 // failover_private on an upstream and failover_private on a rule, each
 // false, get the one 0011 D9 error and nothing else, and
 // interface_recheck_max none. The canonical form writes the keys after
@@ -103,6 +104,12 @@ func TestConfigFailoverPrivate(t *testing.T) {
 		if c == nil || len(r.Warnings) != 0 || c.Proxy.InterfaceRecheckMax != 10*time.Second {
 			t.Errorf("cap below the base without effect: %v %v\n%s", r.Errors, r.Warnings, text)
 		}
+	}
+	// A file that sets a demotion above the 5m default and no cap, as a
+	// 0.3.0 file may, gets no warning about the key it does not have.
+	if c, r := ParseFor(data0(t, "testdata/failover/valid/demotion-without-cap.toml"), "demotion-without-cap.toml", sysx.Darwin); c == nil ||
+		len(r.Errors)+len(r.Warnings) != 0 || c.Proxy.InterfaceDemotion != 6*time.Minute || c.Proxy.InterfaceRecheckMax != 5*time.Minute {
+		t.Errorf("demotion 6m without a cap: errors %v, warnings %v", r.Errors, r.Warnings)
 	}
 
 	// Windows: each key, whatever its value, gets the one D9 error;

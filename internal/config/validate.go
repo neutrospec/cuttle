@@ -170,6 +170,10 @@ type validator struct {
 	upstreamListed []bool
 	ruleListed     []bool
 	defined        map[string]bool
+	// recheckMaxSet reports that the file sets
+	// proxy.interface_recheck_max, so that its warning is never about
+	// the default (design 0012 D11).
+	recheckMaxSet bool
 }
 
 // patternIdx holds the written indexes of a rule's accepted hosts,
@@ -654,6 +658,7 @@ func (v *validator) proxy(raw map[string]any, c *Config, upstreams map[string]bo
 	// Valid on every platform; without interface selection it has no
 	// effect, like the two timings above (design 0012 D14).
 	p.InterfaceRecheckMax = v.duration(pm, "proxy", "interface_recheck_max", p.InterfaceRecheckMax, time.Second, time.Hour, false)
+	_, v.recheckMaxSet = pm["interface_recheck_max"]
 
 	if rm, ok := v.table(pm, "proxy", "remote"); ok {
 		base := "proxy.remote"
@@ -1455,7 +1460,9 @@ func (v *validator) interfaceWarnings(c *Config) {
 	if anyList && c.Proxy.InterfaceAttemptTimeout >= c.Proxy.ConnectTimeout {
 		v.warnf("proxy.interface_attempt_timeout", "is at or above proxy.connect_timeout, so a timeout never moves to the next interface")
 	}
-	if anyList && c.Proxy.InterfaceDemotion > 0 && c.Proxy.InterfaceRecheckMax < c.Proxy.InterfaceDemotion {
+	// Only a cap the file sets: a 0.3.0 file with a long demotion and no
+	// cap gets no warning about a key it does not have.
+	if anyList && v.recheckMaxSet && c.Proxy.InterfaceDemotion > 0 && c.Proxy.InterfaceRecheckMax < c.Proxy.InterfaceDemotion {
 		v.warnf("proxy.interface_recheck_max", "is below proxy.interface_demotion, which is used as the cap instead")
 	}
 }

@@ -332,9 +332,10 @@ Validation warnings:
   a timeout then never fails over. The warning appears only when
   `proxy.interfaces`, a rule, or an upstream has a list, because the key
   changes nothing otherwise.
-- `proxy.interface_recheck_max` below `proxy.interface_demotion`, with a
-  list and demotion on: the base interval is the cap instead
-  ([0012 D11][d12-11]).
+- `proxy.interface_recheck_max` set in the file below
+  `proxy.interface_demotion`, with a list and demotion on: the base
+  interval is the cap instead ([0012 D11][d12-11]). The default cap
+  never gets the warning.
 
 No message about an `[[interface]]` key or an `interfaces` list repeats
 the value it is about. Messages name the key path, the line, and the rule

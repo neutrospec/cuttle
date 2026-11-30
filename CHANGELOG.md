@@ -66,7 +66,6 @@ follow [Semantic Versioning](https://semver.org/).
   (every 4m0s, 3 failed)` or `recheck due`. A demoted interface's `since`
   is the start of its demotion. Scripts that read `demoted_until` break
   ([design 0012 D10](docs/design/0012-private-route-failover-and-rechecks.md#d10-observability)).
-
 - The decision log's `skipped` field lists interfaces in the dial
   order, which differs from the list only when `failover_private` puts
   a route's interface first.
