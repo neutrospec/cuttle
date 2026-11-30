@@ -41,6 +41,22 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0047 — v0.4.0 release preparation
+
+- Milestone: none (design 0012; the user chose on 2026-12-01 to release
+  it as 0.4.0, macOS first, with the Windows draft waiting for the
+  outside tester under 0011 D15)
+- Status: implement
+- Iteration: 1/3
+- Workers: docs, on its own branch
+- Base: the commit that opens this task
+- Candidate: none
+- Evidence: none
+- Findings: none
+- Next action: docs — turn Unreleased into the 0.4.0 section, check it
+  and the README against the code, and run T0, T1, and the release
+  notes
+
 ### TASK-0043 — Publish v0.3.0
 
 - Milestone: M5 (first Windows release, with design 0010's keys)
