@@ -35,13 +35,21 @@ follow [Semantic Versioning](https://semver.org/).
 - The decision log's `skipped` field lists interfaces in the dial
   order, which differs from the list only when `failover_private` puts
   a route's interface first.
-- `cuttle check` gives a list on an upstream at a loopback literal and
-  at a private literal separate warnings, the latter only without
-  `bind_private`, and no longer warns that an upstream at a loopback or
-  private literal has no interfaces while `proxy.interfaces` is set.
+- `cuttle check` gives a list on an upstream at a loopback literal, at
+  a private literal, and at a link-local or reserved literal separate
+  warnings, the private one only without `bind_private`, and no longer
+  warns that an upstream at a loopback or private literal has no
+  interfaces while `proxy.interfaces` is set.
 - On Windows, `bind_private` and `failover_private` on an upstream and
   `failover_private` on a rule are configuration errors, like every other
   key that selects interfaces.
+
+### Upgrading
+
+- 0.3.0 and earlier refuse a file that contains a `failover_private`
+  key, or a `bind_private` key in an `[[upstream]]` table, as an unknown
+  key. Before downgrading, remove every such line from the
+  configuration.
 
 ## [0.3.0] - 2026-11-29
 
