@@ -46,10 +46,12 @@ A closed task becomes one line under Closed:
 - Milestone: none (follow-up of design 0010; the release that carries it
   is decided at approval)
 - Status: design
-- Iteration: 1/3
-- Workers: designer, on its own branch
-- Base: `0a5a6ae`
-- Candidate: none
+- Iteration: 2/3
+- Workers: designer on `t3/private-upstream-interface-failover`
+- Base: `0c73971`
+- Candidate: `5c19bd0`, tree `67e38c1`: design 0012 (Proposed), "Private-route
+  failover and demotion rechecks"; the `.env` pattern scan of the
+  commit is clean
 - Evidence: the outage of 2026-11-30 on the user's gateway. The office
   Ethernet kept its link while its router stopped answering ARP. Direct
   dials to public addresses, and the default-routed private addresses
@@ -68,9 +70,22 @@ A closed task becomes one line under Closed:
   traffic" decision). Requests go straight to the next listed interface,
   a side trial to a destination a request is dialing checks the demoted
   interface, and the interval between trials doubles up to a cap
-- Findings: none
-- Next action: designer — propose the design record, with acceptance
-  criteria, on its own branch
+- Findings: the iteration 1 review of `5c19bd0` required changes. F1
+  (major): a reload that disables demotion makes a demotion permanent;
+  F2 (medium): recheck targets wider than their evidence; F3–F6 and F8
+  (minor): stale recheck results, the partial path cycle, 0003's "no
+  probes" text, device check safety, the failover target network; F7
+  and F9 (nits). All go to design. Step 1 of the device check ran
+  read-only on the gateway for the egress proxy: B1 and B2 hold on the
+  real routes
+- User decisions on 2026-12-01: route-first binding gets its own key,
+  separate from `bind_private`, so existing `bind_private` rules keep
+  today's behavior; the partial path cycle is documented, not damped;
+  `proxy.interface_recheck_max` defaults to 5 min (1 s to 1 h); the
+  optional `sudo` steps of the device check wait for consent at run
+  time; a state change resets the interval and makes a recheck due
+- Next action: designer — fix F1–F9 with the user decisions in a new
+  commit on `5c19bd0`
 
 ### TASK-0043 — Publish v0.3.0
 
