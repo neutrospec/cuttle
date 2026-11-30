@@ -1126,10 +1126,15 @@ Move resolved items to Closed with their resolving commit or evidence.
     default cap, the error comes with a second warning that describes the
     5 min default as the cap. Set the "key is set" flag only when the
     value parses (`internal/config/validate.go`).
+  - AX-R1 (from the TASK-0047 review, nit, docs): the ROADMAP M1.5 "Done
+    when" text still says an interface is "demoted for 30 s in every
+    list" and that upstreams bind only their public addresses; design
+    0012 revised both. Mark the row as the M1.5 criteria of its time, or
+    point it to 0012.
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
-  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, and AW-R1) in the
+  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, and AX-R1) in the
   briefs of the stages they affect; the producer closes each item with
   the commit that settles it. TASK-0046 settled AV-R1, AV-R2, and AV-R5;
   TASK-0045 settled V12, AJ-R4, AL-R1,

@@ -41,22 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0047 — v0.4.0 release preparation
-
-- Milestone: none (design 0012; the user chose on 2026-12-01 to release
-  it as 0.4.0, macOS first, with the Windows draft waiting for the
-  outside tester under 0011 D15)
-- Status: implement
-- Iteration: 1/3
-- Workers: docs, on its own branch
-- Base: the commit that opens this task
-- Candidate: none
-- Evidence: none
-- Findings: none
-- Next action: docs — turn Unreleased into the 0.4.0 section, check it
-  and the README against the code, and run T0, T1, and the release
-  notes
-
 ### TASK-0043 — Publish v0.3.0
 
 - Milestone: M5 (first Windows release, with design 0010's keys)
@@ -123,6 +107,12 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0047 — v0.4.0 release preparation — landed `65fc335` and
+  `6822642` (fast-forward) and `0d219df` (the review's four wording
+  findings fixed at landing), gates: T0 T1 @ `1d61820`, run on the
+  landed tree, with `tools/release notes 0.4.0` exiting 0 and its 9
+  links at `v0.4.0`; the review approved `6822642`; iteration 1 of 3;
+  follow-up AX-R1 in OI-0006
 - TASK-0046 — Design 0012 stage B: demotion rechecks — landed `7b6db81`
   and `b3db205` (cherry-picked from `6d23041` and `008c0cc`), gates: T0
   T1 @ `7a0108c`, T2 @ `09f90e6`, which the re-check judged still valid
