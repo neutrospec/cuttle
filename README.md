@@ -26,8 +26,11 @@ ordered rules on host name, domain, IP prefix, looked-up address, and port:
   it names.
 - On macOS, where connection costs differ, cuttle can choose the network
   interface of each connection: named Wi-Fi, Ethernet, or tethered-phone
-  interfaces in priority order, with per-rule lists that pin a
-  destination to one of them.
+  interfaces in priority order, with per-rule and per-upstream lists that
+  pin a destination to some of them. A connection that fails on one
+  interface moves to the next, private addresses too where a rule or an
+  upstream opts in, and an interface that failed stays last until a
+  background recheck finds that it works again.
 - Live counters, a decision log, hourly per-domain statistics in SQLite, and
   a password-protected admin UI on loopback show where traffic went. The
   admin UI also edits the whole configuration and shows each change for
@@ -88,7 +91,8 @@ Logs:
 
 After an upgrade, check the configuration before restarting the service,
 because a new version can refuse a file that the old one accepted; the
-[changelog](CHANGELOG.md) lists such changes under "Upgrading":
+[changelog](CHANGELOG.md) lists such changes, and other changes that an
+upgrade brings, under "Upgrading":
 
 ```sh
 brew upgrade cuttle
@@ -132,7 +136,8 @@ with the guide's install commands, run `cuttle check` and fix what it
 reports, and then start cuttle again
 ([Upgrade](docs/WINDOWS.md#upgrade)); the [changelog](CHANGELOG.md)
 lists under "Upgrading" the changes that make a new version refuse a
-file that the old one accepted.
+file that the old one accepted, and other changes that an upgrade
+brings.
 
 On Windows:
 
@@ -150,10 +155,12 @@ On Windows:
 Milestones M1, M2, and M4 and stage M3.1 are implemented, with the
 device check of M1.5 still open; Safari and the client matrix (M3.2) and
 a verified chained deployment (M3.3) remain. The rule keys of
-[design 0010](docs/design/0010-resolved-address-rules-and-remote-private-reach.md)
+[design 0010](docs/design/0010-resolved-address-rules-and-remote-private-reach.md),
+the private-route failover and demotion rechecks of
+[design 0012](docs/design/0012-private-route-failover-and-rechecks.md),
 and the stages M5.1 to M5.7 of the Windows milestone M5 are implemented
-as well. The [roadmap](docs/ROADMAP.md) gives the status of each
-milestone, and the [changelog](CHANGELOG.md) lists the changes of each
+as well. The [roadmap](docs/ROADMAP.md) defines each milestone and what
+closes it, and the [changelog](CHANGELOG.md) lists the changes of each
 release.
 
 Stages M1.1 to M1.5 provide `direct`, `block`, and `upstream:<name>`
@@ -244,7 +251,9 @@ with a more specific route keeps it (stage D). An upstream with its own
 `interfaces` can set `bind_private` too, and a rule or an upstream with
 `bind_private` can add `failover_private`, so that a private address
 whose route goes through a listed interface starts there and fails over
-to the rest of the list
+to the rest of the list. A failover reaches the next interface's
+network, where the same private address can be another host, so such a
+list holds only interfaces of the network that holds these addresses
 ([design 0012](docs/design/0012-private-route-failover-and-rechecks.md)).
 
 Only the Host values `127.0.0.1:<port>` and `localhost:<port>` are
@@ -271,9 +280,20 @@ real adapters and tethered phones is still to be run with the user
 The configuration names interfaces in `[[interface]]` tables by MAC
 address or BSD name, which `cuttle interfaces` lists, and orders them in
 `proxy.interfaces`; a `direct` rule or an upstream can carry its own
-`interfaces` list. An interface that is not online is skipped, a fast
-local connect failure or a 3 s attempt timeout moves to the next
-interface of the list, and `cuttle status` shows each interface's state.
+`interfaces` list. An interface that is not online is skipped, and a
+fast local connect failure or a 3 s attempt timeout moves to the next
+interface of the list. An interface that failed while a later one
+connected is demoted: it goes last in every list, so requests stop
+waiting on it, until a connection through it succeeds. Once it is due,
+`proxy.interface_demotion` (30 s) after the demotion and then twice as
+long after each failed recheck, up to `proxy.interface_recheck_max`
+(5 min), the next request that connects through a later interface of
+its list starts a recheck in the background: one TCP connection through
+the demoted interface to the same address and port, closed without a
+byte written
+([0012 D7–D9](docs/design/0012-private-route-failover-and-rechecks.md#d7-demotion-without-expiry-revises-0008-d9)).
+`cuttle status` shows each interface's state and, for a demoted one,
+when its next recheck is due.
 Two limits matter in practice. Name lookups
 still go through the interface that macOS treats as primary, so set the
 macOS network service order to match `proxy.interfaces`. When that primary

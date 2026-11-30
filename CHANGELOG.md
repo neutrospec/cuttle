@@ -4,89 +4,130 @@ Notable changes to cuttle. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.4.0] - 2026-12-01
+
+On macOS, a direct rule or an upstream can now let its private
+addresses fail over between the interfaces of its list, so that an
+upstream proxy on a private address fails over as one on a public
+address does, and a demoted interface comes back only after a
+background recheck or a connection through it succeeds
+([design 0012](docs/design/0012-private-route-failover-and-rechecks.md)).
 
 ### Added
 
 - `bind_private` on an `[[upstream]]` with its own `interfaces`, on
   macOS: the upstream's private addresses that only the default route
   covers, or no route, are bound to its interfaces, as a rule's are.
-  Without the key, an upstream's private addresses keep system routing
+  Without the key, an upstream's private addresses keep system routing.
+  `cuttle check` warns that the key has no effect on an upstream whose
+  address is a literal that is not private
   ([design 0012 D2](docs/design/0012-private-route-failover-and-rechecks.md#d2-bind_private-on-upstreams)).
 - `failover_private` on a `direct` rule and on an upstream, with
   `bind_private = true` in the same table, on macOS: a private address
   whose own route goes through a listed interface starts on that
   interface and moves to the rest of the list, in order, with the
   attempt timeout, demotion, and `skipped` field that public addresses
-  get. An egress proxy on a private address whose path through one
-  interface dies is then reached through the next listed interface
-  instead of starting the upstream hold. Routes through unlisted
-  interfaces, such as a VPN's, keep system routing. List only
-  interfaces of the network that holds these addresses
+  get. An upstream on a private address then reaches the next listed
+  interface when the path through its route's interface fails, instead
+  of starting the upstream hold. Routes through unlisted interfaces,
+  such as a VPN's, keep system routing. A failover reaches the next
+  interface's network, where the same private address can be another
+  host, so list only interfaces of the network that holds these
+  addresses
   ([design 0012 D3, D4](docs/design/0012-private-route-failover-and-rechecks.md#d3-placing-private-addresses-by-their-route-failover_private)).
 - The admin UI's upstream editor has "Bind private addresses to these
   interfaces" and "Fail over private addresses routed through these
   interfaces", the rule editor has the second one, and the upstream list
-  and the rules chain show their badges. `cuttle explain` and Test a URL
-  say how the list places private addresses under the keys.
+  and the rules chain show "bind private" and "failover private" badges.
+  `cuttle explain` and Test a URL say how the list places private
+  addresses under the keys.
 - Rechecks of a demoted interface, on macOS: once it is due, the next
   request that connects through an interface it would have preceded
   starts one TCP connection through it in the background, to the address
-  and port that the request reached, which writes no byte and is closed
-  at once. A recheck that connects restores the interface; one that fails
-  doubles the wait for the next, from `proxy.interface_demotion` up to
-  the new key `proxy.interface_recheck_max`, default `"5m"`, 1 s–1 h. A
+  and port that the request reached; that connection writes no byte and
+  is closed at once. A recheck that connects restores the interface; one
+  that fails doubles the wait for the next, from
+  `proxy.interface_demotion` up to the new key
+  `proxy.interface_recheck_max`, default `"5m"`, 1 s–1 h, or up to
+  `interface_demotion` when that is longer; `cuttle check` warns when
+  the file sets `interface_recheck_max` below `interface_demotion`. A
   refused recheck keeps the interface demoted without lengthening the
   wait. Each recheck that does not connect logs an `interface recheck`
-  line with the triggering request's decision id, and
-  `interface_rechecks_total` counts them by result
+  line with the decision id of the request that started it, and
+  `interface_rechecks_total` counts every recheck by `interface` and
+  `result`: `connected`, `failed`, or `inconclusive`
   ([design 0012 D8, D9](docs/design/0012-private-route-failover-and-rechecks.md#d8-the-recheck)).
-- The admin UI's Proxy page has "Longest recheck interval", and the
-  interface states read "Demoted, recheck in 3 min, every 4 min" or
-  "Demoted, recheck due".
+- The admin UI's Proxy page has "Longest recheck interval", and its
+  "Demotion" field is now "First recheck after demotion".
 
 ### Changed
 
-- A demoted interface no longer returns to its place when
-  `proxy.interface_demotion` has passed: it stays last until a recheck or
-  a connection through it succeeds, so requests stop waiting on a dead
-  path every 30 s. A change of the interface's state, such as a new
-  address, makes it due for a recheck at once instead of ending the
-  demotion. `interface_demotion = "0s"` ends every demotion at start and
-  on reload. The `interface restored` line's `cause` is `rechecked`,
-  `connected`, or `disabled`, never `expired` or `state_changed`, and
-  carries `demoted_for` and the decision id; the `interface demoted` line
-  has `recheck_in` instead of `for`. An interface that comes back online
-  while demoted closes no idle connection, and every end of a demotion
-  closes them
+- A demotion no longer expires. A demoted interface stays last in every
+  list until a recheck or a connection through it succeeds, so requests
+  no longer wait on a dead path each time a demotion would have ended,
+  and `proxy.interface_demotion` is now the wait before the first
+  recheck. A change of the interface's state, such as a new address,
+  makes it due for a recheck at once instead of ending the demotion, and
+  a reload that sets `interface_demotion = "0s"` ends every demotion.
+  The `interface restored` line's `cause` is `rechecked`, `connected`,
+  or `disabled`, never `expired` or `state_changed`; it carries
+  `demoted_for`, and for `rechecked` and `connected` the decision id.
+  The `interface demoted` line has `recheck_in` instead of `for`. Every
+  end of a demotion closes the idle pooled connections of the direct
+  routes and upstreams whose lists hold the interface, and an interface
+  that comes back online while demoted closes none
   ([design 0012 D7](docs/design/0012-private-route-failover-and-rechecks.md#d7-demotion-without-expiry-revises-0008-d9)).
 - `cuttle status` and `/v1/status` drop `demoted_until` from each
   interface and add `recheck_at`, `recheck_interval`, and
-  `rechecks_failed`; the text form shows `demoted, recheck in 3m12s
-  (every 4m0s, 3 failed)` or `recheck due`. A demoted interface's `since`
-  is the start of its demotion. Scripts that read `demoted_until` break
+  `rechecks_failed`, which are empty or zero unless the interface is
+  demoted. The text form shows `demoted, recheck in 3m12s (every 4m0s,
+  3 failed)`, or `recheck due` once that time has passed, instead of
+  `demoted until`. The admin UI's interface states read "Demoted,
+  recheck in 3 min, every 4 min" or "Demoted, recheck due" instead of
+  "Demoted until" and a time
   ([design 0012 D10](docs/design/0012-private-route-failover-and-rechecks.md#d10-observability)).
 - The decision log's `skipped` field lists interfaces in the dial
   order, which differs from the list only when `failover_private` puts
   a route's interface first.
-- `cuttle check` gives a list on an upstream at a loopback literal, at
-  a private literal, and at a link-local or reserved literal separate
-  warnings, the private one only without `bind_private`, and no longer
-  warns that an upstream at a loopback or private literal has no
-  interfaces while `proxy.interfaces` is set.
+- `cuttle check` words its warning about a list on an upstream at a
+  non-public literal by the address: a loopback literal, a private
+  literal, which it warns about only without `bind_private`, or a
+  link-local or reserved literal. It no longer warns that an upstream at
+  a loopback or private literal has no interfaces while
+  `proxy.interfaces` is set.
+- The starter configuration that `cuttle init` and the first `cuttle
+  serve` write shows `interface_demotion` and `interface_recheck_max` in
+  its interface comments.
 - On Windows, `bind_private` and `failover_private` on an upstream and
-  `failover_private` on a rule are configuration errors, like every other
-  key that selects interfaces.
+  `failover_private` on a rule are configuration errors, whatever their
+  value, like every other key that selects interfaces, and
+  `proxy.interface_recheck_max` is accepted and has no effect, like the
+  other interface timings
+  ([Windows guide](docs/WINDOWS.md#not-available-on-windows)).
 
 ### Upgrading
 
+- Run `cuttle check` before restarting with 0.4.0: on macOS after
+  `brew upgrade cuttle` and before `brew services restart cuttle`, and
+  on Windows as the [Windows guide](docs/WINDOWS.md#upgrade) says. A
+  file that 0.3.0 accepted stays valid.
+- Every configuration with an interface list, in `proxy.interfaces` or
+  on a rule or an upstream, gets the new demotion: a demoted interface
+  no longer returns to its place when `proxy.interface_demotion` has
+  passed, but stays last until a recheck or a connection through it
+  succeeds, and cuttle now opens those rechecks, TCP connections without
+  data, through the demoted interface. `interface_demotion = "0s"` still
+  turns demotion off, and with it every recheck. A configuration without
+  lists sees no change. A script that looks for the `interface restored`
+  causes `expired` or `state_changed`, or for the `interface demoted`
+  line's `for`, no longer finds them.
+- A script that reads `demoted_until` from `/v1/status` or `cuttle status
+  --json` finds no such field: test `state` for `demoted`, and read
+  `recheck_at` for the next recheck.
 - 0.3.0 and earlier refuse a file that contains a `failover_private`
   key, a `bind_private` key in an `[[upstream]]` table, or
   `proxy.interface_recheck_max`, as an unknown key. Before downgrading,
   remove every such line from the configuration.
-- A script that reads `demoted_until` from `/v1/status` or `cuttle status
-  --json` finds no such field: test `state` for `demoted`, and read
-  `recheck_at` for the next recheck.
 
 ## [0.3.0] - 2026-11-29
 
@@ -329,7 +370,7 @@ The first release.
   user-level service under `brew services`, with paths that follow the
   XDG Base Directory specification.
 
-[Unreleased]: https://github.com/neutrospec/cuttle/compare/v0.3.0...HEAD
+[0.4.0]: https://github.com/neutrospec/cuttle/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/neutrospec/cuttle/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/neutrospec/cuttle/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/neutrospec/cuttle/releases/tag/v0.1.0

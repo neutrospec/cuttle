@@ -687,3 +687,23 @@ removes entries. Append new entries at the end, oldest first.
   memory or from a `grep` hit that shows one line of it. Keep the
   all-patterns-first assertion, and run `git diff --stat <file>` after
   a failure.
+
+### 2026-12-01 — docs — release changelog edited after the gates started
+
+- Task: TASK-0047, preparing the `## [0.4.0]` section of `CHANGELOG.md`
+  and running `scripts/gate t0` and `scripts/gate t1` in the background
+  on the staged tree.
+- Attempts: 3 gate runs, two stopped with `TaskStop`.
+- What failed: the gates were started before a last read of the whole
+  section. That read found a missing claim (a `cuttle check` warning),
+  and the Edit that added it rewrapped only part of the paragraph and
+  left a short line, which `go run ./tools/release notes 0.4.0` showed.
+  Each fix changed the tree that the gates were testing, so both runs
+  had to be stopped and started again. `TestRepositoryChangelog` reads
+  `CHANGELOG.md`, so a docs-only edit there still needs T0 and T1 when
+  `tools/release` is in the change.
+- What to do instead: finish the wording first: print the final section
+  with `sed -n` and the release body with `go run ./tools/release notes
+  X.Y.Z`, check every claim and every wrapped paragraph after each Edit,
+  and only then stage, run `git write-tree`, and start the gates. Record
+  the tree before and after the gate run to show that it did not change.
