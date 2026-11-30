@@ -63,6 +63,11 @@ A closed task becomes one line under Closed:
   machine as it was and to design the fix (the upstream counterpart of
   0010 D6, and failover from a listed specific route's interface, both
   in 0010 Follow-ups)
+- Scope added on 2026-12-01 by the user: demotion ends on confirmed
+  recovery instead of on expiry (revises 0008 D9 and its "no probe
+  traffic" decision). Requests go straight to the next listed interface,
+  a side trial to a destination a request is dialing checks the demoted
+  interface, and the interval between trials doubles up to a cap
 - Findings: none
 - Next action: designer — propose the design record, with acceptance
   criteria, on its own branch
