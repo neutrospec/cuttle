@@ -362,7 +362,7 @@ reload only these two ways. To restart, run `cuttle stop`, then
 
 1. Read the [changelog](../CHANGELOG.md): its "Upgrading" notes list
    changes that make a new version refuse a file that the old one
-   accepted.
+   accepted, and other changes that an upgrade brings.
 2. `cuttle stop`. `Expand-Archive` cannot replace `cuttle.exe` while it
    runs.
 3. Run both [install](#install) blocks with the new version in `$v`. The
