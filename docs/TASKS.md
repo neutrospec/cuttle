@@ -46,15 +46,25 @@ A closed task becomes one line under Closed:
 - Milestone: none (design 0012; the release that carries it is decided
   at approval)
 - Status: implement
-- Iteration: 1/3
-- Workers: implementer, on its own branch
-- Base: the commit that opens this task
-- Candidate: none
-- Evidence: none
-- Findings: none; the brief carries AV-R1, AV-R2, and AV-R5 from
-  OI-0006, and P1's `interface_recheck_max` cases deferred by TASK-0045
-- Next action: implementer — build stage B (0012 K1–K5) and run T0, T1,
-  and T2 `scripts/admin-check`
+- Iteration: 2/3
+- Workers: implementer on `t3/interface-rechecks`
+- Base: `a6b8d15`
+- Candidate: `6d23041`, tree `09f90e6`; the `.env` pattern scan of the
+  commit is clean
+- Evidence: T0, T1, and T2 `scripts/admin-check` pass on tree `09f90e6`;
+  16 mutation proofs killed (the D8 conditions and target, zero bytes
+  and no handover, no expiry, `"0s"`, the three token generations, and
+  the canceled recheck)
+- Findings: the iteration 1 review approved `6d23041` with non-blocking
+  findings, sent back before landing: (1, minor) the cap warning fires
+  for a 0.3.0 file whose `interface_demotion` exceeds the default cap
+  without `interface_recheck_max` in the file; (2, nit) a reload that
+  replaces a definition can overlap two rechecks of one interface; (3,
+  nits) a split CHANGELOG list and the K3 test names. The review
+  verified T0, T1, T2, and two mutations on `09f90e6`, and AV-R1,
+  AV-R2, and AV-R5 as settled
+- Next action: implementer — fix findings 1–3 in a new commit on
+  `6d23041`
 
 ### TASK-0043 — Publish v0.3.0
 
