@@ -1139,13 +1139,18 @@ Move resolved items to Closed with their resolving commit or evidence.
     The check fails on an exited process object, which Windows keeps
     while any handle is open; fail only on a still-running reuse, or
     retry after a short wait. `internal/sysx` was unchanged since 0.3.0.
-    The rerun failed the same way, so TASK-0049 takes it.
+    The rerun failed the same way, so TASK-0049 takes it. Settled in
+    TASK-0049: the Windows watch refuses a handle that is already
+    signaled, as darwin's kqueue refuses an exited process, and the test
+    checks the exited PID while its own handles keep the object, so the
+    PID names no other process.
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
-  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, and AY-R1) in the
+  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, and AX-R1) in the
   briefs of the stages they affect; the producer closes each item with
-  the commit that settles it. TASK-0046 settled AV-R1, AV-R2, and AV-R5;
+  the commit that settles it. TASK-0049 settled AY-R1; TASK-0046 settled
+  AV-R1, AV-R2, and AV-R5;
   TASK-0045 settled V12, AJ-R4, AL-R1,
   AL-R3, AV-R3, AV-R4, AV-R7, and AV-R8; TASK-0040 settled AG-R3, AI-R1–AI-R3, and
   AQ-R1–AQ-R3; TASK-0039 settled AK-R2 (the `makePrivate`

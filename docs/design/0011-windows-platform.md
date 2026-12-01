@@ -537,7 +537,13 @@ every platform the drain of [0006 D6][d6-6].
   The timeout bounds the whole command, the two requests included; a
   timeout that is not positive is a usage error (exit status 2). A watch
   that cannot open exits 1 before the request is sent, and a `202` with
-  another PID exits 1 without waiting (TASK-0035).
+  another PID exits 1 without waiting (TASK-0035). Windows keeps the
+  object of an exited process, and with it the PID, while any handle to
+  it is open, so `OpenProcess` also opens a process that has exited. The
+  watch therefore refuses a handle that a wait of 0 ms finds signaled,
+  as kqueue refuses an exited process with `ESRCH`, so on both platforms
+  an instance that exits between the status request and the watch makes
+  the command exit 1 before the request is sent (TASK-0049).
 - On macOS under `brew services`, launchd restarts the service after
   `cuttle stop`, because the service keeps it alive; the README says to
   use `brew services stop` there.
@@ -1650,6 +1656,7 @@ type ProcessWatch interface {
 // system calls injected.
 var ErrStillRunning error
 type handleWatch struct{ h; wait; close }      // the Windows watch's results
+func openHandleWatch(pid int, h uintptr, wait, close) (*handleWatch, error) // refuses a signaled handle (TASK-0049)
 func waitMillis(d time.Duration) uint32       // rounds up, below INFINITE
 type winOpen struct{ create; open; security; close; user; name } // OpenPrivate's sequence (D5, AK-R2)
 func ownerRefusal(si SecurityInfo, user, path string, name func(string) string) error

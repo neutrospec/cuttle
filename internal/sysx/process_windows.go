@@ -12,7 +12,7 @@ import (
 
 // watchProcess opens the process with SYNCHRONIZE access; the open handle
 // keeps its PID from being reused while the watch lasts (design 0011 D8).
-// It decides nothing: handleWatch does.
+// It decides nothing: openHandleWatch and handleWatch do.
 func watchProcess(pid int) (ProcessWatch, error) {
 	if pid > math.MaxUint32 {
 		return nil, fmt.Errorf("watch process: invalid pid %d", pid)
@@ -21,14 +21,20 @@ func watchProcess(pid int) (ProcessWatch, error) {
 	if err != nil {
 		return nil, fmt.Errorf("watch process %d: %w", pid, os.NewSyscallError("OpenProcess", err))
 	}
-	return &lockedWatch{w: &handleWatch{
-		h: uintptr(h),
-		wait: func(h uintptr, ms uint32) (uint32, error) {
-			return windows.WaitForSingleObject(windows.Handle(h), ms)
-		},
-		close: func(h uintptr) error { return windows.CloseHandle(windows.Handle(h)) },
-	}}, nil
+	w, err := openHandleWatch(pid, uintptr(h), waitHandle, closeHandle)
+	if err != nil {
+		return nil, err
+	}
+	return &lockedWatch{w: w}, nil
 }
+
+// waitHandle is WaitForSingleObject.
+func waitHandle(h uintptr, ms uint32) (uint32, error) {
+	return windows.WaitForSingleObject(windows.Handle(h), ms)
+}
+
+// closeHandle is CloseHandle.
+func closeHandle(h uintptr) error { return windows.CloseHandle(windows.Handle(h)) }
 
 // lockedWatch serializes the calls of a handleWatch.
 type lockedWatch struct {

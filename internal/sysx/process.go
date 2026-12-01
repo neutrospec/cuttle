@@ -3,6 +3,7 @@ package sysx
 import (
 	"errors"
 	"fmt"
+	"os"
 	"time"
 )
 
@@ -24,14 +25,19 @@ type ProcessWatch interface {
 // it before it sends the stop request, so that a process that reuses the
 // PID after the exit is never mistaken for the instance (design 0011 D8):
 // on darwin a kqueue EVFILT_PROC event with NOTE_EXIT, and on Windows a
-// process handle opened with SYNCHRONIZE. A process that has already
-// exited, or a PID that names none, gives an error.
+// process handle opened with SYNCHRONIZE that is not yet signaled. A
+// process that has already exited, or a PID that names none, gives an
+// error.
 func WatchProcess(pid int) (ProcessWatch, error) {
 	if pid <= 0 {
 		return nil, fmt.Errorf("watch process: invalid pid %d", pid)
 	}
 	return watchProcess(pid)
 }
+
+// errExited is the error of WatchProcess on Windows for a process that has
+// exited but whose object another handle still keeps.
+var errExited = errors.New("the process has exited")
 
 // The WaitForSingleObject values of the Windows watch, as literals (design
 // 0011 D2); TestWindowsLiterals checks them on Windows.
@@ -56,6 +62,28 @@ type handleWatch struct {
 	close  func(h uintptr) error
 	exited bool
 	closed bool
+}
+
+// openHandleWatch turns the handle that OpenProcess returned for pid into
+// a watch. Windows keeps the object of an exited process, and with it the
+// PID, while any handle to it is open anywhere, so OpenProcess also opens
+// a process that has exited (OI-0006 AY-R1). A wait of 0 ms tells the two
+// apart: a signaled handle gives an error, as darwin's ESRCH does. The
+// handle is closed unless the watch takes it.
+func openHandleWatch(pid int, h uintptr, wait func(h uintptr, ms uint32) (uint32, error), close func(h uintptr) error) (*handleWatch, error) {
+	ev, err := wait(h, 0)
+	switch {
+	case err != nil:
+		err = fmt.Errorf("watch process %d: %w", pid, os.NewSyscallError("WaitForSingleObject", err))
+	case ev == waitTimeout:
+		return &handleWatch{h: h, wait: wait, close: close}, nil
+	case ev == waitObject0:
+		err = fmt.Errorf("watch process %d: %w", pid, errExited)
+	default:
+		err = fmt.Errorf("watch process %d: unexpected wait result %#x", pid, ev)
+	}
+	close(h)
+	return nil, err
 }
 
 func (w *handleWatch) Wait(timeout time.Duration) error {

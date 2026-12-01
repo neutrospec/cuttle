@@ -422,9 +422,13 @@ func TestReplaceSharingWindows(t *testing.T) {
 
 // TestWatchProcessWindows checks the process handle watch of design 0011
 // D8 on a child process: it is still running within a short timeout, the
-// exit ends the wait, later waits report the exit, and a PID whose process
-// has exited and whose handles are closed cannot be watched. It runs only
-// on Windows.
+// exit ends the wait, later waits report the exit, and the exited process
+// cannot be watched although open handles keep its object (OI-0006
+// AY-R1). The test's own handles keep the object during that check, so
+// the PID names the exited process and no other. Once they are closed,
+// another component's handle may still keep the object, or Windows may
+// reuse the PID at once, so a check then would have no fixed outcome. It
+// runs only on Windows.
 func TestWatchProcessWindows(t *testing.T) {
 	cmd := exec.Command("ping", "-n", "60", "127.0.0.1")
 	if err := cmd.Start(); err != nil {
@@ -445,21 +449,21 @@ func TestWatchProcessWindows(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := w.Wait(10 * time.Second); err != nil {
-		t.Errorf("exit: %v", err)
+		t.Fatalf("exit: %v", err)
 	}
 	if err := w.Wait(time.Second); err != nil {
 		t.Errorf("after the exit: %v", err)
 	}
+	// w and cmd's own handle keep the exited process object, and so its
+	// PID, which no other process can take while they are open.
+	if w2, err := WatchProcess(pid); err == nil {
+		w2.Close()
+		t.Errorf("watched the exited pid %d", pid)
+	} else {
+		t.Logf("exited pid %d: %v", pid, err)
+	}
 	cmd.Wait()
 	if err := w.Close(); err != nil {
 		t.Errorf("Close: %v", err)
-	}
-	if w2, err := WatchProcess(pid); err == nil {
-		// Windows may reuse the PID at once; only a still-running reuse
-		// would make this succeed.
-		if w2.Wait(0) == nil {
-			t.Errorf("watched the exited pid %d", pid)
-		}
-		w2.Close()
 	}
 }
