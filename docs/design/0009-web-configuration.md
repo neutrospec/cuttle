@@ -111,6 +111,8 @@ case and name what the pages are for.
 | Configuration | Rules | `/rules` | Ordered rules, Test a URL, the defaults at the end of the chain |
 | Configuration | Upstreams | `/upstreams` | Upstream proxies with state, usage, and traffic |
 | Configuration | Interfaces | `/interfaces` | Interface definitions and the interfaces detected on this Mac |
+| Configuration | Forwards | `/forwards` | TCP forwards with their listeners' state, each target's route, and the open connections ([0013 D14][d13-14]) |
+| Configuration | RD Gateway | `/rd-gateway` | The RD Gateway's state, sessions, certificate, client setup, and `[rd_gateway]` ([0013 D14][d13-14]) |
 | Configuration | Proxy | `/proxy` | Listeners, the default route for local clients, timeouts, limits, the default interface list |
 | Configuration | Remote clients | `/remote` | `[proxy.remote]` |
 | Configuration | General | `/general` | Instance name, admin listener, statistics, log level |
@@ -120,6 +122,11 @@ case and name what the pages are for.
 Order follows frequency of use: rules first, then what rules refer to
 (upstreams, interfaces), then settings that change rarely. Advanced keeps
 its `/settings` path so that bookmarks and the M2 tests keep working.
+Forwards and RD Gateway, which [design 0013][d13-14] adds (TASK-0054),
+follow Interfaces. Forwards shows its count; in place of the count, an
+entry shows a dot, with words for screen readers, while a forward
+listener retries or the RD Gateway's certificate needs renewing, and a
+red dot while the RD Gateway is unavailable.
 
 On Windows, which has no interface selection ([0011 D9][d11-9]), the
 sidebar has no Interfaces entry and no page links to `/interfaces`; the
@@ -150,7 +157,13 @@ Shell parts, on every session page:
   configuration; the last reload failed; restart required. The statistics
   notice appears only on pages that show statistics. Banners state the
   consequence and the action, for example "proxy.listen changes apply at
-  the next start. Restart with `brew services restart cuttle`."
+  the next start. Restart with `brew services restart cuttle`." The
+  restart-required banner links the keys of design 0013 to their pages,
+  `forward` to Forwards and `rd_gateway.listen` to RD Gateway (OI-0006
+  BA-R2). The overview, domains, and live pages add the RD Gateway's
+  banners after it: unavailable; a certificate that does not cover
+  `rd_gateway.names`; one that expires within 30 days or has expired
+  ([0013 D14][d13-14]).
 - **Page header.** Title, one sentence on what the page controls, and the
   primary action on the right ("Add rule", "Add upstream").
 - **Toasts** report the result of an apply (D7) at the top right, or at
@@ -192,6 +205,16 @@ Changes to the [0005 D9][d5-9] overview, delivered in M4.4:
   interfaces, when the file was last saved, and the restart-required
   keys, with links.
 - The live counters and the status table stay below.
+- With design 0013 ([D14][d13-14], TASK-0054): the route `rd-gateway`
+  in the sentence ("… 21% to rd-gateway"), the bar, and the legend, with
+  a note under the legend that a Remote Desktop session counts twice,
+  under `rd-gateway` and under its channel's route; an RD Gateway panel
+  in the states row with the state, the open sessions, and the
+  certificate's warning; the number of forwards, and of retrying ones,
+  in the configuration summary; the forward listeners and the RD Gateway
+  in the status table, as `cuttle status` prints them; and the counters
+  of forwards and of the RD Gateway among the live counters where the
+  instance has them.
 
 States: statistics unavailable replaces the sentence, bar, and host
 tables with the reason and "The proxy serves without statistics"; a
@@ -211,6 +234,12 @@ bytes, the first sentence says "no traffic went out" (OI-0006 AD-R1).
   pages links here.
 - `/live` keeps its 5-second refresh. Its rows get the same action; the
   action is a link, so the refresh never interrupts a form.
+- `/domains` offers the route `rd-gateway` while the running
+  configuration has `[rd_gateway]` or the window has rows of that route
+  (OI-0006 BD-R4). `/live` lists forwards and RD Gateway channels as
+  well, under "Active connections": each kind as an outlined badge, a
+  forward's name linking to Forwards, and a session's id to the RD
+  Gateway's sessions ([0013 D14][d13-14]).
 
 #### D3.3 Rules
 
@@ -281,9 +310,11 @@ Form, in this order:
    or when the form already has the action, a fourth option "RD Gateway
    on this instance" (`rd-gateway`) shows, with the hint "Hands CONNECT
    tunnels for these names to this instance's RD Gateway. Use it for the
-   gateway name that an edge instance forwards." The chain shows the
-   action as an `rd-gateway` badge in a neutral hue until the RD
-   Gateway pages give the route its own ([0013 D14][d13-14]).
+   gateway name that an edge instance forwards." With it chosen, a notice
+   says that nothing is dialed for these names and that the rules decide
+   the sessions' target PCs again, as channels. The chain shows the
+   action as an `rd-gateway` badge in the route's own hue (D11,
+   [0013 D14][d13-14]).
 4. **Direct options**, shown only for Direct: "Allow loopback and this
    Mac's own addresses" (`allow_loopback`), "Allow private addresses that
    names resolve to" (`allow_private`), each with one sentence from
@@ -563,6 +594,18 @@ to.
 | Statistics unavailable | Traffic pages, traffic columns | Traffic pages show the reason once; configuration pages hide traffic columns and show "Statistics unavailable" in one muted line |
 | Admin listener disabled next start | Review, General | A warning in the review before applying |
 
+#### D3.14 Forwards and RD Gateway
+
+[Design 0013 D14][d13-14] specifies both pages, which TASK-0054 built
+after the user approved their prototype: the Forwards list with each
+listener's state, the route that the rules give its target for the
+listener's class, the open connections, and the target's last 24 hours;
+the forward editor, a dialog over the list as the upstream editor is,
+with the route that the draft gets as its live check and the advice of
+0013 D15 under Target; and the RD Gateway page with its status,
+sessions, certificate, client setup, and settings. The decisions that
+the build made where D14 left them open are listed there.
+
 ### D4. Field catalogue
 
 Every key of [0004 D3][d4-3] has exactly one form field. The T0 test
@@ -623,6 +666,12 @@ The last column says what an empty, cleared, or unset field means.
 | `proxy.remote.max_connections_per_source` | Remote clients | Integer | Cleared unsets (128) |
 | `[[interface]]` `name`, `note`, `mac`, `device`, `kind` | Interfaces | Text, text, identity choice with two text fields, select | `name` required; the identity choice decides which of `mac` and `device` are set; `kind` "No guard" unsets; a cleared note unsets |
 | `[[upstream]]` `name`, `note`, `address` | Upstreams | Text | `name` and `address` required; a cleared note unsets |
+| `[[forward]]` `name`, `note`, `listen`, `target` | Forwards ([0013 D14][d13-14]) | Text; `listen` with Restart | `name`, `listen`, and `target` required; a cleared note unsets |
+| `[rd_gateway]`, the table | RD Gateway | Checkbox "Turn on the RD Gateway" | Cleared removes the table; checked writes it with the fields below |
+| `rd_gateway.names` | RD Gateway | List input of DNS names | Required while the table is on; an emptied list gets the validator's error |
+| `rd_gateway.listen` | RD Gateway | Text `IP:port`, Restart | Cleared unsets: reached through `rd-gateway` rules only |
+| `rd_gateway.ports` | RD Gateway | Three choices: Default (3389), These ports (list input), No ports | Default unsets (3389); No ports writes `[]`, which refuses every remote channel; These ports with an empty list is a form error, "List at least one port, or choose No ports" |
+| `rd_gateway.keepalive` | RD Gateway | Duration text | Cleared unsets (1m); a typed `"0s"` turns server keepalives off |
 | `[[upstream]]` `disclosure` | Upstreams | Radio cards, no default | Required; no choice gets the validator's "required" |
 | `[[upstream]]` timeouts | Upstreams | Duration text | Cleared unsets (10s, 60s, 5s); a typed `"0s"` disables the hold |
 | `[[upstream]]` `interfaces` | Upstreams | Interface list editor | "System routing" unsets; "Only these" with an empty list gets the validator's empty-list error |
@@ -697,9 +746,10 @@ explicitly, so that a later reorder does not rename it.
   arrays, no tabs, no trailing spaces, one final newline, one empty line
   between tables.
 - Order: the header comment; `name`; `[proxy]`; `[proxy.remote]`;
-  `[admin]`; `[stats]`; `[log]`; the `[[interface]]` entries; the
-  `[[upstream]]` entries; the `[[rule]]` entries. Definitions come before
-  their uses, and the rules, the longest and most edited part, come last.
+  `[rd_gateway]`; `[admin]`; `[stats]`; `[log]`; the `[[interface]]`
+  entries; the `[[upstream]]` entries; the `[[forward]]` entries; the
+  `[[rule]]` entries ([0013 D12][d13-12]). Definitions come before their
+  uses, and the rules, the longest and most edited part, come last.
 - Keys within a table in the order of the 0004 D3 tables, with `note`
   right after `name`; for a rule, `name`, `note`, `hosts`, `domains`,
   `cidrs`, `resolved_cidrs`, `ports`, `action`, `allow_loopback`,
@@ -708,7 +758,9 @@ explicitly, so that a later reorder does not rename it.
   `disclosure`, `connect_timeout`, `response_timeout`,
   `unreachable_hold`, `interfaces`, `bind_private`, `failover_private`;
   in `[proxy]`, `interface_recheck_max` after `interface_demotion`
-  ([0012 D12][d12-12]). Only keys that the model sets are
+  ([0012 D12][d12-12]); for a forward, `name`, `listen`, `target`,
+  `note`, and in `[rd_gateway]`, `names`, `listen`, `ports`,
+  `keepalive`, as [0013 D12][d13-12] orders them. Only keys that the model sets are
   written; a table with no set key is left out. The change summary
   counts `resolved_cidrs` entries as for other lists, as in
   `resolved_cidrs +600`.
@@ -1021,6 +1073,17 @@ Both inputs are at most 256 KiB, so the cost is bounded.
   the addresses it found fill "Resolves to", so later tests use them
   without a lookup. A `GET` never resolves, and the lookup is not a
   decision: it is not counted and writes no log line.
+- **Channels and forwards** ([0013 D14][d13-14], TASK-0054). While
+  `[rd_gateway]` is configured, a checkbox "As an RD Gateway channel"
+  explains the input as `cuttle explain --channel` does: a `host:port`;
+  a bare host, read as port 3389 with a note that says so; a URL is
+  refused with "A channel names a host and a port, such as
+  pc1.internal.example:3389, not a URL." The port check names
+  `rd_gateway.ports`, and an Answer line gives the HRESULT that the
+  client gets. "Test the target" of the Forwards page passes the
+  forward's name, and while the input is that forward's target the test
+  explains it as `cuttle explain --forward` does: kind `forward`, the
+  listener's class, and no port policy.
 
 ### D9. Usage and traffic hints
 
@@ -1114,6 +1177,7 @@ dark appearance under `prefers-color-scheme: dark`.
 | `--warn` | `#8A5600` | `#E6AE4C` | Warnings, probing, demoted, restart |
 | `--ok` | `#28743A` | `#5EC57B` | Up, online, success |
 | `--direct-soft`, `--upstream-soft`, `--block-soft`, `--warn-soft`, `--ok-soft` | `#ECF3F5`, `#F0F0FA`, `#F9EEEE`, `#FAF1DF`, `#EEF4EF` | `#1E383D`, `#2E3247`, `#3E2D2E`, `#3A3627`, `#213A30` | Badge, banner, and diff-line backgrounds; the hue's own token is the text color on them |
+| `--rdgw`, `--rdgw-soft` | `#8E3584`, `#F7EDF5` | `#E58AD6`, `#3B2A39` | The `rd-gateway` route of [design 0013 D14][d13-14]: its badge, the chain's nodes, the action control, the bar, the legend, and the traffic bars |
 
 Text tokens reach 4.5:1 against `--paper`, `--surface`, and
 `--surface-2`; each hue token reaches 4.5:1 on its soft background, so
@@ -1402,6 +1466,7 @@ producer of that stage, so each record matches the code it describes.
 [d12-10]: 0012-private-route-failover-and-rechecks.md#d10-observability
 [d12-12]: 0012-private-route-failover-and-rechecks.md#d12-admin-ui
 [d12-14]: 0012-private-route-failover-and-rechecks.md#d14-windows
+[d13-12]: 0013-rd-gateway-relay.md#d12-configuration-validation-and-reload
 [d13-14]: 0013-rd-gateway-relay.md#d14-admin-ui
 [rm-m4]: ../ROADMAP.md#m4--full-configuration-in-the-web-admin
 [d2-6]: 0002-proxy-core-and-routing.md#d6-responses-generated-by-cuttle

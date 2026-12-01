@@ -93,8 +93,8 @@ Windows.
 | --- | --- | --- |
 | Proxy | Rules, `direct`, `block`, upstreams, chaining, disclosure modes, loop detection, the unreachable hold, `CONNECT`, plain HTTP, WebSocket | — |
 | Exposure | Listeners, remote clients, sources, ports, limits; the gateway role with an administrator's firewall rule (D11) | — |
-| Forwards | From M6.1 ([design 0013][d13] D2, TASK-0051): `[[forward]]` listeners with the source check and limits, decided by the rules as on macOS; the guide's steps come with M6.4 | — |
-| RD Gateway | From M6.2 ([design 0013][d13] D4–D11, D16, TASK-0052): `[rd_gateway]` with its listener, the generated certificate in `%LOCALAPPDATA%\cuttle\rd-gateway\` with the private DACLs of D5, and `cuttle rd-gateway`, as on macOS; the firewall and trust steps of the guide come with M6.4 | — |
+| Forwards | From M6.1 ([design 0013][d13] D2, TASK-0051): `[[forward]]` listeners with the source check and limits, decided by the rules as on macOS; the guide gives the firewall rule of a non-loopback forward listener (D11, M6.4) | — |
+| RD Gateway | From M6.2 ([design 0013][d13] D4–D11, D16, TASK-0052): `[rd_gateway]` with its listener, the generated certificate in `%LOCALAPPDATA%\cuttle\rd-gateway\` with the private DACLs of D5, and `cuttle rd-gateway`, as on macOS; the guide gives the firewall rule of its listener and the client's trust step (D11, M6.4) | — |
 | Operation | CLI, control socket, `cuttle stop` (D8), reload through `cuttle reload` and the admin UI, logging and rotation, admin UI, statistics | Reload on `SIGHUP`, which Windows never delivers |
 | Interfaces | Refused with a clear message (D9) | Interface selection after checks W1–W6 (D16) |
 | Background | A console window, or a per-user logon task that the guide documents (D11) | A Windows service, service registration code, the Event Log |
@@ -841,6 +841,21 @@ New-NetFirewallRule -DisplayName "cuttle gateway listener" -Direction Inbound -A
 The local and remote addresses confine the rule to the private link,
 whatever network profile Windows gives its adapter; `-RemoteAddress`
 takes the same sources as `proxy.remote.sources`, comma-separated.
+
+**Forwards and the RD Gateway** ([0013 D16][d13-16], M6.4). A forward
+or RD Gateway listener on a non-loopback address needs the same kind of
+rule for its port, with the display name `"cuttle forward listener"` or
+`"cuttle RD Gateway listener"`; a loopback listener needs none, and a
+handoff to the RD Gateway arrives on the proxy port. On a PC that runs
+`mstsc`, the guide adds the hosts entry for the gateway name, as an
+administrator, and the trust step of [0013 D7][d13-7], as the user who
+runs `mstsc`, without elevation:
+
+```powershell
+certutil -user -addstore Root cuttle-rd-gateway.crt
+```
+
+The [RD Gateway guide](../RD_GATEWAY.md) carries the rest.
 
 **Clients.**
 
@@ -2129,6 +2144,8 @@ release. The questions are kept as asked.
 [d9]: 0009-web-configuration.md
 [d10]: 0010-resolved-address-rules-and-remote-private-reach.md
 [d13]: 0013-rd-gateway-relay.md
+[d13-7]: 0013-rd-gateway-relay.md#d7-certificate
+[d13-16]: 0013-rd-gateway-relay.md#d16-windows
 [d10-os]: 0010-resolved-address-rules-and-remote-private-reach.md#os-specific-points
 [d9-12]: 0009-web-configuration.md#d12-security-and-privacy
 [r4]: ../research/0004-windows-platform.md

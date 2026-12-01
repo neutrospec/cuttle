@@ -327,6 +327,11 @@ exact range.
 | `GET` | `/interfaces`, `/interfaces/new`, `/interfaces/{name}` | Session | Interface definitions and the detected table; the definition editor, with the `?device=` prefill of Define… ([0009 D3.6](0009-web-configuration.md#d36-interfaces)) |
 | `GET` | `/proxy`, `/remote`, `/general` | Session | Settings forms ([0009 D3.7](0009-web-configuration.md#d37-proxy-remote-clients-general)) |
 | `GET` | `/account` | Session | Password change and sessions ([0009 D3.9](0009-web-configuration.md#d39-account)) |
+| `GET` | `/forwards`, `/forwards/new`, `/forwards/{name}` | Session | Forwards with their listeners' state, routes, and open connections, and the forward editor ([0013 D14][d13-14]) |
+| `GET` | `/rd-gateway` | Session | The RD Gateway's status, sessions, certificate, client setup, and settings ([0013 D14][d13-14]) |
+| `GET` | `/rd-gateway/certificate.pem` | Session | The RD Gateway's certificate as `cuttle rd-gateway export` writes it, saved as `cuttle-rd-gateway.crt` |
+| `GET` | `/rd-gateway/renew` | Session | The renewal's confirmation, for a browser without the script |
+| `POST` | `/rd-gateway/renew` | Session, CSRF, `confirm=renew` | Create a new key and certificate for the names of the file on disk and reload, as `cuttle rd-gateway renew` does ([0013 D7][d13-7]) |
 | `POST` | `/account/password` | Session, CSRF | Change the password with the current one ([0009 D12](0009-web-configuration.md#d12-security-and-privacy)) |
 | `POST` | `/account/sessions` | Session, CSRF | End every other session |
 | `GET` | `/static/*` | Host check | Embedded styles |
@@ -336,7 +341,9 @@ exact range.
 running configuration's rules and keeps a well-formed name that it no
 longer has ([0009 D3.2](0009-web-configuration.md#d32-domains-and-live)).
 `route` is `direct`, `upstream` (all upstreams), `upstream:<name>`,
-`block`, `rd-gateway` ([0013 D13][d13-13]), or `all`. `source` is `local`, `remote`, or `all`. `interface` is
+`block`, `rd-gateway` ([0013 D13][d13-13]), or `all`; the select offers
+`rd-gateway` while the running configuration has `[rd_gateway]` or the
+window has rows of that route ([0013 D14][d13-14]). `source` is `local`, `remote`, or `all`. `interface` is
 a configured interface name, `other`, `none` for rows without an
 interface, or `all`. The filter selects list the running configuration's
 upstreams and interfaces; a well-formed name that it no longer has, such
@@ -475,7 +482,9 @@ timeouts.
 [d8]: 0008-interface-selection.md
 [d8-8]: 0008-interface-selection.md#d8-failover
 [d8-15]: 0008-interface-selection.md#d15-status-command-line-logging-counters-and-statistics
+[d13-7]: 0013-rd-gateway-relay.md#d7-certificate
 [d13-13]: 0013-rd-gateway-relay.md#d13-observability
+[d13-14]: 0013-rd-gateway-relay.md#d14-admin-ui
 [d13-changes]: 0013-rd-gateway-relay.md#changes-to-other-records
 [oi]: ../OPEN_ISSUES.md
 [r1-3]: ../research/0001-homebrew-launchd-xdg.md#3-xdg-base-directory-specification
