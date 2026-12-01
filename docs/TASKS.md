@@ -41,21 +41,19 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0052 — M6.2 RD Gateway endpoint
+### TASK-0053 — M6.3 `rd-gateway` handoff
 
-- Milestone: M6.2 (design 0013)
-- Status: review
+- Milestone: M6.3 (design 0013)
+- Status: implement
 - Iteration: 1/3
-- Workers: implementer on `t3/rd-gateway-endpoint`; fresh reviewer
-- Base: `792dc2f` and this entry
-- Candidate: `b9e1bf8` and `d291a22` (records of 0002, 0003, 0004,
-  0006, 0007, and 0011), tree `1bdbc28`
-- Evidence: `scripts/gate t0` and `scripts/gate t1` pass on `1bdbc28`
-  with go1.27.4; seven mutation proofs (RG15 twice, RG8, RG9, RG12
-  twice, AZ-R3) each fail their target test
+- Workers: implementer on its own branch
+- Base: `5c67116` and this entry
+- Candidate: none
+- Evidence: none
 - Findings: none
-- Next action: reviewer — review the candidate against 0013 M6.2 and
-  RG1–RG15
+- Next action: implementer — build the `rd-gateway` action and the
+  handoff per the M6.3 row of 0013's implementation split, with RH1–RH6
+  and T0, T1, and T2, settling BB-R1–BB-R4 and BB-R6
 
 ### TASK-0048 — Publish v0.4.0
 
@@ -169,6 +167,12 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0052 — M6.2 RD Gateway endpoint — landed `ff4a6e2` and `5f62e24`
+  (cherry-picked from `b9e1bf8` and `d291a22`) and `5c67116` (the 0013
+  status, docs only), gates: T0 T1 @ `1bdbc28` (the landed tree differs
+  in tracking records and the status line); the reviewer reran T0, T1,
+  repeated race runs, and the seven mutation proofs; iteration 1 of 3;
+  settled AZ-R2–AZ-R4 and BA-R1; follow-ups BB-R1–BB-R6 in OI-0006
 - TASK-0051 — M6.1 forward — landed `032d49a` and `790292e`
   (cherry-picked from `9ea9cd4` and `4177bad`) and `792dc2f` (the
   review's F2: the 0011 D1 row and the 0013 status, docs only), gates:

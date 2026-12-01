@@ -1186,10 +1186,40 @@ Move resolved items to Closed with their resolving commit or evidence.
     restart-required link for a forward falls back to `/general`, where
     forwards cannot be edited. Point it to `/settings` until M6.4's
     Forwards page exists, then to that page.
+  - BB-R1 (from the TASK-0052 review, minor, M6.3): a client whose
+    unauthenticated IN or OUT legs declare a body length and send no
+    body cannot complete NTLM: Go closes the connection after the `401`
+    when the unread body is 256 KiB or more, and waits for a small one.
+    FreeRDP sends its legs without a body, and a cheap fix does not
+    exist. Add the request's body framing (`none`, `length`, `chunked`)
+    to the debug `rd gateway request` line so that RD1 and RD2 record
+    it, including the framing of the resent IN.
+  - BB-R2 (from the TASK-0052 review, minor, test): two behaviors have
+    no test that fails when they break: server keepalives written off
+    the timer goroutine (`internal/rdgw/session.go`), so that a client
+    that stops reading OUT cannot hold its session past the idle limit,
+    and the per-request source re-check (`admitted` in
+    `internal/rdgw/gateway.go`). Add a test for each.
+  - BB-R3 (from the TASK-0052 review, nit, docs): the status fields
+    `certificate.uncovered` and `listener.since` appear neither in 0013
+    D13's JSON example nor in 0006 D4's field list.
+  - BB-R4 (from the TASK-0052 review, nit now, M6.3): `channelOpener.Open`
+    (`internal/proxy/rdgateway.go`) treats every action other than
+    `block` and `direct` as an upstream; once M6.3 adds the `rd-gateway`
+    action, a channel decided by it would dereference a nil upstream in
+    the IN goroutine and end the process. Refuse it with `0x800759DA`
+    as D10 requires, with a test.
+  - BB-R5 (from the TASK-0052 review, nit, M6.4): D12 says the admin
+    settings validator shows the certificate warnings, but
+    `certificateWarnings` lives in `cmd/cuttle` and only `cuttle check`
+    uses it; move it to a shared package when the admin page needs it.
+  - BB-R6 (from the TASK-0052 review, nit, logging): the `listener bound`
+    line of the RD Gateway listener after a retry carries the
+    `listener` key twice (`internal/proxy/proxy.go`).
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
-  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, and BA-R2) in the
+  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BA-R2, and BB-R1–BB-R6) in the
   briefs of the stages they affect; the producer closes each item with
   the commit that settles it. TASK-0052 settled AZ-R2–AZ-R4 and BA-R1;
   TASK-0049 settled AY-R1; TASK-0046 settled
