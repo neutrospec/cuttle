@@ -1297,10 +1297,35 @@ Move resolved items to Closed with their resolving commit or evidence.
   - BF-R5 (from the TASK-0054 review, nit, docs): the column alignment
     of 0013 D13's `cuttle status` text example differs from the code's
     output.
+  - BG-R1 (from the TASK-0055 review, medium, not security; partly
+    settled): the WebSocket `101` never echoes `Sec-WebSocket-Protocol`,
+    even when the client offers `binary`, and nothing turns the form off.
+    Device check RD1 run again on 2026-12-02 showed Windows App 11.4.5
+    accepting the `101` without the echo; `mstsc` is unverified (RD2).
+    Echo `binary` when the client offers it, and add a switch such as
+    `rd_gateway.websocket = false` only if a client fails without falling
+    back.
+  - BG-R2 (from the TASK-0055 review, minor, design): a handed-over
+    WebSocket session gets no `1001` close frame at shutdown, because the
+    tunnel shutdown closes its connection before `gw.Shutdown`
+    (`internal/proxy/proxy.go`); limit D5's `1001` to the listener's
+    sessions, or leave WebSocket sessions to `gw.Shutdown`.
+  - BG-R3 (from the TASK-0055 review, minor, implementation): the RD
+    Gateway's `Shutdown` ends sessions one after another without checking
+    its context, and each WebSocket session can wait up to 1 s for a
+    pending write and 1 s for its close frame (`internal/rdgw/gateway.go`,
+    `session.go`); end them concurrently or bound the loop by the context.
+  - BG-R4 (from the TASK-0055 review, nit): a close frame's reason is not
+    checked as UTF-8 (RFC 6455 §5.5.1 would answer 1007).
+  - BG-R5 (from the TASK-0055 review, nit): a shutdown between
+    `attachWebSocket` and the `101` head can write a close frame where the
+    HTTP response belongs.
+  - BG-R6 (from the TASK-0055 review, nit): a client ping during a channel
+    dial is answered only after the dial ends.
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
-  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BC-R1, BD-R1–BD-R3, BD-R5, and BF-R1–BF-R5) in the
+  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BC-R1, BD-R1–BD-R3, BD-R5, BF-R1–BF-R5, and BG-R1–BG-R6) in the
   briefs of the stages they affect; the producer closes each item with
   the commit that settles it. TASK-0054 settled BA-R2, BB-R5, BD-R4, and
   BE-R1; TASK-0053 settled BB-R1–BB-R4 and BB-R6;

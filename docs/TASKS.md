@@ -41,28 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0055 — M6.5 WebSocket transport
-
-- Milestone: M6.5 (design 0013)
-- Status: review
-- Iteration: 1/3
-- Workers: implementer on `t3/rdgw-websocket-transport`; fresh reviewer
-- Base: `e46472d` and this entry
-- Candidate: `93904d0` (0013 decision and criteria WS1–WS9, roadmap)
-  and `cb3c8b2`, tree `54295e3`, based on `a9675a5`
-- Evidence: `scripts/gate t0` and `scripts/gate t1` pass on `54295e3`
-  with go1.27.4; nine mutation proofs each fail their target test
-- Findings: none
-- Context: on 2026-12-02 the user asked for the WebSocket form after
-  device check RD1 showed that Windows App tries it first and falls back
-  to the two-connection form; this revises the user's Q3 decision. The
-  gain is the connection setup (one TLS connection and one
-  authentication, no failed attempt), not throughput
-- Landing note: `docs/RD_GATEWAY.md` landed after this task's base;
-  its "Not offered" WebSocket line and transport notes change with M6.5
-- Next action: reviewer — review the candidate against 0013 D5 and
-  WS1–WS9
-
 ### TASK-0048 — Publish v0.4.0
 
 - Milestone: none (design 0012)
@@ -175,6 +153,14 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0055 — M6.5 WebSocket transport — landed `421b2cc` and `f753865`
+  (cherry-picked from `93904d0` and `cb3c8b2`) and `08637f0` (the guide
+  and the compatibility record, docs only), gates: T0 T1 @ `54295e3` for
+  the candidate, and T0 T1 T2 @ `077535a` for the landed tree with M6.4
+  (go1.27.4, Chrome 158.0.8127.37); the reviewer reran T0, T1, repeated
+  race runs, and three mutations; device check RD1 run again against
+  `cb3c8b2` showed Windows App taking the WebSocket form; iteration 1 of
+  3; the user revised Q3 on 2026-12-02; follow-ups BG-R1–BG-R6 in OI-0006
 - TASK-0054 — M6.4 admin pages and the RD Gateway guide — landed
   `2fb62cf` (the prototype, approved by the user on 2026-12-02),
   `292ec7c` and `b49a622` (cherry-picked from `d871f86` and `3937d29`),
