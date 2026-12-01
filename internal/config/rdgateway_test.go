@@ -260,9 +260,11 @@ func TestConfigRDGatewayAction(t *testing.T) {
 		t.Errorf("the canonical form lost the action:\n%s", enc)
 	}
 
+	// Glob returns the host's separators, backslashes on Windows, so the
+	// sample is skipped by its base name rather than a suffix with '/'.
 	all, _ := filepath.Glob("testdata/rdaction/*/*.toml")
 	for _, path := range all {
-		if strings.HasSuffix(path, "/interfaces.toml") {
+		if filepath.Base(path) == "interfaces.toml" {
 			continue
 		}
 		data, err := os.ReadFile(path)

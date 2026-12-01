@@ -796,3 +796,25 @@ removes entries. Append new entries at the end, oldest first.
   heading after its own, never by a fixed later task; after any board
   edit, list the headings with `grep -n "^### TASK-\|^## " docs/TASKS.md`
   and compare them with the open tasks before committing.
+
+### 2026-12-02 — implementer — paths and timer counts in tests that run on Windows
+
+- Task: TASK-0056, two `windows-test` failures after the M6 push that T0
+  on macOS could not show, because it only compiles the Windows tests.
+- Attempts: 1, recorded because each failure shows only in the Windows CI
+  job, after an approved push to `main`.
+- What failed: `TestConfigRDGatewayAction` skipped a sample with
+  `strings.HasSuffix(path, "/interfaces.toml")` on a `filepath.Glob`
+  result; on Windows the path is `testdata\rdaction\invalid\interfaces.toml`,
+  so the sample was not skipped and the test failed on both runners.
+  `TestRouteExchange` required at least 3 resends of 20 ms within a 100 ms
+  deadline from a fake whose `Read` sleeps in real time; on
+  windows-11-arm only 2 fit, because a wake there can come a timer tick
+  (about 15.6 ms) late or more.
+- What to do instead: compare paths from `filepath.Glob`, `WalkDir`,
+  `Join`, or `Rel` with `filepath.Base`, `filepath.Dir`, or a
+  `filepath.ToSlash` copy, never with a string containing `/`, and never
+  use package `path` on them. In a test that counts events paced by real
+  sleeps, give the deadline many intervals of margin and assert the
+  smallest count that proves the behavior, plus bounds that hold by
+  construction, such as an elapsed time of at least the deadline.

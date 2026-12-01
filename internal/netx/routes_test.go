@@ -489,12 +489,21 @@ func TestRouteExchange(t *testing.T) {
 		t.Errorf("took seq %d index %d after requests %v; want seq 20 index 7 after two requests", r.seq, r.index, c.seqs)
 	}
 
-	// No reply at all: the query fails at its deadline after asking again.
+	// No reply at all: the query fails at its deadline, not before, after
+	// asking again. The fake's Read sleeps in real time until each read
+	// deadline, so how many requests fit depends on how late each sleep
+	// wakes, and on Windows a wake can come a timer tick (about 15.6 ms)
+	// late or more: on windows-11-arm only two requests fit in a 100 ms
+	// deadline with a 20 ms resend (TASK-0056). The deadline is therefore
+	// many resend intervals long, and the case asks for the second request,
+	// which is what asking again takes.
 	c = &fakeRouteConn{kernel: func(int32) [][]byte { return nil }}
+	const deadline = 300 * time.Millisecond
 	start := time.Now()
-	_, err = routeExchange(c, a, false, pid, next, start.Add(100*time.Millisecond), 20*time.Millisecond, make([]byte, 2048), noRoute)
-	if !errors.Is(err, os.ErrDeadlineExceeded) || time.Since(start) > time.Second || len(c.seqs) < 3 {
-		t.Errorf("no reply: %v after %v and %d requests", err, time.Since(start), len(c.seqs))
+	_, err = routeExchange(c, a, false, pid, next, start.Add(deadline), 20*time.Millisecond, make([]byte, 2048), noRoute)
+	elapsed := time.Since(start)
+	if !errors.Is(err, os.ErrDeadlineExceeded) || elapsed < deadline || elapsed > time.Second || len(c.seqs) < 2 {
+		t.Errorf("no reply: %v after %v and %d requests", err, elapsed, len(c.seqs))
 	}
 
 	// ESRCH from the write is no route; another write error is returned.
