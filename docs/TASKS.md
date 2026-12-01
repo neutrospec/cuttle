@@ -41,31 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0049 — Windows `WatchProcess` on an exited process
-
-- Milestone: none (follow-up of M5.3, OI-0006 AY-R1)
-- Status: test (the Windows tests run only in `windows-test` after a
-  push to `main`)
-- Iteration: 1/3
-- Workers: implementer on `t3/fix-windows-exited-process-watch`;
-  reviewer (iteration 1)
-- Base: `a71e6fe`
-- Candidate: `4906080`, tree `c7bf4a2`, landed on `main` as `1c0af3a`
-  (cherry-pick; the tree differs only in `docs/TASKS.md`), with the
-  review's wording finding F1 fixed in `5b9f29c` (docs only)
-- Evidence: `windows-test` run 46541985224 failed
-  `TestWatchProcessWindows` on the Arm64 runner in both attempts
-  ("watched the exited pid"), with the same runner image under which
-  the 0.3.0 run passed
-- Findings: the review approved; the root cause was a real breach of
-  the documented contract: the Windows watch opened an exited process
-  object that another handle kept. The fix refuses a handle that a
-  0 ms wait finds signaled; mutations M1–M4 were killed; T0 and T1
-  pass on `c7bf4a2`
-- Next action: orchestrator — with the user's approval, push `main`
-  and check that both `windows-test` jobs pass, including
-  `TestWatchProcessWindows` on Arm64
-
 ### TASK-0048 — Publish v0.4.0
 
 - Milestone: none (design 0012)
@@ -178,6 +153,14 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0049 — Windows `WatchProcess` on an exited process — landed
+  `1c0af3a` (cherry-picked from `4906080`) and `5b9f29c` (the review's
+  wording finding F1, docs only), gates: T0 T1 @ `c7bf4a2` (the landed
+  tree differs only in tracking records and the 0011 D8 sentence), and
+  `windows-test` run 46560954482 on `83d8d2c` passed on both runners,
+  248 tests each with `TestWatchProcessWindows`, `TestOpenHandleWatch`,
+  and `TestWindowsLiterals` run; iteration 1 of 3; settled AY-R1; the
+  next release after 0.4.0 needs the outside tester (0011 D15)
 - TASK-0047 — v0.4.0 release preparation — landed `65fc335` and
   `6822642` (fast-forward) and `0d219df` (the review's four wording
   findings fixed at landing), gates: T0 T1 @ `1d61820`, run on the
