@@ -41,22 +41,19 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0051 — M6.1 forward
+### TASK-0052 — M6.2 RD Gateway endpoint
 
-- Milestone: M6.1 (design 0013)
-- Status: review
+- Milestone: M6.2 (design 0013)
+- Status: implement
 - Iteration: 1/3
-- Workers: implementer on `t3/implement-forward-proxy`; fresh reviewer
-- Base: `fb5d01c` and this entry
-- Candidate: `9ea9cd4` and `4177bad` (records of 0002, 0003, 0004, 0006,
-  and the glossary), tree `acff53e`
-- Evidence: `scripts/gate t0` and `scripts/gate t1` pass on `acff53e`
-  with go1.27.4 (19 packages); FW5 mutation proof: admitting every
-  source, or skipping the source refusal in `Proxy.admit`, fails
-  `TestForwardRemote`
+- Workers: implementer on its own branch
+- Base: `792dc2f` and this entry
+- Candidate: none
+- Evidence: none
 - Findings: none
-- Next action: reviewer — review the candidate against 0013 M6.1 and
-  FW1–FW7
+- Next action: implementer — build `[rd_gateway]` with its listener per
+  the M6.2 row of 0013's implementation split, with RG1–RG15 and T0 and
+  T1, settling AZ-R2–AZ-R4 and BA-R1
 
 ### TASK-0048 — Publish v0.4.0
 
@@ -170,6 +167,14 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0051 — M6.1 forward — landed `032d49a` and `790292e`
+  (cherry-picked from `9ea9cd4` and `4177bad`) and `792dc2f` (the
+  review's F2: the 0011 D1 row and the 0013 status, docs only), gates:
+  T0 T1 @ `acff53e` (the landed tree differs in tracking records and the
+  two record lines); the reviewer reran T0, T1, and mutations of the
+  forward and proxy source checks and of the port policy; iteration 1
+  of 3; follow-ups BA-R1 and BA-R2 in OI-0006; the next release needs
+  the outside tester (0011 D15)
 - TASK-0050 — RD Gateway relay: research 0005 and design 0013 — landed
   `588929d` (research 0005 as first written) and `3d1aae1` (design 0013,
   the M6 roadmap section, and the research corrections, squashed),

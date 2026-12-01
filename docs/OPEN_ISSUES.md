@@ -1166,10 +1166,23 @@ Move resolved items to Closed with their resolving commit or evidence.
     Consequences says an idle session sends a keepalive every minute
     through every hop; that holds for OUT only, and IN depends on
     assumption A10, as D9 says. Align the wording.
+  - BA-R1 (from the TASK-0051 review, minor, config): the check that
+    refuses an upstream address equal to one of this instance's
+    listeners (`internal/config/validate.go`) looks only at
+    `proxy.listen`; an upstream pointed at a forward listener makes each
+    forward connection's synthetic `CONNECT` land on another forward
+    connection, multiplying one client connection up to
+    `proxy.max_connections`. 0004 D4's wording covers every listener;
+    include the forward listeners.
+  - BA-R2 (from the TASK-0051 review, nit, M6.4): `keyPage` in
+    `internal/admin/overview.go` has no case for `forward`, so the
+    restart-required link for a forward falls back to `/general`, where
+    forwards cannot be edited. Point it to `/settings` until M6.4's
+    Forwards page exists, then to that page.
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
-  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, and AZ-R1–AZ-R4) in the
+  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1–AZ-R4, BA-R1, and BA-R2) in the
   briefs of the stages they affect; the producer closes each item with
   the commit that settles it. TASK-0049 settled AY-R1; TASK-0046 settled
   AV-R1, AV-R2, and AV-R5;
