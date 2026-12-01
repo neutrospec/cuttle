@@ -72,8 +72,9 @@ on a deployment end to end are still open
   rules as a `CONNECT` to it from a client of the session's class would
   be, with the decision kind `channel`, and opened as that `CONNECT`
   would be, directly or through an upstream. Sessions that arrive
-  through an edge instance are remote, so their PCs need a `direct` rule
-  with `allow_private` and `allow_remote_private`, and
+  through an edge instance are remote, so their PCs need
+  `proxy.remote.allow_direct = true` and a `direct` rule with
+  `allow_private` and `allow_remote_private`, and
   `rd_gateway.ports`, default `[3389]`, takes the place of
   `proxy.remote.ports` for their channels. A refused or failed channel
   reaches the client as an HRESULT, which its decision line records as
@@ -116,7 +117,9 @@ on a deployment end to end are still open
   the review. Its RD Gateway page shows the state, what reaches the RD
   Gateway, the open sessions, the certificate with "Download
   certificate" and "Renew certificate…", the client setup for Windows
-  App on macOS and `mstsc` on Windows, and the `[rd_gateway]` settings.
+  App on macOS and `mstsc` on Windows, and the `[rd_gateway]` settings,
+  through which it turns the RD Gateway on, edits it, and turns it off
+  through the review.
   The rule editor offers the action "RD Gateway on this instance", and
   the overview, domains, and live pages show the route `rd-gateway` in
   a color of its own, an RD Gateway panel, forwards and channels, and a
@@ -145,13 +148,16 @@ on a deployment end to end are still open
   `rd_gateway`.
 - The admin UI's Live page lists forwards and channels with the
   tunnels, under the title "Active connections".
-- On Windows, forwards and the RD Gateway work as on macOS. The
+- On Windows, forwards and the RD Gateway are built as on macOS
+  ([0013 D16](docs/design/0013-rd-gateway-relay.md#d16-windows)); the
+  Windows CI builds them and runs their unit tests, and no step of the
+  Windows checklist runs them yet. The
   [Windows guide](docs/WINDOWS.md#forwards-and-the-rd-gateway) adds the
   inbound firewall rule that a forward or RD Gateway listener on a
   non-loopback address needs, and, for `mstsc` on the PC, the hosts
-  entry and the trust step with `certutil -user`, which needs no
-  administrator. Its removal steps also remove these firewall rules,
-  the trusted certificate, and the hosts line.
+  entry, which needs an administrator, and the trust step with
+  `certutil -user`, which does not. Its removal steps also remove these
+  firewall rules, the trusted certificate, and the hosts line.
 
 ### Fixed
 
