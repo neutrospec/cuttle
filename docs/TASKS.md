@@ -41,46 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0050 — RD Gateway relay: research 0005 and design 0013
-
-- Milestone: none (new scope; design 0013 proposes its place in the
-  roadmap)
-- Status: review (re-check of the fixes)
-- Iteration: 2/3
-- Workers: designer (done) on `t3/design-rd-gateway-relay`; a fresh
-  reviewer re-checks the fixes
-- Base: `6ccfe1a` and this entry
-- Candidate: research 0005 `fcb09f0` (tree `b4fd5cb`), applied to
-  `main` as `588929d`; design 0013 `4ffd212` (tree `a0a176f`) on
-  `t3/design-rd-gateway-relay`, based on `1f5f116`, with the proposed
-  M6 roadmap section; fix commit `692eca9` (tree `aa6e99f`)
-- Evidence: docs only; the designer's link and anchor check passed and
-  the scan patterns match only the author line
-- Findings: the iteration 1 review returned the change for one fix
-  round: F1 (medium, security: a general loopback forward is reachable
-  by web content) and F2 (medium, security: no criterion or mutation
-  proof for the new listeners' source checks); F3 and F4 (medium), F5–F11
-  (minor), and N1–N8 are folded into the same round
-- Context: on 2026-12-01 the user asked for cuttle to relay Remote
-  Desktop as an RD Gateway, besides the HTTPS proxy, and chose research
-  first. The clients are Windows `mstsc` and Windows App on macOS. Both
-  ends sit behind firewalls and the sources are known addresses, so
-  gateway authentication only has to satisfy the clients. The topology:
-  the edge cuttle opens a port and forwards it through the chain to the
-  uplink cuttle, which is the RD Gateway and connects to the user's
-  Windows PC (research Q9). The user's deployment has no Microsoft RD
-  Gateway; support for one upstream of cuttle comes later, and the
-  design leaves room for it (research Q10, lower priority)
-- User decisions on 0013 (2026-12-01): authentication accepts any
-  credentials, with no one-account stage (Q1); clients use one DNS name
-  mapped to the edge by a hosts entry (Q2); WebSocket waits for a device
-  check that needs it (Q3); the forward is general (Q4); the admin pages
-  follow the functional stages after a prototype (Q5); the user runs the
-  `mstsc` check on a Windows PC (Q6); M6 goes ahead of M3.2 and M3.3,
-  whose checks and guide run alongside (Q7)
-- Next action: reviewer — re-check the fixes for F1–F11 and N1–N8 in
-  `692eca9`
-
 ### TASK-0048 — Publish v0.4.0
 
 - Milestone: none (design 0012)
@@ -193,6 +153,16 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0050 — RD Gateway relay: research 0005 and design 0013 — landed
+  `588929d` (research 0005 as first written) and `3d1aae1` (design 0013,
+  the M6 roadmap section, and the research corrections, squashed),
+  gates: none @ `aa6e99f` (the landed tree differs in the 0013 status
+  line and index row and in tracking records); iteration 2 of 3; the
+  user decided on 2026-12-01: accept any credentials, one DNS name
+  through a hosts entry, WebSocket only if a device check needs it, a
+  general forward, admin pages after a prototype, the `mstsc` check on
+  the user's own Windows PC, and M6 ahead of M3.2 and M3.3; follow-ups
+  AZ-R1–AZ-R4 in OI-0006; M6.1 (the forward) follows
 - TASK-0049 — Windows `WatchProcess` on an exited process — landed
   `1c0af3a` (cherry-picked from `4906080`) and `5b9f29c` (the review's
   wording finding F1, docs only), gates: T0 T1 @ `c7bf4a2` (the landed

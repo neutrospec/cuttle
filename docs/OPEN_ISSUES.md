@@ -1144,10 +1144,32 @@ Move resolved items to Closed with their resolving commit or evidence.
     signaled, as darwin's kqueue refuses an exited process, and the test
     checks the exited PID while its own handles keep the object, so the
     PID names no other process.
+  - AZ-R1 (from the TASK-0050 iteration 2 re-check, minor, device
+    check RD1): RD1 now names the gateway `rdg.cuttle.test` through a
+    hosts entry instead of `localhost`. With Windows App's "Use system
+    proxy configuration" on, the gateway connection may go to the Mac's
+    installed cuttle as a `CONNECT` to that name, which resolves to a
+    loopback address and is refused or routed elsewhere; the
+    `kind=channel` evidence prevents a false pass, but the step fails
+    for a reason unrelated to the gateway. RD1 step 2 should record the
+    setting and turn it off for the run, or record W5 when it is on.
+  - AZ-R2 (from the TASK-0050 iteration 2 re-check, nit, docs): the
+    third row of 0013 D6's table still reads "The mode's check below"
+    although modes are gone; say "Accept any credentials below".
+  - AZ-R3 (from the TASK-0050 iteration 2 re-check, nit, M6.2 test):
+    RG1 lists the never-set CHALLENGE flags as `NEGOTIATE_IDENTIFY`,
+    `LM_KEY`, OEM, and undefined bits, while D6 also names
+    `NEGOTIATE_DATAGRAM` and the reserved bit; the exact-value case
+    uses FreeRDP's flags, which lack `0x40`, so an implementation that
+    echoed `DATAGRAM` would pass. Add a NEGOTIATE with `0x40` set.
+  - AZ-R4 (from the TASK-0050 iteration 2 re-check, nit, docs): 0013
+    Consequences says an idle session sends a keepalive every minute
+    through every hop; that holds for OUT only, and IN depends on
+    assumption A10, as D9 says. Align the wording.
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
-  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, and AX-R1) in the
+  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, and AZ-R1–AZ-R4) in the
   briefs of the stages they affect; the producer closes each item with
   the commit that settles it. TASK-0049 settled AY-R1; TASK-0046 settled
   AV-R1, AV-R2, and AV-R5;
