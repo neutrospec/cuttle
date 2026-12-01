@@ -58,6 +58,24 @@ A closed task becomes one line under Closed:
   D14, the prototype, and RU1–RU5, settling BA-R2, BB-R5, BD-R4, and
   BE-R1
 
+### TASK-0055 — M6.5 WebSocket transport
+
+- Milestone: M6.5 (design 0013)
+- Status: implement
+- Iteration: 1/3
+- Workers: implementer on its own branch
+- Base: `e46472d` and this entry
+- Candidate: none
+- Evidence: none
+- Findings: none
+- Context: on 2026-12-02 the user asked for the WebSocket form after
+  device check RD1 showed that Windows App tries it first and falls back
+  to the two-connection form; this revises the user's Q3 decision. The
+  gain is the connection setup (one TLS connection and one
+  authentication, no failed attempt), not throughput
+- Next action: implementer — write the M6.5 criteria into 0013 from D5's
+  recorded constraints, then build the WebSocket form with T0 and T1
+
 ### TASK-0048 — Publish v0.4.0
 
 - Milestone: none (design 0012)
