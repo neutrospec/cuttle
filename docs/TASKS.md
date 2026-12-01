@@ -44,18 +44,20 @@ A closed task becomes one line under Closed:
 ### TASK-0057 — v0.5.0 release preparation
 
 - Milestone: M6 (design 0013)
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: docs on its own branch
+- Workers: docs on `t3/prepare-v050-release-notes`; fresh reviewer
 - Base: `f323d7b` and this entry
-- Candidate: none
-- Evidence: none
+- Candidate: `4a48e07` and `3d56f62`, tree `622d5d0`
+- Evidence: `scripts/gate t0` and `scripts/gate t1` pass on `622d5d0`;
+  `go run ./tools/release notes 0.5.0` exits 0 with 18 links at
+  `v0.5.0`; a link check of the changed Markdown finds none broken
 - Findings: none
 - Context: on 2026-12-02 the user asked to prepare 0.5.0, which carries
   M6.1–M6.5, so that the installed services can run device checks RD2
   and RD3; the release needs the outside tester's Part A (0011 D15)
-- Next action: docs — write the 0.5.0 changelog, README, and Windows
-  guide changes, with `tools/release notes 0.5.0` passing
+- Next action: reviewer — review the 0.5.0 changelog, README, and
+  roadmap
 
 ### TASK-0048 — Publish v0.4.0
 
