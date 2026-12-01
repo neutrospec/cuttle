@@ -41,6 +41,20 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0051 — M6.1 forward
+
+- Milestone: M6.1 (design 0013)
+- Status: implement
+- Iteration: 1/3
+- Workers: implementer on its own branch
+- Base: `fb5d01c` and this entry
+- Candidate: none
+- Evidence: none
+- Findings: none
+- Next action: implementer — build `[[forward]]` per 0013 D2, D12,
+  D13, and the M6.1 row of the implementation split, with FW1–FW7 and
+  T0 and T1
+
 ### TASK-0048 — Publish v0.4.0
 
 - Milestone: none (design 0012)
