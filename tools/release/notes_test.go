@@ -114,7 +114,7 @@ func TestRepositoryChangelog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, v := range []string{"0.1.0", "0.2.0", "0.3.0", "0.4.0"} {
+	for _, v := range []string{"0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.5.0"} {
 		n, err := releaseNotes(cl, v)
 		if err != nil {
 			t.Errorf("%s: %v", v, err)
