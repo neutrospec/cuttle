@@ -543,7 +543,9 @@ every platform the drain of [0006 D6][d6-6].
   watch therefore refuses a handle that a wait of 0 ms finds signaled,
   as kqueue refuses an exited process with `ESRCH`, so on both platforms
   an instance that exits between the status request and the watch makes
-  the command exit 1 before the request is sent (TASK-0049).
+  the command exit 1 before the request is sent, unless a running
+  process has already taken its PID; the request is then sent, and the
+  failed dial or the `202` PID check exits 1 (TASK-0049).
 - On macOS under `brew services`, launchd restarts the service after
   `cuttle stop`, because the service keeps it alive; the README says to
   use `brew services stop` there.
