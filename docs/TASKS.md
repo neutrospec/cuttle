@@ -56,13 +56,14 @@ A closed task becomes one line under Closed:
   Desktop as an RD Gateway, besides the HTTPS proxy, and chose research
   first. The clients are Windows `mstsc` and Windows App on macOS. Both
   ends sit behind firewalls and the sources are known addresses, so
-  gateway authentication only has to satisfy the clients. The user's
-  deployment has no RD Gateway, so cuttle is the gateway; the user also
-  asked to support an RD Gateway upstream of cuttle where one exists
-  (added to the research as Q9)
+  gateway authentication only has to satisfy the clients. No Microsoft
+  RD Gateway exists or is to be supported. The topology: the edge cuttle
+  opens a port and forwards it through the chain to the uplink cuttle,
+  which is the RD Gateway and connects to the user's Windows PC
+  (research Q9)
 - Next action: researcher — write research note 0005 on MS-TSGU over
   HTTPS, its authentication, certificate trust, the two clients'
-  behavior, and an upstream RD Gateway
+  behavior, and the edge-forward topology
 
 ### TASK-0048 — Publish v0.4.0
 
