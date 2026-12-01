@@ -191,6 +191,20 @@ before and after. Rows record outcomes and decision-line fields only.
 | Windows App | 11.4.5 |
 | macOS | 27.2.1 |
 
+### RD1 again with the WebSocket form
+
+The same sandbox and steps ran on 2026-12-02 with the M6.5 candidate
+`cb3c8b2` (TASK-0055), which serves the WebSocket form, and a newly
+created certificate trusted for the run and removed afterwards.
+
+| Step | Outcome | Evidence | Settles |
+| --- | --- | --- | --- |
+| Upgrade | Windows App asked for the upgrade on `RDG_OUT_DATA`, completed NTLM on that request, and accepted the `101` without a subprotocol echo; the whole session used one TLS connection | `rd gateway transport … form=websocket upgrade=accepted`; one socket from Windows App to the gateway | A11 (Windows App) |
+| Channel | Reached the mock target | `kind=channel … rule=rd1-pc outcome=ok up=19`, about 4 min 52 s | — |
+| Keepalives | The client sent a keepalive packet every 8 s on the WebSocket connection; the server's keepalives every minute were accepted | `type=0x0d conn=in` every 8 s; `type=0x0d conn=out` each minute | A12 (Windows App) |
+| Close | Close frames with code 1000 in both directions when a session ended | `rd gateway frame … opcode=close code=1000` | — |
+| A channel to a name that the rules refuse | Windows App showed "Your user account is not listed in the permission list of the Remote Desktop Gateway", error code `0x5000002` | `kind=channel … outcome=prohibited hresult=0x800759DA` | — |
+
 ## Known client behavior
 
 From [research 0002](research/0002-proxy-chaining-and-interception.md);

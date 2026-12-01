@@ -39,6 +39,14 @@ gateway instance 10.8.0.6:3128: rule "rdg", action rd-gateway (handoff)
 target PC pc1.internal.example:3389
 ```
 
+**Transport.** The RD Gateway serves both forms of the HTTP transport.
+A client that asks for a WebSocket upgrade on its first request gets
+one TLS connection for the whole session; any other client opens two,
+OUT and IN. Windows App on macOS takes the WebSocket form (device check
+RD1); which form `mstsc` takes is still to be checked. The upgrade is
+answered only on an authenticated `RDG_OUT_DATA`, never on `GET`, so a
+web page cannot open the gateway.
+
 - **The forward** on the edge instance is plain TCP. It never
   terminates TLS and adds nothing to the stream. Each client connection
   gets its own connection through the chain, which NTLM and the two
@@ -69,10 +77,7 @@ could already reach with `CONNECT` on those ports. Each target PC still
 asks for its own sign-in.
 
 **Not offered.** Kerberos, smart cards, Basic, and PAA cookies; the UDP
-side channel; RPC over HTTP; the WebSocket transport (Windows App
-tries it first and falls back to the two-connection form, as device
-check RD1 showed; `mstsc` is still to be checked); iOS, Android, and
-web clients;
+side channel; RPC over HTTP; iOS, Android, and web clients;
 `localhost` or an IP address as the gateway name.
 
 ## Steps at a glance
@@ -587,10 +592,11 @@ gives the reasoning.
 
 ## Idle sessions and timeouts
 
-Through a forward, a gateway session's two connections, OUT and IN, are
-separate tunnels at every cuttle hop, each closed after
-`proxy.idle_timeout` without bytes in either direction. OUT carries
-only the server's packets, and an idle PC sends none.
+Through a forward, a gateway session's connections are tunnels at
+every cuttle hop, each closed after `proxy.idle_timeout` without bytes
+in either direction: one connection in the WebSocket form, two in the
+other form, OUT and IN. OUT carries only the server's packets, and an
+idle PC sends none.
 
 - **Server keepalives.** Once a channel is open, the RD Gateway sends a
   keepalive on OUT whenever `rd_gateway.keepalive`, default `1m`, passes
@@ -644,8 +650,8 @@ With a listener of its own, the first line reads
 the certificate line, `(expires soon, 12 days)` or `(expired)` takes
 the place of the days left, and `, does not cover <names>` follows
 when the certificate misses a name. On the edge instance, one line per
-forward listener, here with one session open through `rdg`, which
-holds two connections:
+forward listener, here with one session open through `rdg` in the
+two-connection form (the WebSocket form holds one):
 
 ```text
 forwards    rdg 127.0.0.1:443 -> rdg.internal.example:443 bound, 2 active
@@ -774,8 +780,10 @@ minute per address, and counts it in
 
 The gateway's `kind=channel` line names the cause, and its `hresult=`
 field is the HRESULT that the client received; the client shows its
-own message for it. The session stays open, so the client may try
-again.
+own message for it: Windows App reports `0x800759DA` as "Your user
+account is not listed in the permission list of the Remote Desktop
+Gateway", error code `0x5000002` (device check RD1). The session stays
+open, so the client may try again.
 
 | HRESULT | Channel line | Cause and fix |
 | --- | --- | --- |
@@ -916,5 +924,8 @@ the outcomes:
 - A gateway name with a port, such as `rdg.internal.example:8443`,
   works in `mstsc` as it does in Windows App, and macOS lets a user's
   cuttle bind port 443 on a specific address.
+- Which transport form `mstsc` takes, and, if it asks for the
+  WebSocket upgrade, whether it accepts cuttle's `101`, which echoes no
+  subprotocol. Windows App does.
 - Whether Windows App on macOS follows the Mac's proxy settings for its
   gateway connection.
