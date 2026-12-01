@@ -41,23 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0056 — Windows CI failures after the M6 push
-
-- Milestone: M6 (design 0013)
-- Status: review
-- Iteration: 1/3
-- Workers: implementer on `t3/fix-windows-ci-tests`; fresh reviewer
-- Base: `7561184` and this entry
-- Candidate: `4a10737`, tree `08a1e27`
-- Evidence: `windows-test` run 46725401397 on `7561184` failed on both
-  runners: `TestConfigRDGatewayAction` skips the sample
-  `interfaces.toml` by a suffix with `/`, which a Windows path does not
-  match; on Arm64 only, `TestRouteExchange` saw two requests in 105 ms
-  where it expects at least three, a timer-resolution flake of a test
-  unchanged since TASK-0039
-- Findings: none
-- Next action: reviewer — review the two test fixes
-
 ### TASK-0048 — Publish v0.4.0
 
 - Milestone: none (design 0012)
@@ -170,6 +153,12 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0056 — Windows CI failures after the M6 push — landed `7ede854`
+  (cherry-picked from `4a10737`), gates: T0 T1 @ `08a1e27` (the landed
+  tree differs in tracking records); the reviewer reran T0 and the two
+  tests, and showed the new elapsed bound catching an early give-up;
+  iteration 1 of 3; follow-up BH-R1 in OI-0006; the next `windows-test`
+  run is the Windows evidence
 - TASK-0055 — M6.5 WebSocket transport — landed `421b2cc` and `f753865`
   (cherry-picked from `93904d0` and `cb3c8b2`) and `08637f0` (the guide
   and the compatibility record, docs only), gates: T0 T1 @ `54295e3` for

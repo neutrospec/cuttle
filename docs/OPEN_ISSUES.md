@@ -1322,10 +1322,14 @@ Move resolved items to Closed with their resolving commit or evidence.
     HTTP response belongs.
   - BG-R6 (from the TASK-0055 review, nit): a client ping during a channel
     dial is answered only after the dial ends.
+  - BH-R1 (from the TASK-0056 review, nit, test): `TestPermissions` in
+    `cmd/cuttle/main_test.go` compares `filepath.Rel` results with
+    `/`-containing paths; harmless while the binary sandbox skips Windows,
+    but a port of the sandbox needs `filepath.ToSlash`.
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
-  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BC-R1, BD-R1–BD-R3, BD-R5, BF-R1–BF-R5, and BG-R1–BG-R6) in the
+  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BC-R1, BD-R1–BD-R3, BD-R5, BF-R1–BF-R5, BG-R1–BG-R6, and BH-R1) in the
   briefs of the stages they affect; the producer closes each item with
   the commit that settles it. TASK-0054 settled BA-R2, BB-R5, BD-R4, and
   BE-R1; TASK-0053 settled BB-R1–BB-R4 and BB-R6;
