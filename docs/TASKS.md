@@ -41,6 +41,23 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0058 — Publish v0.5.0
+
+- Milestone: M6 (design 0013)
+- Status: test
+- Iteration: 1/3
+- Workers: orchestrator; the user and the outside tester
+- Base: `1c05411`, tagged `v0.5.0` and pushed with `main` after the
+  pre-push scan showed only the two matches OI-0004 accepts
+- Candidate: the draft release that `windows-release` run 46765680875
+  creates from the tag
+- Evidence: pending: the remote scan, `windows-test` run 46765677001,
+  `windows-release` run 46765680875, and `scripts/release-asset-check
+  v0.5.0`
+- Findings: none
+- Next action: orchestrator — check the release assets, then prepare
+  the tap pull request `bump-cuttle-0.5.0`
+
 ### TASK-0048 — Publish v0.4.0
 
 - Milestone: none (design 0012)
