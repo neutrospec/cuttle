@@ -41,6 +41,34 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0048 — Publish v0.4.0
+
+- Milestone: none (design 0012)
+- Status: implement
+- Iteration: 1/3
+- Workers: orchestrator; the user and the outside tester
+- Base: `8c6cfbe`, tagged `v0.4.0` and pushed with `main` after the
+  pre-push and remote scans showed only the two matches OI-0004 accepts
+- Candidate: draft release 464098858 for `v0.4.0` from `windows-release`
+  run 46541985325 (build, smoke on both runners, attest, and release
+  passed)
+- Evidence: `scripts/release-asset-check v0.4.0` passes: both binaries
+  verified at the tag with go1.27.4, the text scan and both binary scans
+  clean, both zips reproduced identically, and both attestations
+  verified. Kept `SHA256SUMS`:
+  `c5a7fac76f77b8263aabe4cb0bd4ef5f2459071a0d903a229211bc9728242163`
+  for `cuttle-0.4.0-windows-amd64.zip` and
+  `fdd7ca984c18720cc476e14f1c5a2ff3970930300475a75bfe87e97025d9a2e8`
+  for `cuttle-0.4.0-windows-arm64.zip`. The `windows-test` run
+  46541985224 on `main` failed only `TestWatchProcessWindows` on the
+  Arm64 runner (an exited PID could still be opened); `internal/sysx`
+  is unchanged since 0.3.0, whose run passed (AY-R1)
+- Tap: the bump branch `bump-cuttle-0.4.0` (`cuttle v0.4.0`, url and
+  tarball sha256 only) passes the tap push check and is not pushed
+- Findings: none
+- Next action: orchestrator — with the user's approval, push the tap
+  bump branch and open its pull request
+
 ### TASK-0043 — Publish v0.3.0
 
 - Milestone: M5 (first Windows release, with design 0010's keys)

@@ -1131,10 +1131,18 @@ Move resolved items to Closed with their resolving commit or evidence.
     list" and that upstreams bind only their public addresses; design
     0012 revised both. Mark the row as the M1.5 criteria of its time, or
     point it to 0012.
+  - AY-R1 (from the `windows-test` run on the 0.4.0 push, minor, test):
+    `TestWatchProcessWindows` failed once on the Arm64 runner with
+    "watched the exited pid": after the child exited and the test closed
+    its handles, `WatchProcess` still opened the PID and `Wait(0)`
+    reported the exit, because another handle kept the process object.
+    The check fails on an exited process object, which Windows keeps
+    while any handle is open; fail only on a still-running reuse, or
+    retry after a short wait. `internal/sysx` was unchanged since 0.3.0.
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
-  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, and AX-R1) in the
+  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, and AY-R1) in the
   briefs of the stages they affect; the producer closes each item with
   the commit that settles it. TASK-0046 settled AV-R1, AV-R2, and AV-R5;
   TASK-0045 settled V12, AJ-R4, AL-R1,
