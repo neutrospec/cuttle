@@ -13,6 +13,7 @@ ordered rules on host name, domain, IP prefix, looked-up address, and port:
 | `direct` | cuttle connects to the destination itself. |
 | `upstream:<name>` | A configured HTTP proxy, possibly another cuttle, carries the request. A failed upstream never falls back to `direct`. |
 | `block` | cuttle answers `403` without contacting the destination. |
+| `rd-gateway` | cuttle hands the `CONNECT` tunnel to its own RD Gateway without dialing anything; a plain `http://` request gets `400`. |
 
 - Tunnels stay end-to-end TLS; cuttle never decrypts traffic and caches
   nothing.
@@ -24,6 +25,11 @@ ordered rules on host name, domain, IP prefix, looked-up address, and port:
   conditions of a proxy auto-config file do, and a rule can let remote
   clients, such as an edge instance, reach the private destinations that
   it names.
+- Remote Desktop from Windows `mstsc` and from Windows App on macOS goes
+  through the chain: an edge instance forwards a TCP port to a gateway
+  instance, which serves as the clients' RD Gateway and decides each
+  target PC by its own rules ([RD Gateway guide](docs/RD_GATEWAY.md)).
+  Forwards carry other TCP services too.
 - On macOS, where connection costs differ, cuttle can choose the network
   interface of each connection: named Wi-Fi, Ethernet, or tethered-phone
   interfaces in priority order, with per-rule and per-upstream lists that
@@ -122,8 +128,9 @@ password, statistics, and logs in place.
 cuttle runs on Windows 11 and Windows 10 22H2, on x64 and Arm64, from the
 zips attached to its GitHub releases, `cuttle-X.Y.Z-windows-amd64.zip` and
 `cuttle-X.Y.Z-windows-arm64.zip`. The steps are meant to need no
-administrator, except the firewall rule of a gateway instance and the
-optional NRPT rule and WinHTTP proxy setting. The
+administrator, except the firewall rules of non-loopback listeners, the
+hosts entry of an RD Gateway client, and the optional NRPT rule and
+WinHTTP proxy setting. The
 [Windows guide](docs/WINDOWS.md) gives the PowerShell commands to check
 and unblock the download, run cuttle in a console or start it at logon
 with a per-user scheduled task, upgrade, and remove it. Its files live in
@@ -161,9 +168,10 @@ the private-route failover and demotion rechecks of
 and the stages M5.1 to M5.7 of the Windows milestone M5 are implemented
 as well. So are the TCP forward and the RD Gateway of milestone M6
 ([design 0013](docs/design/0013-rd-gateway-relay.md)), stages M6.1 to
-M6.5, which carry Remote Desktop from `mstsc` and Windows App through
-the chain; Windows App on macOS passed its device check, the `mstsc`
-check and the end-to-end check on a deployment are still open, and the
+M6.5, released in 0.5.0, which carry Remote Desktop from `mstsc` and
+Windows App through the chain. Windows App on macOS passed its device
+check RD1; the `mstsc` check RD2 and the end-to-end check RD3 on a
+deployment are still open and close M6, and the
 [RD Gateway guide](docs/RD_GATEWAY.md) gives the setup. The
 [roadmap](docs/ROADMAP.md) defines each milestone and what closes it,
 and the [changelog](CHANGELOG.md) lists the changes of each release.
@@ -314,6 +322,23 @@ binds those whose route goes through a listed interface to that
 interface first
 ([0008 D7](docs/design/0008-interface-selection.md#d7-dial-plan),
 [0012 D3](docs/design/0012-private-route-failover-and-rechecks.md#d3-placing-private-addresses-by-their-route-failover_private)).
+
+Milestone M6 adds forwards and the RD Gateway
+([design 0013](docs/design/0013-rd-gateway-relay.md),
+[RD Gateway guide](docs/RD_GATEWAY.md)). A `[[forward]]` listener
+passes each connection, one to one, to its `host:port` target, routed
+by the rules as a `CONNECT` to that target. `[rd_gateway]` makes an
+instance serve as an RD Gateway: TLS with a certificate that cuttle
+creates and `cuttle rd-gateway export` writes for the clients to trust,
+NTLM that accepts any credentials, so that the source allowlist decides
+who connects, and channels to the target PCs that the rules decide as
+they decide a `CONNECT`, with `rd_gateway.ports` as the port policy of
+remote sessions. A rule with `action = "rd-gateway"` hands a tunnel to
+the instance's own RD Gateway, so that an edge instance's forward
+reaches it through the chain. `cuttle explain --forward` and
+`--channel` show how a forward's target and a target PC route, and the
+admin UI's Forwards and RD Gateway pages edit both and show their
+state, sessions, and certificate.
 
 Try it from a checkout without installing:
 

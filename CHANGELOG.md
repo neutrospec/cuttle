@@ -4,6 +4,184 @@ Notable changes to cuttle. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-02
+
+cuttle can now carry Remote Desktop from Windows `mstsc` and from Windows
+App on macOS through its chain: an edge instance forwards a TCP port to
+a gateway instance, which serves as the clients' RD Gateway and decides
+each target PC by its own rules (roadmap milestone M6,
+[design 0013](docs/design/0013-rd-gateway-relay.md)). The
+[RD Gateway guide](docs/RD_GATEWAY.md) gives the setup. Windows App on
+macOS has passed its device check; the check with `mstsc` and the check
+on a deployment end to end are still open
+([What is still to be checked](docs/RD_GATEWAY.md#what-is-still-to-be-checked)).
+
+### Added
+
+- Forwards: a `[[forward]]` table with `name`, `listen`, `target`, and
+  an optional `note` adds a listener whose every connection becomes one
+  byte stream to the `host:port` target. The target is routed as a
+  `CONNECT` to it from a client of the listener's class would be,
+  without the remote port policy, and the stream is relayed as a tunnel
+  with an outbound connection of its own. A forward carries any TCP
+  service, such as an RD Gateway's port or SSH. Its listener follows the
+  rules of the proxy's: a non-loopback one needs `proxy.remote.sources`,
+  checks each peer before it reads a byte, and shares the connection
+  limits. Toward an upstream, the `CONNECT` carries only `Host` and, on
+  a `disclosure = "via"` upstream, cuttle's `Via` entry. A refused or
+  failed route closes the connection without a byte, and the decision
+  line, of the new kind `forward`, says why
+  ([design 0013 D2](docs/design/0013-rd-gateway-relay.md#d2-the-forward)).
+  Forward only to services that use TLS for their own name or
+  authenticate their clients: any web page in a browser on a machine
+  that reaches the listener can write to it
+  ([D15](docs/design/0013-rd-gateway-relay.md#d15-security-and-privacy)).
+- The RD Gateway: an `[rd_gateway]` table with `names`, and the
+  optional `listen`, `ports`, and `keepalive`, makes the instance serve
+  the server role of MS-TSGU to clients that set it as their gateway.
+  It runs TLS 1.2 or later with a certificate for `names` that cuttle
+  creates, and authenticates each connection with NTLM under
+  `Negotiate` and `NTLM`, accepting any credentials: the source
+  allowlist decides who can connect, and each target PC still asks for
+  its own sign-in. It serves both forms of the HTTP transport: one
+  connection upgraded to a WebSocket, which Windows App on macOS takes,
+  and two connections, OUT and IN, for clients that do not ask for the
+  upgrade. No user name, domain, or machine name that a client sends is
+  logged or shown
+  ([D4–D6](docs/design/0013-rd-gateway-relay.md#d4-the-rd-gateway-endpoint)).
+- The RD Gateway's certificate is a self-signed RSA 2048 leaf for the
+  DNS names of `rd_gateway.names`, valid for 825 days, which `cuttle
+  serve` creates when none exists, in the `rd-gateway` directory that
+  `cuttle paths` lists; an operator's own PEM pair placed there is used
+  as it is. `cuttle rd-gateway cert` shows it, `cuttle rd-gateway export
+  [--out FILE]` writes it with the commands that make a Windows or macOS
+  user trust it, and `cuttle rd-gateway renew` creates a new key and
+  certificate and reloads the running instance. `cuttle check`, `cuttle
+  status`, and the admin UI warn when the certificate does not cover
+  `names`, from 30 days before it expires, and once it has expired
+  ([D7](docs/design/0013-rd-gateway-relay.md#d7-certificate)).
+- The rule action `rd-gateway`, valid in a `[[rule]]` while
+  `[rd_gateway]` is configured, hands a `CONNECT` tunnel, or a forward's
+  connection, to this instance's RD Gateway in process, with nothing
+  dialed. An edge instance's forward thus reaches a gateway instance's
+  RD Gateway through the existing chain and its proxy port, without a
+  port or an address exception of its own. A plain-HTTP request decided
+  `rd-gateway` gets `400`
+  ([D3](docs/design/0013-rd-gateway-relay.md#d3-the-rd-gateway-action)).
+- Channels: each target PC that a client asks for is decided by the
+  rules as a `CONNECT` to it from a client of the session's class would
+  be, with the decision kind `channel`, and opened as that `CONNECT`
+  would be, directly or through an upstream. Sessions that arrive
+  through an edge instance are remote, so their PCs need a `direct` rule
+  with `allow_private` and `allow_remote_private`, and
+  `rd_gateway.ports`, default `[3389]`, takes the place of
+  `proxy.remote.ports` for their channels. A refused or failed channel
+  reaches the client as an HRESULT, which its decision line records as
+  `hresult`
+  ([D10, D11](docs/design/0013-rd-gateway-relay.md#d10-channels-routing-the-target)).
+- `cuttle check` validates the new tables: it refuses, among others, a
+  forward or RD Gateway listener that repeats another listener of the
+  instance, a forward whose target is one of the instance's forward
+  listeners, an upstream at a forward or RD Gateway listener, an IP
+  literal in `rd_gateway.names`, and the action `rd-gateway` without
+  `[rd_gateway]` or as a default. It warns about a gateway name without
+  a dot, an RD Gateway that no listener or rule reaches, a
+  `proxy.idle_timeout` not longer than `rd_gateway.keepalive`, and a
+  forward whose target the rules block. A reload applies every new key
+  except the listeners, which apply at the next start and are listed
+  under `restart_required` as `forward` and `rd_gateway.listen`
+  ([D12](docs/design/0013-rd-gateway-relay.md#d12-configuration-validation-and-reload)).
+- `cuttle explain --forward NAME` explains a forward's target for its
+  listener's class, and `cuttle explain --channel HOST:PORT` a target PC
+  as a channel, with `rd_gateway.ports` under `--remote`. A target that
+  an `rd-gateway` rule takes is explained as handed to this instance's
+  RD Gateway, with nothing dialed. Test a URL in the admin UI has "As an
+  RD Gateway channel", which adds the HRESULT that the client gets.
+- Observability: decision lines of the kinds `forward` and `channel`,
+  with the fields `forward`, `session`, and `hresult` where they apply;
+  in `cuttle status` and `/v1/status`, the forward listeners, the RD
+  Gateway's state, listener, certificate, and open sessions, and tunnels
+  of the kinds `forward` and `channel`; the counters `forwards_active`,
+  `rd_gateway_sessions_active`, `rd_gateway_auth_total`, and
+  `rd_gateway_session_errors_total`, and the label values
+  `kind="forward"`, `kind="channel"`, and `action="rd-gateway"`; and
+  log lines for the certificate, failed sign-ins, and session errors,
+  with debug lines that record each session's transport form, requests,
+  packets, and WebSocket control frames without the values of the
+  client's fields
+  ([D13](docs/design/0013-rd-gateway-relay.md#d13-observability)).
+- The admin UI has a Forwards page, which lists each forward with its
+  listener's state, the clients that reach it, the route of its target,
+  and its connections, and adds, edits, and deletes forwards through
+  the review. Its RD Gateway page shows the state, what reaches the RD
+  Gateway, the open sessions, the certificate with "Download
+  certificate" and "Renew certificate…", the client setup for Windows
+  App on macOS and `mstsc` on Windows, and the `[rd_gateway]` settings.
+  The rule editor offers the action "RD Gateway on this instance", and
+  the overview, domains, and live pages show the route `rd-gateway` in
+  a color of its own, an RD Gateway panel, forwards and channels, and a
+  banner while the certificate needs renewing or the RD Gateway is
+  unavailable
+  ([D14](docs/design/0013-rd-gateway-relay.md#d14-admin-ui)).
+- The [RD Gateway guide](docs/RD_GATEWAY.md): the configurations of an
+  edge and a gateway instance and of one instance alone, the
+  certificate, the hosts entry, trust step, and gateway settings on each
+  client machine, idle timeouts along the chain, statistics, checking
+  the setup, and troubleshooting.
+
+### Changed
+
+- The statistics database moves to schema version 2, which can also
+  record the route `rd-gateway` (see Upgrading). The admin UI's route
+  totals list `rd-gateway` after the upstreams and before `block`, and
+  its route filter offers it. On a gateway instance an RDP session
+  counts twice, once as its TLS stream under `rd-gateway` and once under
+  its channel's route, as two hops would
+  ([D13](docs/design/0013-rd-gateway-relay.md#d13-observability)).
+- `cuttle status` prints an `rd-gateway` line, `off` without
+  `[rd_gateway]`, and `cuttle paths` an `rd-gateway` line with the
+  certificate's directory. `/v1/status` and `cuttle status --json` gain
+  `forwards` and `rd_gateway`, and `cuttle paths --json` gains
+  `rd_gateway`.
+- The admin UI's Live page lists forwards and channels with the
+  tunnels, under the title "Active connections".
+- On Windows, forwards and the RD Gateway work as on macOS. The
+  [Windows guide](docs/WINDOWS.md#forwards-and-the-rd-gateway) adds the
+  inbound firewall rule that a forward or RD Gateway listener on a
+  non-loopback address needs, and, for `mstsc` on the PC, the hosts
+  entry and the trust step with `certutil -user`, which needs no
+  administrator. Its removal steps also remove these firewall rules,
+  the trusted certificate, and the hosts line.
+
+### Fixed
+
+- On Windows, when the instance exits between `cuttle stop`'s status
+  request and its watch, `cuttle stop` now exits 1 before it sends the
+  stop request, as on macOS. Before, Windows let it watch the exited
+  process, whose object stays while any handle to it is open, and send
+  the request anyway
+  ([design 0011 D8](docs/design/0011-windows-platform.md#d8-stop-request-signals-and-shutdown)).
+
+### Upgrading
+
+- Run `cuttle check` before restarting with 0.5.0: on macOS after
+  `brew upgrade cuttle` and before `brew services restart cuttle`, and
+  on Windows as the [Windows guide](docs/WINDOWS.md#upgrade) says. A
+  file that 0.4.0 accepted stays valid and routes as before;
+  `[[forward]]`, `[rd_gateway]`, and the action `rd-gateway` are
+  optional, and nothing listens or is created for them until the file
+  has them.
+- The statistics database moves to schema version 2 at the first
+  start, keeping every row, so that it can record the new route
+  `rd-gateway`. An earlier release then refuses it and runs without
+  statistics; to downgrade, stop cuttle, remove `stats.db` and its
+  `-wal` and `-shm` files, and accept the loss of the statistics.
+- A script that reads `cuttle status` or `cuttle paths` line by line
+  finds the new `rd-gateway` line in each.
+- 0.4.0 and earlier refuse a file that contains a `[[forward]]` or
+  `[rd_gateway]` table, as an unknown key, or a rule with the action
+  `rd-gateway`. Before downgrading, remove them from the configuration.
+
 ## [0.4.0] - 2026-12-01
 
 On macOS, a direct rule or an upstream can now let its private
@@ -375,6 +553,7 @@ The first release.
   user-level service under `brew services`, with paths that follow the
   XDG Base Directory specification.
 
+[0.5.0]: https://github.com/neutrospec/cuttle/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/neutrospec/cuttle/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/neutrospec/cuttle/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/neutrospec/cuttle/compare/v0.1.0...v0.2.0
