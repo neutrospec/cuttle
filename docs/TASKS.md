@@ -47,9 +47,10 @@ A closed task becomes one line under Closed:
   roadmap)
 - Status: design
 - Iteration: 1/3
-- Workers: researcher on its own branch
+- Workers: researcher (done); designer on its own branch
 - Base: `6ccfe1a` and this entry
-- Candidate: none
+- Candidate: research 0005 `fcb09f0` (tree `b4fd5cb`), applied to
+  `main` as `588929d` as the design's input; reviewed with design 0013
 - Evidence: none
 - Findings: none
 - Context: on 2026-12-01 the user asked for cuttle to relay Remote
@@ -62,9 +63,8 @@ A closed task becomes one line under Closed:
   Windows PC (research Q9). The user's deployment has no Microsoft RD
   Gateway; support for one upstream of cuttle comes later, and the
   design leaves room for it (research Q10, lower priority)
-- Next action: researcher — write research note 0005 on MS-TSGU over
-  HTTPS, its authentication, certificate trust, the two clients'
-  behavior, and the edge-forward topology
+- Next action: designer — write design 0013 from research 0005, with
+  the user's open questions
 
 ### TASK-0048 — Publish v0.4.0
 
