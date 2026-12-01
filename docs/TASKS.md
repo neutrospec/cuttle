@@ -70,16 +70,17 @@ A closed task becomes one line under Closed:
 ### TASK-0054 — M6.4 admin pages and the RD Gateway guide
 
 - Milestone: M6.4 (design 0013)
-- Status: design (prototype for the user's approval, alongside the
-  TASK-0053 review)
+- Status: blocked (waiting for the user's approval of the prototype)
 - Iteration: 1/3
-- Workers: designer on its own branch
+- Workers: designer (done) on `t3/admin-prototype-m64`
 - Base: `4b435cb` and this entry
-- Candidate: none
-- Evidence: none
+- Candidate: `e3ca7ba` (tree `5aa32e1`): `docs/design/0013-prototype.html`
+  and the D14 and RU1–RU3 changes that drawing the screens exposed
+- Evidence: the designer's headless Chrome checks, 36 scenarios at 1280
+  and 390 px in light and dark, with no script error or sideways
+  overflow, and 30 click-through assertions passing
 - Findings: none
-- Next action: designer — build the clickable prototype of 0013 D14's
-  pages in the 0009 visual system
+- Next action: user — approve the prototype or ask for changes
 
 ### TASK-0048 — Publish v0.4.0
 
