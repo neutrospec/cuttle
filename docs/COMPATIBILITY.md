@@ -159,6 +159,38 @@ the decision lines only: no name, address, or network name.
 | macOS | 27.2.1 on both Macs |
 | Configuration | The edge's and the gateway's files passed `cuttle check` with 0.3.0 before each reload; the gateway warns only that its egress upstream has no interfaces |
 
+## RD Gateway
+
+Device check RD1 of [design 0013][rd-dc] ran with the user on the
+operator's Mac: Windows App against a sandbox cuttle built from `main` at
+`75ffb05` (M6.1–M6.3), serving the RD Gateway at `rdg.cuttle.test:18443`
+on loopback with `log.level = "debug"`, and the mock RDP target of
+`mockenv rdp-target` in silent mode on loopback. The user added hosts
+entries for `rdg.cuttle.test` and `pc.cuttle.test`, typed placeholder
+credentials, and removed the trust, the certificate, and the hosts
+entries afterwards. The installed service's launchd state was the same
+before and after. Rows record outcomes and decision-line fields only.
+
+| Step | Outcome | Evidence | Settles |
+| --- | --- | --- | --- |
+| PC on loopback, gateway selected, "Bypass for local addresses" left on | Windows App connected to the PC directly and never contacted the gateway, for an IP literal and for a name that resolves to loopback | No request in the gateway's log; the mock target recorded the direct X.224 requests | Confirms the bypass caveat (0013 F9); clear it |
+| Bypass cleared, certificate not trusted | Windows App asked whether to trust the certificate; continuing reached the channel stage | `kind=channel session=… rule=rd1-pc action=direct outcome=ok up=19` | W3 |
+| Certificate trusted in the login keychain | No prompt; two sessions reached the channel stage | Two `kind=channel … rule=loopback outcome=ok up=19` lines; the mock target recorded each X.224 connection request | A1 (Windows App), A9, W3, W4 |
+| Gateway name with a port | `rdg.cuttle.test:18443` works | as above | A6 (Windows App) |
+| Transport | Windows App first sends `RDG_OUT_DATA` with a WebSocket upgrade; when the gateway does not upgrade, it falls back to the two-connection form, accepts the `200` without length and the 10-byte seed, and resends IN with chunked framing | `rd gateway request … upgrade=websocket`, then `upgrade=""` on OUT and IN, `resent=true body=chunked` | W1, A3, A4 (Windows App); M6.5 not needed for Windows App |
+| Authentication | NTLM through the `401` exchange with any credentials; NEGOTIATE flags `0xE20882B7` on the two-connection form (`0xE208A235` on the WebSocket attempt); every authentication leg without a body | `auth=negotiate scheme=NTLM`, `auth=authenticate`, `body=none` | W2, A2 (Windows App); OI-0006 BB-R1 does not arise for Windows App |
+| Channel | One resource name, no alternatives, the name and port as typed | `type=0x08 … resources=1 alternatives=0` | — |
+| Keepalives | The client sends a keepalive on IN every 8 s; the server's keepalive on OUT after a minute is accepted | `type=0x0d conn=in` every 8 s; `type=0x0d conn=out` | A10, A5 in part |
+| "Use system proxy configuration" on, PC without a gateway | The direct connection to the PC did not use the system proxy: Windows App sent its SYN to the PC's address, and the proxy logged nothing | Socket state of Windows App; the proxy's log | A direct PC connection cannot be routed through cuttle as an HTTP proxy; the RD Gateway or a forward is needed |
+| Cancel with a silent target | Cancelling in Windows App left the gateway connections open until the target closed; the channel lines were then written with `outcome=ok` | Socket state; the three `kind=channel` lines | — |
+
+| Item | Value |
+| --- | --- |
+| Date | 2026-12-01 |
+| cuttle | `main` at `75ffb05` (go1.27.4), sandbox |
+| Windows App | 11.4.5 |
+| macOS | 27.2.1 |
+
 ## Known client behavior
 
 From [research 0002](research/0002-proxy-chaining-and-interception.md);
@@ -184,3 +216,4 @@ Configuration references: [Chromium proxy support](https://chromium.googlesource
 [g5]: design/0010-resolved-address-rules-and-remote-private-reach.md#acceptance-criteria
 [nd]: design/0003-upstream-chaining-and-exposure.md#d5-non-disclosure-toward-an-egress-proxy
 [oi-2]: OPEN_ISSUES.md#oi-0002--safari-and-cfnetwork-behavior-unverified
+[rd-dc]: design/0013-rd-gateway-relay.md#device-checks
