@@ -57,6 +57,20 @@ A closed task becomes one line under Closed:
 - Next action: reviewer — review the candidate against 0013 M6.3 and
   RH1–RH6
 
+### TASK-0054 — M6.4 admin pages and the RD Gateway guide
+
+- Milestone: M6.4 (design 0013)
+- Status: design (prototype for the user's approval, alongside the
+  TASK-0053 review)
+- Iteration: 1/3
+- Workers: designer on its own branch
+- Base: `4b435cb` and this entry
+- Candidate: none
+- Evidence: none
+- Findings: none
+- Next action: designer — build the clickable prototype of 0013 D14's
+  pages in the 0009 visual system
+
 ### TASK-0048 — Publish v0.4.0
 
 - Milestone: none (design 0012)
