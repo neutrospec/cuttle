@@ -1278,10 +1278,29 @@ Move resolved items to Closed with their resolving commit or evidence.
     dark mode. Settled in TASK-0054: the line numbers of added and
     removed lines use `--ink-2`, 7.0:1 or more in both appearances,
     checked by `TestContrastTokens` (proven by mutation).
+  - BF-R1 (from the TASK-0054 review, minor, admin): the Forwards
+    "Target, 24 h" column skips statistics rows folded into `*`, so it
+    undercounts on a busy instance while its header says "all
+    connections to the target" (`internal/stats/query.go` `HostTotals`,
+    `internal/admin/forwards.go`); say so in the column's title.
+  - BF-R2 (from the TASK-0054 review, minor, admin): when the file has
+    `[rd_gateway]` and the running instance has none, the certificate
+    panel says "The certificate pair did not load" beside "Not running
+    yet"; say instead that cuttle creates the certificate at the reload
+    that turns the gateway on (`internal/admin/templates/rdgateway.html`).
+  - BF-R3 (from the TASK-0054 review, nit, admin): counter names on the
+    Live tiles break mid-word, such as
+    `rd_gateway_session_errors_total`.
+  - BF-R4 (from the TASK-0054 review, nit, admin): the overview's link
+    still reads "Active tunnels" while the Live page says "Active
+    connections" (`internal/admin/templates/overview.html`).
+  - BF-R5 (from the TASK-0054 review, nit, docs): the column alignment
+    of 0013 D13's `cuttle status` text example differs from the code's
+    output.
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
-  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BC-R1, BD-R1–BD-R3, and BD-R5) in the
+  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BC-R1, BD-R1–BD-R3, BD-R5, and BF-R1–BF-R5) in the
   briefs of the stages they affect; the producer closes each item with
   the commit that settles it. TASK-0054 settled BA-R2, BB-R5, BD-R4, and
   BE-R1; TASK-0053 settled BB-R1–BB-R4 and BB-R6;
