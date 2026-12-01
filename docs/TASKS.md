@@ -62,10 +62,11 @@ A closed task becomes one line under Closed:
   and
   `827c7efb2ffe2d1525b78914e3df2712f234921645529d5cdfa698995dea2265  cuttle-0.5.0-windows-arm64.zip`
 - Tap: branch `bump-cuttle-0.5.0` at `70763f7` (`cuttle v0.5.0`, tarball
-  sha256 `655535de…`) passed the tap push check
+  sha256 `655535de…`) passed the tap push check and was pushed with the
+  user's approval; pull request #4 is open
 - Findings: none
-- Next action: user — approve pushing `bump-cuttle-0.5.0` to the tap
-  and opening its pull request
+- Next action: orchestrator — wait for `audit` and `test-bot` on pull
+  request #4, then ask the user to approve `publish.yml`
 
 ### TASK-0048 — Publish v0.4.0
 
