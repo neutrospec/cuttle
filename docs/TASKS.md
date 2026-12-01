@@ -41,6 +41,22 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0049 — Windows `WatchProcess` on an exited process
+
+- Milestone: none (follow-up of M5.3, OI-0006 AY-R1)
+- Status: implement
+- Iteration: 1/3
+- Workers: implementer, on its own branch
+- Base: the commit that opens this task
+- Candidate: none
+- Evidence: `windows-test` run 46541985224 failed
+  `TestWatchProcessWindows` on the Arm64 runner in both attempts
+  ("watched the exited pid"), with the same runner image under which
+  the 0.3.0 run passed
+- Findings: none
+- Next action: implementer — make `WatchProcess` on Windows meet its
+  contract for an exited process, or correct the contract and the test
+
 ### TASK-0048 — Publish v0.4.0
 
 - Milestone: none (design 0012)

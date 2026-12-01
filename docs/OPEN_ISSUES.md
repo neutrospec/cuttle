@@ -1139,6 +1139,7 @@ Move resolved items to Closed with their resolving commit or evidence.
     The check fails on an exited process object, which Windows keeps
     while any handle is open; fail only on a still-running reuse, or
     retry after a short wait. `internal/sysx` was unchanged since 0.3.0.
+    The rerun failed the same way, so TASK-0049 takes it.
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
