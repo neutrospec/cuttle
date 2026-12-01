@@ -781,3 +781,18 @@ removes entries. Append new entries at the end, oldest first.
   checking every pattern of every file before writing any; and give
   scratch directories literal paths, such as `/tmp/cuttle-ac-<tag>`, so
   that their removal names a literal path.
+
+### 2026-12-02 — orchestrator — a board edit that slices to a fixed heading drops the entries in between
+
+- Task: TASK-0054, moving its board entry to review with a
+  `python3 - <<'EOF'` script.
+- What failed: the script took the entry as the text from
+  `### TASK-0054` to `### TASK-0048`, then cut it after its
+  `- Next action:` line and wrote the result back. TASK-0055 had been
+  opened between those two headings, so its whole entry was deleted in
+  commit `178a8f9`, and nothing complained until a later edit could not
+  find it.
+- What to do instead: bound an entry by the next `### TASK-` or `## `
+  heading after its own, never by a fixed later task; after any board
+  edit, list the headings with `grep -n "^### TASK-\|^## " docs/TASKS.md`
+  and compare them with the open tasks before committing.

@@ -41,23 +41,25 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0054 — M6.4 admin pages and the RD Gateway guide
+### TASK-0055 — M6.5 WebSocket transport
 
-- Milestone: M6.4 (design 0013)
-- Status: review
+- Milestone: M6.5 (design 0013)
+- Status: implement
 - Iteration: 1/3
-- Workers: designer (done); implementer on
-  `t3/admin-pages-rd-gateway-guide`; fresh reviewer
-- Base: `4b435cb` and this entry
-- Candidate: `d871f86` and `3937d29` (records of 0005, 0009, and 0011),
-  tree `6b0d350`, based on `75ffb05`; the prototype `e3ca7ba` landed as
-  `2fb62cf`, and the user approved it on 2026-12-02
-- Evidence: `scripts/gate t0`, `scripts/gate t1`, and
-  `scripts/admin-check` pass on `6b0d350` with go1.27.4 and Chrome
-  158.0.8127.37; 13 mutation proofs each fail their target test
+- Workers: implementer on its own branch
+- Base: `e46472d` and this entry
+- Candidate: none
+- Evidence: none
 - Findings: none
-- Next action: reviewer — review the candidate against 0013 D14, the
-  approved prototype, and RU1–RU5
+- Context: on 2026-12-02 the user asked for the WebSocket form after
+  device check RD1 showed that Windows App tries it first and falls back
+  to the two-connection form; this revises the user's Q3 decision. The
+  gain is the connection setup (one TLS connection and one
+  authentication, no failed attempt), not throughput
+- Landing note: `docs/RD_GATEWAY.md` landed after this task's base;
+  its "Not offered" WebSocket line and transport notes change with M6.5
+- Next action: implementer — write the M6.5 criteria into 0013 from D5's
+  recorded constraints, then build the WebSocket form with T0 and T1
 
 ### TASK-0048 — Publish v0.4.0
 
@@ -171,6 +173,16 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0054 — M6.4 admin pages and the RD Gateway guide — landed
+  `2fb62cf` (the prototype, approved by the user on 2026-12-02),
+  `292ec7c` and `b49a622` (cherry-picked from `d871f86` and `3937d29`),
+  and `9c75fa7` (the review's F1 and F2: the guide brought up to device
+  check RD1 and 0013's one-instance example, docs only), gates: T0 T1 T2
+  @ `6b0d350` (the landed tree differs in tracking records, the
+  compatibility record of RD1, the 0013 status line, and the docs of
+  `9c75fa7`); iteration 1 of 3; settled BA-R2, BB-R5, BD-R4, and BE-R1;
+  follow-ups BF-R1–BF-R5 in OI-0006; the 0011 D11 change puts the next
+  release under the outside tester (0011 D15)
 - TASK-0053 — M6.3 `rd-gateway` handoff — landed `ef29770`, `1bb5ba1`,
   `3845658`, and `bf044f4` (cherry-picked from `7edbbab`, `4ca1d99`,
   `bf2b26a`, and `f4b47c5`), gates: T0 T1 T2 @ `3bb17e6` (the landed tree
