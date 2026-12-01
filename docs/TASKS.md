@@ -44,18 +44,27 @@ A closed task becomes one line under Closed:
 ### TASK-0049 — Windows `WatchProcess` on an exited process
 
 - Milestone: none (follow-up of M5.3, OI-0006 AY-R1)
-- Status: implement
+- Status: test (the Windows tests run only in `windows-test` after a
+  push to `main`)
 - Iteration: 1/3
-- Workers: implementer, on its own branch
-- Base: the commit that opens this task
-- Candidate: none
+- Workers: implementer on `t3/fix-windows-exited-process-watch`;
+  reviewer (iteration 1)
+- Base: `a71e6fe`
+- Candidate: `4906080`, tree `c7bf4a2`, landed on `main` as `1c0af3a`
+  (cherry-pick; the tree differs only in `docs/TASKS.md`), with the
+  review's wording finding F1 fixed in `5b9f29c` (docs only)
 - Evidence: `windows-test` run 46541985224 failed
   `TestWatchProcessWindows` on the Arm64 runner in both attempts
   ("watched the exited pid"), with the same runner image under which
   the 0.3.0 run passed
-- Findings: none
-- Next action: implementer — make `WatchProcess` on Windows meet its
-  contract for an exited process, or correct the contract and the test
+- Findings: the review approved; the root cause was a real breach of
+  the documented contract: the Windows watch opened an exited process
+  object that another handle kept. The fix refuses a handle that a
+  0 ms wait finds signaled; mutations M1–M4 were killed; T0 and T1
+  pass on `c7bf4a2`
+- Next action: orchestrator — with the user's approval, push `main`
+  and check that both `windows-test` jobs pass, including
+  `TestWatchProcessWindows` on Arm64
 
 ### TASK-0048 — Publish v0.4.0
 
