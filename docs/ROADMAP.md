@@ -164,6 +164,51 @@ has passed on both runners, and Part A of the checklist passes on at
 least one Windows 11 machine as a standard user, on the draft of the
 first Windows release before it is published (0011 H19).
 
+## M6 — RD Gateway relay
+
+Proposed in TASK-0050 by [design 0013](design/0013-rd-gateway-relay.md),
+on [research 0005](research/0005-rd-gateway-relay.md); not yet accepted.
+The user put M6 ahead of M3.2 and M3.3 on 2026-12-01; their checks and
+the deployment guide run alongside it. Remote Desktop clients, Windows
+`mstsc` and Windows App on macOS, reach Windows PCs through cuttle's
+routing: an edge instance forwards a TCP
+port through the chain to a gateway instance that serves as their RD
+Gateway, and that instance dials each PC through its own rules, address
+policy, and interface plans. Acceptance uses T0 and T1 with an in-tree
+MS-TSGU test client and a mock RDP target, the T2 admin check, optional
+headless FreeRDP runs, and device checks with Windows App on the
+operator's Mac, `mstsc` on the user's Windows PC, and the user's
+deployment end to end.
+
+Decisions (user, 2026-12-01): the clients are `mstsc` and Windows App on
+macOS; both ends sit behind firewalls and cuttle's source allowlist
+admits only known addresses, so gateway authentication only satisfies
+the clients' handshake; the edge forwards at the TCP level and the far
+instance terminates TLS and MS-TSGU; no Microsoft RD Gateway exists in
+the deployment, and support for one upstream comes later; cuttle
+generates its own certificate if research supports it; no Kerberos, UDP
+transport, or RPC over HTTP. Answers to the design's questions (user,
+2026-12-01): the RD Gateway accepts any credentials and checks no
+account; clients use one DNS name that a hosts entry maps to the edge;
+the WebSocket form waits for a device check that needs it; the forward
+is general; the admin pages follow the functional stages after a
+prototype the user approves; and the user runs the `mstsc` check on a
+Windows PC of their own.
+
+| Stage | Done when |
+| --- | --- |
+| M6.1 — TCP forward | A `[[forward]]` listener hands each connection, one to one, to its configured `host:port` target, decided by the rules as a `CONNECT` to it from a client of the listener's class, without the remote port policy, and relayed as a tunnel; upstream routes get a synthetic `CONNECT` head; refusals close the connection and the decision line explains them; status, explain, reload, and shutdown cover forwards. Criteria: 0013 FW1–FW7. |
+| M6.2 — RD Gateway | `[rd_gateway]` serves MS-TSGU on its own listener over TLS 1.2+ and HTTP/1.1 with a self-signed RSA certificate that cuttle creates, exports, and renews; NTLM under `Negotiate` and `NTLM` with a Windows-like CHALLENGE accepts any credentials; the two-connection transport, the packet state machine, server keepalives, and the setup and idle timers work; channels are decided by the rules for the session's class with `rd_gateway.ports`, and refusals and failures reach the client as HRESULTs; no user name or machine name is logged; the listener checks sources on accept. Criteria: 0013 RG1–RG15. |
+| M6.3 — Through the chain | A rule with `action = "rd-gateway"` hands a `CONNECT` tunnel or a forward's connection to the instance's RD Gateway without a dial, so that an edge forward reaches it through the chain, with one decision line per hop and the session id on both sides of the RD Gateway; keepalives keep an idle session open across every hop. Criteria: 0013 RH1–RH6. |
+| M6.4 — Admin pages and guide | After the user approves a prototype, the Forwards and RD Gateway pages, the certificate download and renewal, the route in the dashboard, and Test a URL for channels; a deployment guide with client steps and trust commands. Criteria: 0013 RU1–RU5. |
+| M6.5 — WebSocket (conditional) | Only if a device check shows that a client needs it: the WebSocket form on `RDG_OUT_DATA`. Criteria written then. |
+
+M6 closes when M6.1–M6.4 have landed with their evidence and the
+Windows App check RD1, the `mstsc` check RD2 on the user's Windows PC,
+and the end-to-end check RD3 pass; M6.5 joins only if a check calls for
+it. A release that carries M6 changes decisions of design 0011, so the
+outside tester's Part A runs on its draft under 0011 D15.
+
 ## Later
 
 - Interface selection on Windows, after checks W1–W6 of research 0004
@@ -185,6 +230,8 @@ first Windows release before it is published (0011 H19).
   no longer fails names ([design 0008 D13][d8-13]).
 - Moving long-lived tunnels back to a preferred interface when it returns.
 - A PAC file, SOCKS, and Linux support.
+- A Microsoft RD Gateway upstream of cuttle, once a deployment has one
+  ([design 0013 D17](design/0013-rd-gateway-relay.md#d17-room-for-a-microsoft-rd-gateway-upstream)).
 
 ## Non-goals
 

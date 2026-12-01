@@ -2,6 +2,12 @@
 
 - Task: TASK-0050 (RD Gateway relay, no milestone yet), iteration 1.
 - Date: 2026-12-01.
+- Corrected on 2026-12-01 in the review of design 0013, after rereading
+  MS-TSGU 3.3.5.1, 4.2.1, and section 7: §1.2 (the client resends its
+  request after the OUT `200` as well, not only after the IN `200`),
+  §1.4 (note 47 concerns the RPC transport and the `HRESULT_CODE` form),
+  §1.6 (note 53 lists Windows clients only), and §2.3 (the flags that
+  the Windows value adds and drops).
 - Question: what a design needs to know so that cuttle can act as a
   Remote Desktop Gateway (RD Gateway) for Windows `mstsc` on current
   Windows 11 and Windows App on current macOS: the client points its
@@ -169,12 +175,23 @@ The client creates the OUT channel first, then the IN channel
    client authenticates on the same connection until done.
 4. The server answers `200 OK` with "a random entity body of limited
    size (100 bytes)" and no length, using HTTP 1.0 semantics; from then
-   on the OUT response body carries server-to-client packets.
+   on the OUT response body carries server-to-client packets. "The RDG
+   client resends the request on the same connection. The RDG server
+   recognizes this second request as an authenticated connection
+   request" ([MS-TSGU 3.3.5.1][tsgu-3351]; the 4.2.1 example says the
+   same for OUT).
 5. The same four steps with `RDG_IN_DATA` and the same
    `RDG-Connection-Id` on a second TLS connection; after the final
-   `200`, the client resends the request on the same connection and its
-   request body carries client-to-server packets "as self-delimiting
-   chunks" ([MS-TSGU 3.3.5.2][tsgu-3352]).
+   `200`, the client again resends the request on the same connection,
+   and its request body carries client-to-server packets "as
+   self-delimiting chunks" ([MS-TSGU 3.3.5.2][tsgu-3352]).
+
+**Inference:** the resent `RDG_OUT_DATA` carries nothing the server
+needs, since server packets travel in the OUT response; a server can
+read OUT only to notice that it closes and discard whatever arrives
+there, the resent request included. Whether `mstsc` and Windows App
+resend on OUT is **Unverified**. (Iteration 1 of this note read the
+resend as IN only.)
 
 What implementations do differently from the text (**High** for the
 code, **Medium** for Windows Server):
@@ -294,8 +311,12 @@ Further details (**High** unless stated):
   `0x800759DA` (target refused by policy), `E_PROXY_TS_CONNECTFAILED`
   `0x800759DD` (target connection failed). rdpgw answers a failed dial
   with `E_PROXY_INTERNALERROR`.
-- Windows Server returns `E_PROXY_TS_CONNECTFAILED` when a resource name
-  is not valid ([MS-TSGU 7, note 47][tsgu-7]).
+- On the RPC transport, Windows Server 2008 R2 and later return
+  `HRESULT_CODE(E_PROXY_TS_CONNECTFAILED)`, `0x000059DD`, when a resource
+  name is not valid ([MS-TSGU 7, note 47][tsgu-7], for section
+  3.2.6.1.4). **Inference:** the HTTP transport's responses carry full
+  HRESULTs, so the matching value there is `0x800759DD`. (Iteration 1
+  of this note attributed the note to the HTTP transport.)
 
 ### 1.5 Fields a minimal server must honor
 
@@ -325,10 +346,13 @@ Further details (**High** unless stated):
 - Both sides send keepalives when their timer expires
   ([MS-TSGU 3.3.6.4][tsgu-3364]). The client default is 1 minute on
   Windows 10 and later, 8 minutes on older updates
-  ([MS-TSGU 7, note 53][tsgu-7]). FreeRDP answers a server keepalive with
-  one of its own (`rdg_process_keep_alive_packet`); rdpgw never sends one
-  and fails the session if a keepalive arrives before channel creation
-  (`process.go`). **High.** **Inference:** a server may stay silent but
+  ([MS-TSGU 7, note 53][tsgu-7]); the note lists Windows clients only,
+  and the interval of Windows App on macOS, or whether it sends
+  keepalives at all, is **Unverified**. FreeRDP answers a server
+  keepalive with one of its own (`rdg_process_keep_alive_packet`);
+  rdpgw never sends one and fails the session if a keepalive arrives
+  before channel creation (`process.go`). **High**, apart from the macOS
+  client. **Inference:** a server may stay silent but
   must accept a keepalive in any state after the handshake.
 - Client-initiated close: the client sends `PKT_TYPE_CLOSE_CHANNEL`, the
   server answers `PKT_TYPE_CLOSE_CHANNEL_RESPONSE`, and the client then
@@ -464,10 +488,11 @@ only bare NTLM and reports `mstsc` working).
   that value ("The remote server does not support the required NTLM
   features, serverFlags = 1654162005"); the reporter's working CHALLENGE
   used `0xE28A8235`, a real Windows server's value, which adds
-  `NEGOTIATE_SEAL` and `TARGET_TYPE_SERVER` and drops
-  `NEGOTIATE_IDENTIFY` and the undefined bit `0x40` ([rdpgw
-  #145][rdpgw-145]). **Medium** (reproduced flags; client behavior from
-  one report).
+  `NEGOTIATE_56`, `NEGOTIATE_SEAL`, and `TARGET_TYPE_SERVER` and drops
+  `NEGOTIATE_IDENTIFY` and `NEGOTIATE_DATAGRAM` (`0x40`) ([rdpgw
+  #145][rdpgw-145]). (Iteration 1 of this note omitted `NEGOTIATE_56`
+  and called `0x40` undefined.) **Medium** (reproduced flags; client
+  behavior from one report).
 - In H0, go-ntlm put `MsvAvNbDomainName` and `MsvAvNbComputerName` with
   the configured values into `TargetInfo`, followed by empty DNS name
   pairs. rdpgw's helper never sets those names (`RDPGW/cmd/auth/ntlm/`,

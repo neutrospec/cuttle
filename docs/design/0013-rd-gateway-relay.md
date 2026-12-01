@@ -1,0 +1,1985 @@
+# 0013 — RD Gateway relay
+
+**Status** — Accepted (TASK-0050, 2026-12-01, after two review
+iterations and the user's answers to the seven
+[questions](#questions-for-the-user), recorded in
+[Decisions of the user](#decisions-of-the-user)); no stage has landed.
+
+**Review history** — Iteration 1 was proposed on 2026-12-01; its review
+findings F1–F11 and N1–N8 are addressed in iteration 2, together with
+the user's answers, which removed the one-account stage and renumbered
+the conditional WebSocket stage from M6.6 to M6.5. Research 0005 was
+corrected in the same change (its header lists what changed).
+
+**Windows** — the forward and the RD Gateway are portable code and run
+on Windows cuttle as on macOS; they add no platform seam (D16).
+
+## Context
+
+Terms are defined in the [glossary](../GLOSSARY.md); this record adds
+the terms below, which the glossary takes over when the first stage
+lands. Evidence is in [research 0005][r5], which this record follows
+unless it says otherwise.
+
+On 2026-12-01 the user asked for cuttle to relay Remote Desktop besides
+the HTTPS proxy. The clients are Windows `mstsc` and Windows App on
+macOS. They are configured with an RD Gateway, the server role of
+MS-TSGU, and cuttle plays that role, so that each target PC is reached
+through cuttle's routing. The topology, in the terms of
+[0003 D13][d3-13]:
+
+```text
+RDP client: mstsc on a Windows PC, or Windows App on the edge machine
+  -> edge instance: forward 127.0.0.1:443 (TCP only, no TLS termination)
+     its target rdg.internal.example:443 matches rule "restricted"
+     -> upstream "gateway" 10.8.0.6:3128: CONNECT rdg.internal.example:443
+  -> private link
+  -> gateway instance 10.8.0.6:3128: rule "rdg", action rd-gateway
+     RD Gateway: TLS with its own certificate for rdg.internal.example,
+     NTLM on the HTTP requests, MS-TSGU tunnel and channel
+     channel create "pc1.internal.example", port 3389
+     -> rules, address policy, interface plan -> direct
+  -> target PC pc1.internal.example:3389
+```
+
+The names and addresses are placeholders. The RDP session inside the
+channel negotiates its own TLS and network level authentication with the
+target PC end to end; cuttle relays its bytes and never sees them in
+clear text ([research 0005 §3][r5-3]).
+
+Terms used here:
+
+- **RD Gateway.** The MS-TSGU server role. In cuttle, the `[rd_gateway]`
+  endpoint of one instance (D4). In the user's topology the gateway
+  instance plays it; the edge instance only forwards.
+- **Forward.** A `[[forward]]` entry: a listener whose every accepted
+  connection becomes one byte stream to a fixed target, routed as a
+  `CONNECT` to that target would be (D2).
+- **Handoff.** Passing a `CONNECT` tunnel, or a forward's connection, to
+  this instance's RD Gateway in process, decided by a rule with the
+  action `rd-gateway` (D3).
+- **Gateway session.** What MS-TSGU calls a tunnel: the OUT and IN
+  connections of one client, paired by `RDG-Connection-Id`, with their
+  authentication result and packet state. This record says gateway
+  session so that "tunnel" keeps its cuttle meaning, a `CONNECT` relay.
+- **Channel.** The MS-TSGU channel of a gateway session: the byte stream
+  to the target PC that a channel create names. A channel is a routing
+  decision, like a `CONNECT` (D10).
+- **Target PC.** The computer that the RDP session is for.
+
+What research 0005 established and this record relies on:
+
+- The HTTP transport of MS-TSGU is small: OUT and IN requests to
+  `/remoteDesktopGateway/`, HTTP authentication on each, eight-byte
+  packet headers, and a handful of fixed responses. The two-connection
+  form serves every client; the WebSocket form is optional; neither
+  client needs RPC over HTTP or the UDP side channel
+  ([§1.2][r5-1-2], [§1.3][r5-1-3], [§1.7][r5-1-7]).
+- NTLM is the scheme both clients share. A server that accepts any
+  credentials needs no password, but its CHALLENGE must look like a
+  Windows server's, with the NetBIOS computer and domain names, because
+  of the November 2026 Windows updates ([§2.3][r5-2-3]).
+- A byte-level forward that maps each client connection to one upstream
+  connection preserves NTLM's connection binding and the OUT and IN
+  pairing. The OUT connection can stay silent while a session is idle,
+  so idle limits along the chain matter ([§8.2][r5-8-2]).
+- Today's checks refuse a remote client's `CONNECT` to the gateway
+  instance's own addresses, so reaching its RD Gateway needs an explicit
+  path ([§8.3][r5-8-3]).
+- The certificate must carry the name each client types for the edge,
+  and the clients must trust it ([§4.1][r5-4-1], [§8.1][r5-8-1]).
+
+This record designs the forward, the RD Gateway, and the path between
+them; their configuration, observability, admin UI, and tests; and the
+room for a Microsoft RD Gateway upstream that the user wants later
+([research 0005 §9.3][r5-9-3]).
+
+## Decisions
+
+### D1. Scope and placement
+
+- Three additions, each usable alone:
+  1. **The forward** (D2), a general TCP forward to a configured name
+     and port, routed by the rules. It is not specific to the RD
+     Gateway: it carries any TCP service, such as SSH to a host behind
+     the gateway instance, or a Microsoft RD Gateway reached by its own
+     name ([research 0005 §9.1][r5-9-1]).
+  2. **The RD Gateway** (D4–D11), an MS-TSGU endpoint with its own TLS
+     certificate, NTLM, the two-connection HTTP transport, the packet
+     state machine, and channels that cuttle's routing opens.
+  3. **The `rd-gateway` action** (D3), which hands a `CONNECT` tunnel to
+     this instance's RD Gateway, so that an edge instance reaches it
+     through the existing chain.
+- In the user's topology the edge instance runs forwards, and the
+  gateway instance runs the RD Gateway with an `rd-gateway` rule. One
+  instance can also do both, for clients on the gateway machine's own
+  network (Configuration examples).
+- The RD Gateway stays apart from the proxy port. It never serves
+  `CONNECT` or plain HTTP, and the proxy port never speaks MS-TSGU; the
+  only link is the explicit action. A client that reaches a Microsoft
+  RD Gateway through cuttle as an HTTP proxy keeps working unchanged
+  ([research 0005 §9.3][r5-9-3]).
+- Out of scope: checking any account (the user chose to accept any
+  credentials, Q1), the UDP side channel, RPC over HTTP, Kerberos and
+  the KDC proxy, PAA cookies, Basic and Digest, smart cards, NTLM
+  extended authentication (`SSPI_NTLM`), statements of health, consent
+  and service messages, reauthentication, server session timeouts, iOS,
+  Android, and web clients, `localhost` and IP addresses as gateway
+  names (Q2), and a Microsoft RD Gateway upstream of cuttle (room kept,
+  D17). The WebSocket form is a conditional later stage (D5, Q3).
+- No new module and no cgo. The code uses `crypto/tls`, `crypto/x509`,
+  `crypto/rsa`, `crypto/hmac`, `crypto/md5`, `net/http`,
+  `net/http/httputil`, `encoding/binary`, and `unicode/utf16` from the
+  standard library; the test client's NTLMv2 responses also use
+  `golang.org/x/crypto/md4`, which cuttle already requires
+  ([0002 D1][d2-1]). [0007 E2][d7-ac] keeps holding: `cmd/cuttle` links
+  no `golang.org/x/net` package.
+
+### D2. The forward
+
+```toml
+[[forward]]
+name = "rdg"
+listen = "127.0.0.1:443"
+target = "rdg.internal.example:443"
+```
+
+- **Accept.** A forward's listener follows [0003 D9][d3-9]: an `IP:port`
+  literal, never a wildcard; a loopback listener that fails to bind
+  stops startup; a non-loopback one requires `proxy.remote.sources` and
+  is retried every 30 s while the others serve. Each connection is
+  classified and limited on accept as on the proxy port, before a byte
+  is read: a peer outside `proxy.remote.sources` is closed and counted
+  with `reason="source"` ([0003 D10][d3-10]), and `proxy.max_connections`,
+  `proxy.remote.max_connections_per_source`, and the shared warning
+  budget of [0003 D12][d3-12] apply.
+- **Decision.** The target is decided as a `CONNECT` to it from a client
+  of that class, with kind `forward`: the rules in file order, the
+  decision lookup, the defaults, `remote-direct`, and the address
+  policy of [0003 D11][d3-11] apply unchanged. The port policy of
+  [0002 D4][d2-4] step 3 does not: `proxy.remote.ports` limits the
+  ports that remote clients choose, and a forward's client chooses
+  nothing; the operator named the port. There is no `Via` and so no
+  loop check at this hop; the next cuttle hop checks the `Via` entry
+  that this one adds.
+- **Execution.**
+  - `direct`: dial as [0002 D5][d2-5] does, with the interface plan of
+    [0008 D7][d8-7] and [0012][d12].
+  - `upstream:<name>`: the hold of [0003 D8][d3-8], then a `CONNECT`
+    with a **synthetic head**: `CONNECT <target> HTTP/1.1`, `Host:
+    <target>`, and, on a `disclosure = "via"` upstream, cuttle's `Via`
+    entry, and nothing else, since there is no client request to copy
+    fields from. A `none` upstream thus gets no disclosure field and no
+    `User-Agent`. `<target>` is the normalized authority
+    ([0002 D3][d2-3]). Any 2xx establishes the stream, as in
+    [0003 D3][d3-3].
+  - `block`: close the connection.
+  - `rd-gateway`: hand the connection to the RD Gateway (D3).
+- **Relay.** Once the route is established, the tunnel relay of
+  [0002 D5][d2-5] runs: 32 KiB buffers, half-close, `proxy.idle_timeout`.
+  cuttle reads nothing from the client before that; bytes the client
+  sent meanwhile, such as a TLS ClientHello, wait in the socket and are
+  relayed first. Bytes are counted as for a tunnel ([0002 D7][d2-7]).
+- **One to one.** Each accepted connection gets its own outbound
+  connection, which is never pooled, reused, or shared, so NTLM's
+  connection binding and the OUT and IN pairing survive the forward
+  ([research 0005 §8.2][r5-8-2]).
+- **Failure.** A forward has no response in which to report a failure:
+  a refused decision or a failed dial closes the client connection
+  without a byte, and the decision line explains it (D13). An RDP client
+  then reports a generic connection error.
+- **The original client.** The edge's decision line names the original
+  client's address. No later hop can learn it: the forward adds nothing
+  to the stream, and inside TLS nothing could be added
+  ([research 0005 §8.3][r5-8-3]).
+
+### D3. The `rd-gateway` action
+
+A remote client's `CONNECT` to the gateway instance's own address or
+loopback is refused by design ([0003 D10][d3-10], [D11][d3-11]), and
+exposing the RD Gateway on the private link would need a second port and
+a link that routes the edge to it. The explicit path is a rule action:
+
+```toml
+[[rule]]
+name = "rdg"
+hosts = ["rdg.internal.example"]
+ports = [443]
+action = "rd-gateway"
+```
+
+- `action = "rd-gateway"` is valid only in a `[[rule]]` and only while
+  `[rd_gateway]` is configured; `proxy.default` and
+  `proxy.remote.default` never take it (D12). The keys that require
+  `direct` stay refused on such a rule.
+- A `CONNECT` decided `rd-gateway`, after the loop check of
+  [0002 D4][d2-4], gets exactly `HTTP/1.1 200 Connection
+  established\r\n\r\n`. cuttle then hands the client connection, with
+  any bytes the client pipelined, to the RD Gateway, which runs the TLS
+  handshake on it. Nothing is dialed, and there is no destination to
+  check; a lookup happens only when an earlier address rule made the
+  decision lookup.
+- A forward's connection decided `rd-gateway` is handed over the same
+  way, without the `200`.
+- A plain-HTTP request decided `rd-gateway` gets `400` with
+  `Proxy-Status: <name>; error=http_request_error` and the body
+  `cuttle: the RD Gateway takes only CONNECT tunnels (<target>)`, outcome
+  `bad_request`.
+- The port policy, the remote default, and the rest of the evaluation
+  apply as to any `CONNECT`; port 443 is in the default
+  `proxy.remote.ports`.
+- The handed-over connection keeps its source class and client address.
+  For the RD Gateway it is a connection like one on its own listener
+  (D4); a remote client's channels are then decided for a remote client
+  (D10).
+- The tunnel's decision line is written when the RD Gateway closes the
+  connection; its bytes are those of the TLS stream, its route
+  `rd-gateway` (D13).
+
+The action keeps the decision where operators read decisions: in rule
+order, in `cuttle explain` and Test a URL, in the decision log, and in
+the statistics. D10 and D11 of 0003 gain no exception, and no dial ever
+reaches the instance's own addresses.
+
+### D4. The RD Gateway endpoint
+
+- `[rd_gateway]` (D12) enables the RD Gateway for handoffs. `listen`,
+  optional, adds a TCP listener of its own for clients that reach the
+  instance directly, such as clients on the gateway machine's own
+  network. It follows the listener rules of [0003 D9][d3-9], and each
+  connection is checked on accept, before TLS starts, exactly as on the
+  proxy port: a peer outside `proxy.remote.sources` is closed and
+  counted with `reason="source"` ([0003 D10][d3-10]), and
+  `proxy.max_connections`, `proxy.remote.max_connections_per_source`,
+  and the shared warning budget apply ([0003 D12][d3-12]). Handed-over
+  connections passed those checks on the listener that accepted them.
+- One `net/http.Server` serves both the listener and the handed-over
+  connections, through `crypto/tls` with one configuration: TLS 1.2 or
+  later with Go's default cipher suites, which overlap what `mstsc`
+  takes ([research 0005 §4.1][r5-4-1]); the certificate of D7; no client
+  certificates; HTTP/1.1 only, with `NextProtos = ["http/1.1"]` and
+  HTTP/2 switched off on the server, because custom methods, hijacking,
+  and the upgrade need HTTP/1.1. Server settings as on the proxy port:
+  `ReadHeaderTimeout` 30 s, `IdleTimeout` 120 s, `MaxHeaderBytes`
+  64 KiB, and `ErrorLog` to the cuttle log at `warn` ([0002 D2][d2-2]).
+- The only resource is `/remoteDesktopGateway/` with the methods
+  `RDG_OUT_DATA` and `RDG_IN_DATA` (D5). Any other path gets `404`, any
+  other method on it `405`. RPC over HTTP, which uses other paths, is
+  not offered.
+- `Host` and the TLS server name are not checked: they carry whatever
+  name the client used for the edge ([research 0005 §8.1][r5-8-1]).
+- The endpoint reads `RDG-Connection-Id`, `Authorization`, and the
+  framing fields of the IN request. It ignores `RDG-Correlation-Id`,
+  `RDG-User-Id`, `User-Agent`, and `Upgrade` (D5), and never logs them
+  (D15).
+- Responses that cuttle writes before a transport starts carry
+  `Content-Type: text/plain; charset=utf-8`, `Cache-Control: no-store`,
+  `Content-Length`, and a one-line body, and keep the connection open,
+  except those that end it (D5).
+
+### D5. Transport: the two-connection form
+
+The client opens OUT, then IN ([research 0005 §1.2][r5-1-2]); each runs
+the authentication of D6 on its own connection.
+
+1. **OUT.** On the authenticated `RDG_OUT_DATA`, the endpoint hijacks the
+   connection and writes `HTTP/1.1 200 OK\r\nContent-Type:
+   application/octet-stream\r\n\r\n` followed by 10 random bytes, with
+   neither `Content-Length` nor chunked encoding; from then on this
+   connection carries the server's packets. The 10-byte seed is what
+   FreeRDP reads and Windows Server sends; 100 bytes, as the
+   specification's text says, would break FreeRDP's parsing
+   ([research 0005 §1.2][r5-1-2]). The endpoint creates the gateway
+   session, keyed by `RDG-Connection-Id`, with the connection's source
+   class and client address and the authentication result. A missing
+   id, one longer than 128 bytes or with a byte outside printable
+   ASCII, or one that a live session already holds, gets `400` and the
+   connection is closed. After the seed, the endpoint reads OUT only to
+   notice that it closes, and discards whatever arrives on it: MS-TSGU
+   has the client resend its request on the same connection after the
+   OUT `200` as well, and that request carries nothing the server needs
+   ([research 0005 §1.2][r5-1-2]).
+2. **IN.** On the authenticated `RDG_IN_DATA`, the session with that id
+   must be waiting for its IN, and the IN connection must come from the
+   same source address as OUT, compared without the port. Otherwise the
+   request gets `400` and the connection is closed, and OUT keeps
+   waiting. On a match the endpoint hijacks the connection and writes
+   `HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n`. The client then
+   resends `RDG_IN_DATA` on the same connection, and that request's
+   body carries the client's packets: the endpoint reads the resent
+   head with `http.ReadRequest` from the hijacked buffered reader and
+   reads the packets from its body, chunked as FreeRDP sends it, or
+   delimited by `Content-Length`. An authenticated request that already
+   carries a body is taken as the resent request: the endpoint still
+   writes the same `200` first and then reads the packets from that
+   request's body. The end of the body ends the session.
+3. Server packets go on OUT; client packets come on IN. Closing either
+   connection ends the session (D8).
+
+Under the handoff the source address is the previous hop's, the edge
+instance's for both connections, so the source comparison passes and
+tells nothing apart, as research noted; it still keeps two clients of
+different sources from joining one session ([research 0005 §8.2][r5-8-2]).
+
+**WebSocket.** Not in the first stages. A `RDG_OUT_DATA` with `Upgrade:
+websocket` gets the same `401` and `200` as any other, and the clients
+continue in the two-connection form, FreeRDP by its code and Windows
+clients because Windows Server 2012 R2 gateways have no WebSocket
+([research 0005 §1.3][r5-1-3]; assumption A3). The WebSocket form saves
+one TLS connection and one authentication per session and carries the
+client's keepalives on its only connection, but the two-connection form
+already serves every client and D9's keepalives keep its OUT connection
+active. Stage M6.5 adds it only if a device check shows that a client
+needs it. Its constraints are recorded now: the upgrade only on
+`RDG_OUT_DATA`, never on `GET`, so that a browser's WebSocket API cannot
+open it; the `ConId` query parameter as an alternative to the header;
+binary payloads read as a byte stream of packets; ping, pong, and close;
+no `Sec-WebSocket-Protocol` echo unless check W1 shows Windows App
+needs it; the RFC 6455 server side written in cuttle, since
+`golang.org/x/net/websocket` refuses custom methods and is never linked
+into `cmd/cuttle` ([research 0005 §7.3][r5-7-3]).
+
+### D6. Authentication
+
+HTTP authentication with NTLM, on each OUT and IN connection, with state
+per TCP connection, as NTLM over HTTP requires
+([research 0005 §2.4][r5-2-4]).
+
+| Request | Answer |
+| --- | --- |
+| No `Authorization`, or a scheme other than `Negotiate` and `NTLM`, such as `Basic` | `401` with two fields, `WWW-Authenticate: Negotiate` and `WWW-Authenticate: NTLM`; any challenge the connection held is dropped |
+| `Negotiate` or `NTLM` with a bare NTLM NEGOTIATE message | `401` with `WWW-Authenticate: <the client's scheme> <base64 CHALLENGE>`; the connection keeps the CHALLENGE |
+| The same scheme with an AUTHENTICATE message, on the connection that holds the CHALLENGE | The mode's check below; success starts the transport (D5), failure answers as the first row |
+| `Negotiate` with an SPNEGO token, whose first byte is `0x60` | `401` with only `WWW-Authenticate: NTLM` |
+| An AUTHENTICATE without a CHALLENGE on this connection, or a malformed message | As the first row |
+
+- Offering both scheme names and accepting a bare NTLM message under
+  each covers FreeRDP and Windows App; Windows' Negotiate package sends
+  bare NTLM when Kerberos is not possible, as Windows App did
+  ([research 0005 §2.3][r5-2-3]; assumption A2). SPNEGO is not unwrapped:
+  completing an SPNEGO exchange with NTLM can require a `mechListMIC`,
+  which needs the NTLM session key, and a server that accepts any
+  credentials never has the password from which that key derives. The
+  `NTLM`-only answer invites such a client to retry with NTLM; check M1
+  settles whether `mstsc` ever needs it. If M1 shows that `mstsc` sends
+  SPNEGO and does not retry with `NTLM`, the expected mitigation is the
+  logon method "Ask for password (NTLM)",
+  `gatewaycredentialssource:i:0`, which Client configuration already
+  sets; if `mstsc` still sends SPNEGO with it, the fallback is a first
+  `401` that offers only `WWW-Authenticate: NTLM`, a small change to
+  this table that RD1 and RD2 then check again for both clients; the
+  last resort, SPNEGO with a `mechListMIC`, needs one configured account
+  and is the extension under Follow-ups.
+- **CHALLENGE.** Built like a Windows server's, so that clients updated
+  in November 2026 accept it ([research 0005 §2.3][r5-2-3],
+  [KB5135557][kb5135557]):
+  - Flags: always `NEGOTIATE_UNICODE`, `REQUEST_TARGET`,
+    `NEGOTIATE_NTLM`, `NEGOTIATE_ALWAYS_SIGN`, `TARGET_TYPE_SERVER`, and
+    `NEGOTIATE_TARGET_INFO`; and each of
+    `NEGOTIATE_EXTENDED_SESSIONSECURITY`, `NEGOTIATE_VERSION`,
+    `NEGOTIATE_128`, `NEGOTIATE_56`, `NEGOTIATE_KEY_EXCH`,
+    `NEGOTIATE_SIGN`, and `NEGOTIATE_SEAL` when the NEGOTIATE asked for
+    it. Never `NEGOTIATE_IDENTIFY`, `NEGOTIATE_DATAGRAM`,
+    `NEGOTIATE_LM_KEY`, an OEM flag, or a reserved bit. For FreeRDP's
+    NEGOTIATE flags `0xE20882B7` this
+    gives `0xE28A8235`, the value of a real Windows server that the
+    current Windows App accepted, where go-ntlm's `0x62988255` failed.
+  - `TargetInfo`: `MsvAvNbDomainName` and `MsvAvNbComputerName` set to
+    the instance's NetBIOS name, `MsvAvDnsDomainName` and
+    `MsvAvDnsComputerName` set to the instance name, `MsvAvTimestamp`,
+    and `MsvAvEOL`. The NetBIOS name is the instance name in upper case,
+    cut to 15 characters, such as `CUTTLE-GATEWAY`. The target name is
+    the NetBIOS name. The version field, when negotiated, reads 10.0
+    with NTLM revision 15.
+  - The server challenge is 8 random bytes per CHALLENGE.
+- **Accept any credentials**, as the user decided (Q1): every
+  well-formed AUTHENTICATE that answers the connection's CHALLENGE
+  succeeds, an anonymous one included. Nothing is verified and nothing
+  secret is stored, and there is no setting. A client may type any user
+  name, with or without a domain, such as `.\user`, which `mstsc` wants
+  when the gateway is set in its own dialog
+  ([research 0005 §2.6][r5-2-6]). Checking one account with NTLMv2 is
+  not built; Follow-ups describe it as a later extension.
+- The LM response, the MIC, and the encrypted session key are ignored;
+  no channel binding is required, and no signing or sealing follows,
+  because NTLM here only authenticates the HTTP connection.
+- The result, scheme, user, domain, and workstation as the client sent
+  them, stays in memory with the session for its life (D17), and is
+  never logged or reported (D15).
+- `rd_gateway_auth_total{result}` counts the AUTHENTICATE messages, and
+  `failed` the malformed ones and those without a CHALLENGE (D13).
+- **Not offered.** Basic needs a second scheme for no client that NTLM
+  does not already cover, and it would carry the password, with shared
+  credentials the target PC's, in clear text inside TLS
+  ([research 0005 §2.5][r5-2-5]). PAA needs an `.rdp` file that carries
+  a cookie instead of the gateway typed in the client
+  ([§2.2][r5-2-2]). Kerberos needs a domain.
+- **Credentials and the target.** With accept-any, a client set to use
+  the same credentials for the gateway and the PC, "Use my RD Gateway
+  credentials for the remote computer" in `mstsc` or "Use PC Credential"
+  in Windows App, gets one prompt; the gateway receives only an NTLM
+  response, never the password ([research 0005 §3][r5-3]).
+
+### D7. Certificate
+
+The user asked for a certificate that cuttle generates itself, installed
+once in each client's trust store. Research 0005 supports it for both
+clients, with one check left (assumption A1), so:
+
+- **A self-signed leaf.** RSA 2048, signed with SHA-256; basic
+  constraints `CA:FALSE`, critical; key usage digital signature and key
+  encipherment, critical; extended key usage server authentication
+  only; the subject alternative names exactly `rd_gateway.names`, all
+  DNS names; the subject common name the first name; a random 128-bit
+  serial; `NotBefore` one hour before creation; validity 825 days; no
+  CRL distribution point, OCSP, or authority information access.
+- **Why these fields.** macOS trusts a TLS server certificate only with
+  the name in the SAN, SHA-2, RSA of 2048 bits or more, the
+  server-authentication usage, and at most 825 days of validity
+  ([research 0005 §4.2][r5-4-2]). Microsoft's requirements for a gateway
+  certificate ask for the name in a SAN, the server-authentication
+  usage, and, if key usage is present, key encipherment, key agreement,
+  or data encipherment ([§4.1][r5-4-1]). RSA with key encipherment meets
+  that check whether or not the client applies it, where an ECDSA key
+  with digital signature alone might not (check M6).
+- **Why self-signed rather than a private CA.** Each client installs one
+  file either way. A certificate with `CA:FALSE` vouches only for its
+  own names: whoever obtains its key can impersonate the gateway names,
+  and nothing else. A private CA, once trusted, vouches for any name on
+  every client that trusts it, and its key would have to be kept as
+  carefully. On revocation, `mstsc` checks the chain below the root,
+  and a trusted self-signed certificate is the root, so the question of
+  a missing CRL distribution point does not arise; this is an inference
+  that check M5 settles ([research 0005 §4.1][r5-4-1]). If M5 shows
+  that `mstsc` refuses the self-signed certificate, a follow-up adds a
+  generated private CA restricted by name constraints, with a leaf;
+  until then the operator can install a pair of their own (below).
+- **Storage.** `$XDG_DATA_HOME/cuttle/rd-gateway/`, directory 0700, holds
+  `cert.pem` and `key.pem` (PKCS #8), both 0600; on Windows,
+  `%LOCALAPPDATA%\cuttle\rd-gateway\` with the private DACLs of
+  [0011 D5][d11-5] ([0006 D1][d6-1], [D2][d6-2]). Both are written with
+  the atomic write of [0004 D7][d4-7], key first; a pair that does not
+  match is refused at load.
+- **Creation.** `cuttle serve` creates the pair at start, or at the
+  reload that adds `[rd_gateway]`, when none exists, and logs `rd
+  gateway certificate created` with the names, the SHA-256 fingerprint,
+  `not_after`, and the export command. `cuttle rd-gateway renew` creates
+  a new key and certificate for the current `names` and asks a running
+  instance to reload through the control socket. That reload is the
+  ordinary one of [0004 D6][d4-6]: it applies the whole `config.toml` as
+  it is, so any edit saved there since the last reload applies too, and
+  a file with errors is refused, which leaves the old pair in use until
+  the next successful reload. `renew` says so before it starts, and
+  prints the reload's result, its `restart_required` keys and warnings
+  included.
+- **Loading.** At start and at every reload. The key file must pass the
+  private-file check of the admin password file ([0005 D6][d5-6]). When
+  the pair cannot be loaded, the RD Gateway is `unavailable` with the
+  reason in `cuttle status`, and the proxy serves on. Meanwhile a
+  `CONNECT` decided `rd-gateway` gets `503` with
+  `error=destination_unavailable` and the detail `RD Gateway
+  unavailable`, outcome `unavailable`, and a forward's connection decided
+  `rd-gateway` and each connection on the RD Gateway's listener are
+  closed at once, with a warning at most once a minute.
+- **The operator's own pair.** Any PEM certificate, with its chain, and
+  matching key placed in those two files is used as it is. This is the
+  way to use a private CA or a public certificate if a client needs
+  one; `renew` replaces it.
+- **Names.** A certificate that does not cover every entry of `names`,
+  which happens after `names` changes, is still served, and `cuttle
+  check`, `cuttle status`, the admin page, and a warning at start and
+  reload say so with the command that fixes it. Renewing is deliberate,
+  because every client must then install the new certificate.
+- **Expiry.** The same places warn from 30 days before `not_after`, and
+  once it has passed. There is no automatic renewal, for the same
+  reason.
+- **Export.** `cuttle rd-gateway export [--out FILE]` writes the
+  certificate as PEM to standard output or to FILE, mode 0644, and
+  prints the fingerprint and the install commands to standard error:
+
+  ```text
+  Windows, as the user who runs mstsc:
+    certutil -user -addstore Root cuttle-rd-gateway.crt
+  macOS, as the user who runs Windows App:
+    security add-trusted-cert -r trustRoot -p ssl -k ~/Library/Keychains/login.keychain-db cuttle-rd-gateway.crt
+  ```
+
+  Both are the user's own stores and need no administrator; Windows and
+  macOS each ask the user to confirm. `-p ssl` limits the macOS trust to
+  TLS servers.
+- **DNS names only.** The user chose one DNS name, such as
+  `rdg.internal.example`, that a hosts entry on each client machine maps
+  to the edge: `127.0.0.1` on the edge machine, the edge's LAN address
+  elsewhere (Q2). It meets both clients' documented rules, and one SAN
+  covers every client ([research 0005 §8.1][r5-8-1]). `names` therefore
+  holds DNS names only: an IP literal is a configuration error, since
+  whether either client matches an IP address SAN is open and an IP
+  literal gives the gateway no server name; `localhost` and a name
+  without a dot get a warning, since `mstsc` asks for a fully qualified
+  name and whether it takes `localhost` is open (D12).
+
+### D8. Packets and the state machine
+
+Packets follow [research 0005 §1.4][r5-1-4]: an 8-byte header with type,
+reserved, and total length, little-endian; strings as a 2-byte byte
+count and UTF-16LE including the terminating zero. Client packets are
+read as a byte stream across chunk boundaries. A packet shorter than its
+header or longer than 65,545 bytes, the largest data packet (an 8-byte
+header, a 2-byte length, and 65,535 data bytes), ends the session as a
+protocol error.
+
+| State | Client packet | Server answer | Next state |
+| --- | --- | --- | --- |
+| `handshake` | Handshake request `0x01` | `0x02`: error `S_OK`, version 1.0, server version 0, `ExtendedAuth` 0 | `tunnel` |
+| `tunnel` | Tunnel create `0x04`; capabilities and any PAA cookie ignored | `0x05`: status `S_OK`, a tunnel id, and capabilities `HTTP_CAPABILITY_IDLE_TIMEOUT` only | `authorize` |
+| `authorize` | Tunnel authorize `0x06`; the client machine name is ignored | `0x07`: error `S_OK`, redirection flags `0x80000000` (all device redirection allowed), idle timeout 0 | `channel` |
+| `channel` | Channel create `0x08` | After the channel's decision and dial (D10): `0x09` with `S_OK` and a channel id, or with the error of D11 and no id | `data`, or `channel` after an error |
+| `channel` | Close channel `0x10`, after a refused create or before any | `0x11` with `S_OK`; there is no target to close | `closing` |
+| `data` | Data `0x0A` | Its payload is written to the target; target bytes go back as `0x0A` packets of at most 32 KiB payload | `data` |
+| `data` | Close channel `0x10` | `0x11` with `S_OK`; the target connection is closed | `closing` |
+| `data` | — (the target closed or failed) | The server sends `0x10` with `S_OK` and closes the target connection | `closing` |
+| `closing` | Close channel response `0x11`, the answer to the server's `0x10` | None; the session ends | — |
+| `closing` | Close channel `0x10` that crossed the server's own | `0x11` with `S_OK`; the session ends | — |
+| `closing` | Data `0x0A` or keepalive `0x0D` | Ignored | `closing` |
+| Every state after `handshake` except `closing` | Keepalive `0x0D` | None; it counts as client activity (D9) | unchanged |
+| any | Another type, a packet out of state, or a malformed one | None: the session ends as a protocol error | — |
+
+- **Version.** The server answers 1.0, the only version clients send;
+  `ExtendedAuth` 0 tells a client that asked for smart card, PAA, or
+  NTLM extended authentication that none is in use, and such a client
+  closes ([research 0005 §1.5][r5-1-5]).
+- **Capabilities.** Never health statements, UDP, consent, service
+  messages, or reauthentication, so the client tries none of them and
+  never opens the UDP side channel ([research 0005 §1.7][r5-1-7]). The
+  idle timeout of 0 means none.
+- **Ids.** Tunnel ids count up per instance from 1, channel ids per
+  session from 1.
+- **Closing.** In `closing` the server has sent or answered a close and
+  waits for the rest of the exchange: the client's `0x11` after a
+  server close, or the client closing its HTTP connections after it got
+  `0x11`. The session ends at the first of those, when either HTTP
+  connection closes, or 5 s after it entered `closing`. A session also
+  ends when either HTTP connection closes or fails in another state, on
+  a protocol error, at the setup or idle limit of D9, or at shutdown.
+  Ending closes the target connection, if any, and both HTTP
+  connections, and writes the open channel's decision line; a refused
+  channel's line was written when it was refused (D10).
+- **One channel at a time.** After a refused channel create the session
+  stays in `channel`, so the client may try again or close
+  ([research 0005 §1.4][r5-1-4]). After a channel closes, the session
+  ends; Windows clients open a new session for a new connection.
+- **Resource names.** The first resource name of a channel create is
+  the target; further and alternative names are ignored, since Windows
+  clients send one ([research 0005 §6][r5-6]).
+
+### D9. Keepalives, idle limits, and timers
+
+- **Setup timer.** A session that has not reached `data` within 60 s of
+  its OUT `200` ends with reason `setup_timeout`; the timer pauses while
+  a channel dial runs, which its own timeouts bound. It covers a missing
+  IN and a client that stops between packets.
+- **Server keepalives.** In `data`, the server sends a keepalive `0x0D`
+  on OUT when `rd_gateway.keepalive`, default 1 min, has passed without
+  any other server packet. `"0s"` turns them off. MS-TSGU lets both
+  sides send keepalives on their own timers
+  ([research 0005 §1.6][r5-1-6]); none are sent before `data`, where a
+  client might not expect them (assumption A5).
+- **Client keepalives** are accepted in every state after the
+  handshake and never answered. Windows clients send one a minute
+  (MS-TSGU note 53); the note lists Windows clients only, so whether and
+  how often Windows App on macOS sends them is assumption A10, which RD1
+  and RD3 record ([research 0005 §1.6][r5-1-6]).
+- **Session idle.** A session ends when neither a client packet nor a
+  target byte has moved for `proxy.idle_timeout`; the server's own
+  keepalives do not count. A client that answers each server keepalive
+  with one of its own, as FreeRDP does, or that sends its own every
+  minute, as Windows clients do, therefore keeps an idle session open
+  for as long as it stays connected; the limit ends only sessions whose
+  client has gone quiet as well. `"0s"` turns it off, as for tunnels.
+- **Why.** Through the forward, OUT and IN are separate tunnels at every
+  cuttle hop, each closed after `proxy.idle_timeout` without bytes in
+  either direction ([0003 D7][d3-7]). IN carries the client's
+  keepalives; OUT carries only server packets, and an idle target sends
+  none, so without server keepalives an idle session's OUT could be
+  closed at any hop, or by a middlebox, and the session with it
+  ([research 0005 §8.2][r5-8-2]). With them, OUT moves bytes every
+  minute at every hop. IN depends on the client: a client that sends no
+  keepalives and does not answer the server's, if Windows App is one
+  (A10), leaves IN silent while the session is idle, so an idle session
+  of that client ends after the shortest `proxy.idle_timeout` along the
+  path, one hour by default.
+- **Budget.** `cuttle check` warns when `proxy.idle_timeout` is not
+  longer than `rd_gateway.keepalive` on the same instance. Other hops'
+  settings are invisible to it, so the guide states the rule for the
+  whole chain: every hop's `idle_timeout` above the gateway's
+  `keepalive`, as the default 1 h is.
+- **Channel answer time.** The client waits about 90 s for the channel
+  response ([research 0005 §1.6][r5-1-6]). The gateway instance's
+  connect timeouts bound its dial and stay well below that by default;
+  the guide states it.
+- No session timeout, reauthentication, or connection timer runs.
+
+### D10. Channels: routing the target
+
+- **Target.** The first resource name and the port of the channel
+  create, normalized as a `CONNECT` target is ([0002 D3][d2-3]): a name
+  in lower case without a trailing dot, or an IP literal, written with
+  or without brackets for IPv6. A name that fails D3, such as a
+  U-label, or port 0 is refused (D11) with no lookup and no dial.
+- **Decision.** As a `CONNECT` to that target from a client of the
+  session's source class, with kind `channel`, through
+  `policy.Decide`: the rules, the decision lookup, the defaults,
+  `remote-direct`, and then the execution of [0002 D5][d2-5] and
+  [0003 D3][d3-3]: a `direct` dial with the address policy of
+  [0003 D11][d3-11] and the interface plan, or an upstream `CONNECT`
+  with the synthetic head of D2 and the hold, or `block`. A channel
+  decided `rd-gateway` is refused, because it would loop into this
+  endpoint. The channel response is written after the dial connected
+  or failed.
+- **The session's class.** A session takes the class of its connection:
+  `local` for a loopback client of the listener or for a handoff from a
+  local client, `remote` otherwise. In the user's topology every session
+  arrives through the edge and is `remote`, so the dial to the target PC
+  is judged as a remote client's: it needs `proxy.remote.allow_direct`
+  and a `direct` rule that names the PCs with `allow_private` and
+  `allow_remote_private` ([0010 D7][d10-7]), and the gateway machine's
+  own addresses, loopback, and the private addresses of
+  `proxy.remote.sources` stay refused. Treating channels as the gateway
+  instance's own traffic would give anyone who passes accept-any
+  authentication a local client's reach, private literals without a
+  rule included; the class keeps the reach that the operator already
+  grants remote clients.
+- **Ports.** For remote sessions, `rd_gateway.ports`, default `[3389]`,
+  replaces `proxy.remote.ports` as the port policy of a channel; a
+  refusal has rule `port`. Local sessions have no port policy, as local
+  clients have none. Adding 3389 to `proxy.remote.ports` instead would
+  open it to every remote `CONNECT` of the instance, not only to
+  channels.
+- **Name resolution.** A `direct` channel resolves the name through the
+  `Network` in the gateway's network, as research expects
+  ([§6][r5-6]); an upstream channel makes no local lookup unless an
+  address rule needed one ([0003 D11][d3-11]).
+- **Relay.** Client payload is written to the target in order; target
+  bytes are read with a 32 KiB buffer and sent as data packets. Counted
+  bytes are the payload, without packet headers ([0002 D7][d2-7]).
+- **The opening step** is one interface between the packet state
+  machine and the routing (D17): it takes the session and the target
+  and returns a byte stream, or the HRESULT for the client after the
+  decision line is written.
+
+### D11. Failure mapping
+
+A channel's decision has the outcome that a `CONNECT` with the same
+decision would have, and its decision line has the status that such a
+`CONNECT` would have received ([0002 D6][d2-6], [0003 D6][d3-6]). The
+client receives an HRESULT in the channel response; the values are those
+in FreeRDP's `tsg.h` ([research 0005 §1.4][r5-1-4]).
+
+| Outcome | Status | HRESULT to the client |
+| --- | --- | --- |
+| `ok` | 200 | `S_OK` `0x00000000` |
+| `bad_request`: invalid resource name or port | 400 | `E_PROXY_TS_CONNECTFAILED` `0x800759DD`; Windows Server reports an invalid resource name with this code on the RPC transport, in its `HRESULT_CODE` form `0x000059DD`, and the HTTP transport carries full HRESULTs ([research 0005 §1.4][r5-1-4]) |
+| `blocked`: rule or default `block`, `port`, `remote-direct`, or a channel decided `rd-gateway` | 403 | `E_PROXY_RAP_ACCESSDENIED` `0x800759DA` |
+| `prohibited`: every address refused by the address policy | 502 | `E_PROXY_RAP_ACCESSDENIED` `0x800759DA`, because it is cuttle's policy too |
+| `dns_error`, `refused`, `timeout`, `unavailable`, `no_interface`, `upstream_status`, `upstream_protocol` | 502, 503, or 504 as in 0002 D6 | `E_PROXY_TS_CONNECTFAILED` `0x800759DD` |
+| `internal` | 500 | `E_PROXY_INTERNALERROR` `0x800759D8` |
+
+Failures outside a channel end the session or the connection without a
+channel decision: authentication (`401`, D6), pairing (`400`, D5), the
+setup timer, and protocol errors (D8). They are counted (D13) and the
+pairing, setup, and protocol cases logged.
+
+### D12. Configuration, validation, and reload
+
+Additions to [0004 D3][d4-3]:
+
+`[[forward]]`, zero or more:
+
+| Key | Type | Default | Applies | Meaning |
+| --- | --- | --- | --- | --- |
+| `name` | string | required | reload | `^[a-z][a-z0-9-]{0,31}$`, unique; `new` is reserved |
+| `listen` | `IP:port` | required | restart | The forward's listener ([0003 D9][d3-9]) |
+| `target` | `host:port` | required | reload | The destination, decided as a `CONNECT` to it (D2) |
+| `note` | string | none | reload | One line for the operator, at most 120 characters ([0009 D6][d9-6]) |
+
+`[rd_gateway]`, optional; present means the RD Gateway is on:
+
+| Key | Type | Default | Applies | Meaning |
+| --- | --- | --- | --- | --- |
+| `names` | array of DNS names | required | reload | The names clients use for the gateway; the certificate's SANs (D7) |
+| `listen` | `IP:port` | none | restart | A listener of its own; unset, the RD Gateway is reached only through `rd-gateway` rules (D4) |
+| `ports` | array of integers | `[3389]` | reload | Target ports of remote sessions' channels (D10); `[]` refuses every remote channel |
+| `keepalive` | duration | `"1m"` | reload | Server keepalive interval in `data` (D9), 100 ms–10 min like the other durations; `"0s"` turns it off |
+
+There is no authentication key: the RD Gateway accepts any credentials
+(D6).
+
+`[[rule]]` `action` gains the value `rd-gateway` (D3).
+
+The canonical form ([0009 D6][d9-6]) writes `[rd_gateway]` after
+`[proxy.remote]` with its keys in the order above, and the `[[forward]]`
+tables after the upstreams and before the rules, keys in the order above.
+
+**Errors** ([0004 D4][d4-4]), each with its key path and line:
+
+- A forward without `name`, `listen`, or `target`; a duplicate or
+  reserved name; a `listen` that is a host name, a wildcard, or equal to
+  a proxy, admin, RD Gateway, or other forward listener; a non-loopback
+  `listen` without `proxy.remote.sources`; a `target` that is not a
+  `host:port` in the [0002 D3][d2-3] syntax; a `target` whose IP literal,
+  or `localhost`, and port equal a forward listener of this instance,
+  which would loop.
+- `rd_gateway.names` missing, empty, longer than 16 entries, with a
+  duplicate, or with an entry that is not a name in the D3 syntax, an
+  IP literal included (D7); `rd_gateway.listen` under the forward's
+  listener rules; a port outside 1–65535 in `ports`; `keepalive`
+  outside its range.
+- `action = "rd-gateway"` without `[rd_gateway]`; `proxy.default` or
+  `proxy.remote.default` set to `rd-gateway`; on an `rd-gateway` rule,
+  the keys that require `direct`, with their existing messages.
+
+**Warnings:**
+
+- An entry of `rd_gateway.names` that is `localhost` or has no dot:
+  `clients may refuse a gateway name that is not fully qualified; use a
+  DNS name that a hosts entry maps to the edge` (D7).
+- `[rd_gateway]` without `listen` and without an `rd-gateway` rule:
+  `the RD Gateway is unreachable: it has no listener and no rule hands
+  tunnels to it`.
+- `proxy.idle_timeout` not longer than `rd_gateway.keepalive`, unless
+  either is `"0s"` (D9).
+- A forward whose target the rules and default send to `block` for its
+  listener's class, decided without a lookup; a target that reaches an
+  address rule first gets no warning.
+- `cuttle check` also reports, from the files of D7, a certificate that
+  does not cover `names`, expires within 30 days, or has expired. The
+  admin settings validator shows the same.
+
+**Reload** ([0004 D6][d4-6]):
+
+- A forward's `listen` applies at the next start; a reload that changes
+  the set of forward listeners lists `forward` under
+  `restart_required`. A listener whose entry a reload removed closes
+  each new connection at accept and logs `forward removed; restart to
+  close its listener` at most once a minute. `target` and `name` apply
+  to the next connection.
+- `rd_gateway.listen` applies at the next start and is listed as
+  `rd_gateway.listen` while it differs. Every other `[rd_gateway]` key
+  applies to the next session or channel; adding or removing the table
+  turns handoffs on or off at once, and a listener started with the
+  table refuses new connections after a reload removed it.
+- The certificate pair is loaded again at every reload (D7).
+- Established forwards, gateway sessions, and channels keep the snapshot
+  they started with, as tunnels do.
+
+The starter configuration is unchanged; the guide carries the examples.
+
+### D13. Observability
+
+**Decision log** ([0002 D8][d2-8]). New kinds `forward` and `channel`,
+and new fields, each only where it applies:
+
+- `forward=<name>` after `kind` on forward lines.
+- `session=<id>` after `kind` on channel lines and on the lines of
+  tunnels decided `rd-gateway`, once the stream reached a session; the
+  id is 8 hexadecimal digits, random per session.
+- `hresult=0x…` after `status` on channel lines that did not get
+  `S_OK`.
+
+`status` on forward and channel lines is the D11 status. Edge:
+
+```text
+time=2026-12-01T09:00:02.104Z level=INFO msg=decision id=5d1e
+client=127.0.0.1:50123 source=local kind=forward forward=rdg
+target=rdg.internal.example:443 rule=restricted action=upstream
+upstream=gateway interface= outcome=ok status=200 up=48211
+down=901233 dur=1h2m3.004s
+```
+
+Gateway, the handoff of the OUT connection, then the channel:
+
+```text
+time=2026-12-01T09:00:02.161Z level=INFO msg=decision id=77a0
+client=10.8.0.2:51234 source=remote kind=connect session=c41f9a02
+target=rdg.internal.example:443 rule=rdg action=rd-gateway upstream=
+interface= outcome=ok status=200 up=2210 down=905120 dur=1h2m2.950s
+
+time=2026-12-01T09:00:02.233Z level=INFO msg=decision id=77a2
+client=10.8.0.2:51234 source=remote kind=channel session=c41f9a02
+target=pc1.internal.example:3389 rule=work-pcs action=direct upstream=
+interface= outcome=ok status=200 up=40112 down=880044 dur=1h2m2.871s
+```
+
+A refused channel:
+
+```text
+... kind=channel session=9b0d33e1 target=host.example.net:3389
+rule=remote-default action=block upstream= interface= outcome=blocked
+status=403 hresult=0x800759DA up=0 down=0 dur=0.002s
+```
+
+The lines are wrapped here for width. A channel line's `client` is the
+OUT connection's peer.
+
+**State lines** ([0006 D7][d6-7]):
+
+- `info` `rd gateway certificate created` with `names`, `sha256`,
+  `not_after`.
+- `warn` `rd gateway unavailable` with `error`, at start, at reload, and
+  at most once a minute while connections are refused.
+- `warn` `rd gateway certificate expires soon` or `rd gateway
+  certificate expired` with `not_after`, at start and at reload; `warn`
+  `rd gateway certificate does not cover names` with the uncovered
+  names, likewise.
+- `info` `rd gateway auth failed` with `client`, `source`, `scheme`,
+  and `reason` (`malformed`, or `no_challenge` for an AUTHENTICATE on a
+  connection that holds no CHALLENGE).
+- `warn` `rd gateway session error` with `session`, `client`, `source`,
+  and `reason` (`pairing`, `protocol`, `setup_timeout`) and a fixed
+  `detail`, such as `IN from another source` or `packet type 0x0B in
+  state data`.
+- `debug` `rd gateway request` per transport request with `client`,
+  `method`, `upgrade` (`websocket` or empty), `auth` (`none`,
+  `negotiate`, `authenticate`, `spnego`, `other`), `scheme`, and the
+  NEGOTIATE `flags`; and `debug` `rd gateway packet` per control packet,
+  keepalives in both directions included, with `session`, the type, the
+  connection it travelled on (`in` or `out`), and for a channel create
+  the number of resource names and alternatives. These record what the
+  device checks need (Device checks) without a capture, such as the
+  client's keepalives on IN (A10).
+- Forward listeners log `listener bound` and the retry warnings with
+  `forward=<name>`, as proxy listeners do.
+
+**Counters** ([0002 D7][d2-7]):
+
+| Counter | Labels |
+| --- | --- |
+| `decisions_total` | `kind` gains `forward` and `channel` |
+| `bytes_total` | `action` gains `rd-gateway`; channels and forwards count like tunnels |
+| `forwards_active` | — |
+| `rd_gateway_sessions_active` | — |
+| `rd_gateway_auth_total` | `result` = `ok`, `failed` |
+| `rd_gateway_session_errors_total` | `reason` = `pairing`, `protocol`, `setup_timeout` |
+
+`tunnels_active` keeps counting `CONNECT` tunnels, the ones decided
+`rd-gateway` included.
+
+**Statistics** ([0005 D1][d5-1]). Forwards and channels count as
+`connects`, under their target host and route; the route value
+`rd-gateway` is new. No schema change. The gateway instance's totals
+show an RDP session twice, once as the TLS stream of route `rd-gateway`
+and once as the channel's route, because the RD Gateway ends one stream
+and starts another, as two hops would.
+
+**`cuttle status`** ([0006 D4][d6-4]) gains:
+
+```json
+"forwards": [{"name": "rdg", "listen": "127.0.0.1:443",
+              "target": "rdg.internal.example:443", "state": "bound",
+              "since": "2026-12-01T00:00:00Z", "active": 1}],
+"rd_gateway": {"state": "serving", "error": "",
+               "listener": {"address": "", "state": "none"},
+               "names": ["rdg.internal.example"],
+               "certificate": {"sha256": "3f9a...", "names": ["rdg.internal.example"],
+                               "not_before": "2026-11-30T23:00:00Z",
+                               "not_after": "2029-03-04T23:00:00Z",
+                               "covers_names": true},
+               "sessions_active": 1}
+```
+
+`rd_gateway.state` is `off` without the table, `serving`, or
+`unavailable` with `error`; the listener's state is that of a proxy
+listener, or `none`. Entries of `tunnels` gain kinds `forward` and
+`channel`, with `forward` and `session` fields where they apply. The
+text form:
+
+```text
+forwards    rdg 127.0.0.1:443 -> rdg.internal.example:443 bound, 1 active
+rd-gateway  serving through rd-gateway rules, any credentials, 1 session
+certificate rdg.internal.example, sha256 3f:9a:..., expires 2029-03-04 (824 days)
+```
+
+**`cuttle explain`** ([0006 D3][d6-3]) gains `--forward NAME`, which
+explains that forward's target for its listener's class (`--remote`
+overrides), and `--channel`, which explains a `host:port` target as a
+channel, with `rd_gateway.ports` for `--remote`:
+
+```text
+$ cuttle explain --forward rdg
+target      rdg.internal.example:443 (forward rdg, local client)
+rule        restricted (#1)
+action      upstream:gateway -> 10.8.0.6:3128 (disclosure via)
+interfaces  system routing
+
+$ cuttle explain --remote https://rdg.internal.example/
+target      rdg.internal.example:443 (connect, remote client)
+rule        rdg (#1)
+action      rd-gateway (this instance's RD Gateway; nothing is dialed)
+
+$ cuttle explain --channel --remote pc1.internal.example:3389
+target      pc1.internal.example:3389 (channel, remote client)
+rule        work-pcs (#2)
+action      direct (allow_private, allow_remote_private)
+interfaces  system routing
+address     checked after resolution; allows public addresses, and private addresses outside proxy.remote.sources
+```
+
+### D14. Admin UI
+
+The UI is a finished English product ([0009 D1][d9-1]). The stages that
+add the keys (M6.1–M6.3) keep them editable in the Advanced editor and
+in the canonical writer, so that no form save drops them, and list them
+in a temporary exemption of `TestFormCoverage`; stage M6.4 adds the
+pages below, after the user approves a prototype of them, and empties
+the exemption. The rule editor's action control gains its option in
+M6.3, because a rule with that action must stay editable.
+
+- **Navigation** ([0009 D2][d9-2]): two Configuration pages after
+  Interfaces, "Forwards" (`/forwards`) and "RD Gateway"
+  (`/rd-gateway`).
+- **Forwards**: a list with name and note, listen address with a Restart
+  badge and its state, target, the route that the rules give the
+  target for the listener's class, as Test a URL computes it, active
+  connections, and 24-hour bytes. The editor has Name, Note, Listen
+  (Restart), and Target, with the hint "Each connection to this address
+  goes to the target, routed by the rules as a CONNECT to it. Clients
+  must trust the target, not cuttle." and, under Target, "Any web page
+  on a client machine can send to this port. Forward only to a service
+  that uses TLS for its own name or authenticates its clients, such as
+  an RD Gateway." (D15). Empty state: "No forwards. Add one to pass a
+  TCP port, such as an RD Gateway's, through the chain."
+- **RD Gateway**: a status panel, then settings.
+  - Status: on or off; serving or unavailable with the reason; the
+    listener and its state; active sessions with client address,
+    target, age, and bytes, and never a user, domain, workstation, or
+    machine name (D15); and the sentence "Accepts any credentials; the
+    source allowlist decides who can connect."
+  - Certificate: the names it covers, the SHA-256 fingerprint in groups,
+    the expiry with days left, a warning badge when it does not cover
+    `names` or expires within 30 days, "Download certificate" (`GET
+    /rd-gateway/certificate.pem`, session required, served as
+    `cuttle-rd-gateway.crt`), and the Windows and macOS install commands
+    of D7 in copyable blocks. "Renew certificate" opens a confirmation
+    that says every client must install the new certificate, and that
+    the reload applies `config.toml` as it is on disk, then posts `POST
+    /rd-gateway/renew` (session and CSRF) and reloads (D7).
+  - Settings: "Turn on the RD Gateway" (the table's presence), Names
+    (list input; hint "The DNS names clients type as their gateway. A
+    hosts entry on each client maps the name to this machine or to the
+    edge that forwards to it."), Listener (optional, Restart), Target
+    ports (list input, placeholder "3389, the default"), and Keepalive
+    (duration, placeholder "1m, the default").
+    Saving goes through the review and apply of [0009 D7][d9-7].
+- **Rule editor** ([0009 D3.4][d9-34]): the action control's option "RD
+  Gateway on this instance", shown while `[rd_gateway]` is configured or
+  the rule already has it, with the hint "Hands CONNECT tunnels for
+  these names to this instance's RD Gateway. Use it for the gateway name
+  that an edge instance forwards." The rules chain shows the action as
+  a badge.
+- **Overview, Domains, Live** ([0009 D3.1, D3.2][d9-31]): the route
+  `rd-gateway` in the totals, the legend with a route color of its own
+  ([0009 D11][d9-11]), and the route filter; an "RD Gateway" row in the
+  states panel with sessions and certificate warnings; forwards and
+  channels in Live with kind badges; a banner when the certificate does
+  not cover `names` or expires within 30 days.
+- **Test a URL** ([0009 D8][d9-8]): a choice "as a channel of the RD
+  Gateway", which explains a `host:port` as `cuttle explain --channel`
+  does.
+- **Windows**: every part shows; nothing depends on interfaces. The
+  install commands list Windows first there.
+
+### D15. Security and privacy
+
+The operator who writes the configuration is trusted
+([AGENTS.md](../../AGENTS.md)); this section concerns remote clients,
+web content in their browsers, other local users, the upstream chain,
+and tracked files. The user set the trust boundary: both ends sit
+behind firewalls, and cuttle's source allowlist admits only known
+addresses.
+
+- **Reach of remote clients.** A forward gives its clients the reach
+  that the rules give its one target, with the port the operator named.
+  The RD Gateway accepts any credentials, so anyone who reaches it,
+  through its listener or a handoff, can open channels to what the
+  rules grant a client of that class on `rd_gateway.ports`: for a
+  remote session, the remote policy, so at most the private hosts that
+  an `allow_remote_private` rule names. That equals what an admitted
+  remote source could already reach with `CONNECT` on those ports; the
+  allowlist is the boundary, as the user decided. Each target PC still
+  requires its own login.
+- **Remote clients outside the allowlist.** Both new listeners check the
+  source on accept, before a byte is read or TLS starts, and apply the
+  connection caps and the warning budget, as the proxy port does (D2,
+  D4, [0003 D10][d3-10], [D12][d3-12]); FW5 and RG15 check it.
+- **Web content and the RD Gateway.** A page in a browser behind the
+  edge can make the browser `CONNECT` to the gateway name, which the
+  rules hand to the RD Gateway, and complete TLS if the client machine
+  trusts the certificate. It cannot drive MS-TSGU: the methods
+  `RDG_OUT_DATA` and `RDG_IN_DATA` are not CORS-safelisted, so a
+  cross-origin `fetch` sends a preflight `OPTIONS`, which gets `405`; a
+  `GET` gets `405`; and a later WebSocket form accepts the upgrade only
+  on `RDG_OUT_DATA` (D5).
+- **Web content and forwards.** A forward is a plain TCP port, and the
+  browser reaches it without cuttle's policy in between. Any web page on
+  a machine that can connect to the forward's listener, the edge
+  machine for a loopback listener, can make the browser write to it
+  directly, since browsers never send loopback addresses through a
+  proxy: the bytes reach the forward's target through the chain, as
+  blind requests. Where the browser resolves a name itself, as for a PAC
+  `DIRECT` result or a proxy bypass list, a page can also rebind a name
+  it controls to the listener's address and read responses under its
+  own origin from a plain-HTTP target that does not check `Host`. That
+  bypasses the refusal of names that resolve to loopback or private
+  addresses ([0003 D11][d3-11]), because the forward's target is fixed
+  and the gateway instance may reach it by remote private reach.
+  Browsers' own local-network protections may stop some of this, and
+  cuttle does not rely on them. A target that uses TLS for its own name
+  is not exposed: the browser checks its certificate against the page's
+  name, which fails, and plain-text bytes end at the TLS handshake. This
+  holds for the RD Gateway, whose certificate names only the gateway
+  name. So forward only to services that use TLS for their own name or
+  authenticate their clients; the Forwards editor's hint (D14) and the
+  guide say so. The operator chooses each forward's target, so this is
+  guidance, not a check.
+- **Trusting the certificate.** Installing it as a trusted root lets
+  every program on that client trust the gateway names. Because it is
+  not a CA, it vouches for nothing else (D7). Its key lives in a private
+  file of the gateway machine's user, who is trusted.
+- **Other local users.** The key file is private (D7).
+  A listener on loopback is reachable by other local users, as the
+  proxy port is, and gives them a local client's channels, which is
+  what the proxy port already gives them.
+- **Upstream chain.** Synthetic `CONNECT` heads carry only the request
+  line, `Host`, and on `via` upstreams cuttle's `Via` entry: toward a
+  `disclosure = "none"` upstream, no disclosure field
+  ([0003 D5][d3-5]).
+- **Secrets and personal data.** Accepting any credentials stores
+  nothing secret beyond the certificate's key. NTLM messages, which a
+  client may
+  derive from its PC password when credentials are shared, live only in
+  memory for the exchange. User names, domains, workstation and client
+  machine names, `RDG-User-Id`, `RDG-Correlation-Id`, and header values
+  appear in no log line, status field, admin page, or statistic; the
+  decision log keeps [0002 D8][d2-8]'s rules, so target names and client
+  addresses appear as they do for tunnels.
+- **Tracked files.** Examples use reserved names and generic private
+  ranges; the device checks record yes, no, or short notes, never names
+  or addresses.
+- **Mutation proofs** ([AGENTS.md](../../AGENTS.md) work loop) are
+  required for the source checks on accept of the forward listener
+  (FW5) and the RD Gateway listener (RG15), RG8's remote-class
+  refusals, RG9's source comparison of IN and OUT, RG12's privacy check
+  and RU2's privacy check of the admin page, and RH2's rule-only
+  handoff.
+
+### D16. Windows
+
+- The forward and the RD Gateway are portable: sockets, TLS, and HTTP
+  through the standard library, and the private-file checks of
+  [0011 D5][d11-5] for the certificate's key file: on Windows it gets
+  the private DACL, and loading refuses a key file whose owner or DACL
+  fails the owner-only rule of the admin password file, with the same
+  `icacls` fix in the message. Nothing here adds a `_windows.go` file,
+  and both run in Windows cuttle as on macOS; the scope table of
+  [0011 D1][d11-1] gains them.
+- A forward or RD Gateway listener on a non-loopback address needs an
+  inbound firewall rule for its port, as the gateway role's proxy port
+  does ([0011 D11][d11-11]); the Windows guide gains it, together with
+  the client-side trust command of D7. Handoffs need no new port.
+- **The outside tester** ([0011 D15][d11-15]). These stages change
+  decisions of 0011, D1's scope and D11's guide, so a release that
+  carries them falls under D15's rule: the outside tester runs Part A of
+  the [Windows checklist](../WINDOWS_CHECKLIST.md) on that release's
+  draft before it is published. That is a release gate of 0011 and
+  independent of RD2. The `mstsc` check RD2 is a milestone check of M6,
+  which the user runs on a Windows PC of their own (Q6); the checklist
+  gains no part for it.
+
+### D17. Room for a Microsoft RD Gateway upstream
+
+The user's deployment has none; supporting one is a later addition. The
+design keeps the five openings of [research 0005 §9.3][r5-9-3]:
+
+- **One opening step.** The packet state machine calls one interface,
+  `rdgw.Opener`, to turn a channel create into a byte stream, and passes
+  its HRESULT to the client unchanged; it never learns how the stream
+  was made. Today the proxy's opener decides and dials (D10); a later
+  opener can open a channel through an upstream Microsoft gateway with
+  an MS-TSGU client, which the rules could select, for example with an
+  `[[upstream]]` of a new kind.
+- **The authentication result** stays with the session in memory
+  (scheme, user, domain, workstation), so that a later opener could
+  choose credentials per user without keeping a client secret.
+- **The endpoint stays apart from `CONNECT`** (D1), so pass-through
+  through cuttle as an HTTP proxy keeps working.
+- **The forward's destination is a name and port** (D2), which also
+  gives pass-through to a Microsoft gateway by its real name.
+- **Packet encoding works in both directions**: every packet of D8 can
+  be read and written by either side, which the test client already
+  needs; the NTLM package builds client messages as well.
+
+## Configuration examples
+
+Edge instance, with the [0003 D13][d3-13] chain. Windows App runs on the
+edge machine, and `mstsc` on one PC of the edge's LAN:
+
+```toml
+name = "cuttle-edge"
+
+[proxy]
+listen = ["127.0.0.1:3128"]
+default = "direct"
+
+[proxy.remote]
+sources = ["192.168.1.30/32"]       # the PC that runs mstsc
+
+[[upstream]]
+name = "gateway"
+address = "10.8.0.6:3128"
+disclosure = "via"
+response_timeout = "80s"
+
+[[forward]]
+name = "rdg"
+listen = "127.0.0.1:443"            # Windows App on this machine
+target = "rdg.internal.example:443"
+
+[[forward]]
+name = "rdg-lan"
+listen = "192.168.1.20:443"         # mstsc on the LAN
+target = "rdg.internal.example:443"
+
+[[rule]]
+name = "restricted"
+domains = ["internal.example"]
+action = "upstream:gateway"
+```
+
+The `restricted` rule already routes the forwards' target to the
+gateway instance, for the local and the remote client alike. Port 443
+keeps the gateway name free of a port, which one check has yet to show
+both clients accept (M8, W4); otherwise the forwards listen on 8443 and
+the clients add `:8443`. On macOS a user process may bind a port below
+1024 (assumption A8).
+
+Gateway instance, with the [0010 D13][d10-13] setup reduced to what
+matters here:
+
+```toml
+name = "cuttle-gateway"
+
+[proxy]
+listen = ["127.0.0.1:3128", "10.8.0.6:3128"]
+default = "upstream:egress"
+
+[proxy.remote]
+sources = ["10.8.0.2/32"]           # the edge's link address
+default = "block"
+allow_direct = true
+
+[rd_gateway]
+names = ["rdg.internal.example"]
+# ports = [3389]
+# keepalive = "1m"
+
+[[upstream]]
+name = "egress"
+address = "proxy.internal.example:8080"
+disclosure = "none"
+
+[[rule]]
+name = "rdg"                        # the gateway name, handed to the RD Gateway
+hosts = ["rdg.internal.example"]
+ports = [443]
+action = "rd-gateway"
+
+[[rule]]
+name = "work-pcs"                   # the target PCs, for remote sessions
+hosts = ["pc1.internal.example", "pc2.internal.example"]
+cidrs = ["10.20.0.0/16"]
+ports = [3389]
+action = "direct"
+allow_private = true
+allow_remote_private = true
+
+[[rule]]
+name = "restricted"
+domains = ["internal.example"]
+action = "upstream:egress"
+```
+
+The `rdg` rule comes before `restricted`, which would otherwise send the
+gateway name to the egress proxy. `work-pcs` names each target PC, by
+name and by address; a channel to another name under `internal.example`
+falls to `restricted` and goes to the egress proxy as `CONNECT
+<name>:3389`, which such a proxy usually refuses. A client machine maps
+the gateway name to its edge with a hosts entry: `127.0.0.1
+rdg.internal.example` on the edge machine, `192.168.1.20
+rdg.internal.example` on the LAN PC (Q2).
+
+One instance for clients on its own network, without a chain:
+
+```toml
+[proxy.remote]
+sources = ["192.168.10.0/24"]
+allow_direct = true
+
+[rd_gateway]
+names = ["rdg.office.example"]
+listen = "192.168.10.5:443"
+```
+
+with a `direct` rule for the target PCs as above.
+
+## Client configuration
+
+The guide of stage M6.4 carries these steps; they follow
+[research 0005 §5][r5-5].
+
+- **Name**, once per client machine: the hosts entry for the gateway
+  name (Configuration examples), `/etc/hosts` on macOS and
+  `C:\Windows\System32\drivers\etc\hosts` on Windows, both edited as an
+  administrator.
+- **Trust**, once per client machine: `cuttle rd-gateway export --out
+  cuttle-rd-gateway.crt` on the gateway machine, copy the file, and run
+  the command of D7 for that client.
+- **Other forwards.** The guide repeats D15's advice: forward only to
+  services that use TLS for their own name or authenticate their
+  clients.
+- **`mstsc`**: Show Options, Advanced, "Connect from anywhere",
+  Settings: "Use these RD Gateway server settings", server name
+  `rdg.internal.example`, logon method "Ask for password (NTLM)"; clear
+  "Bypass RD Gateway server for local addresses"; check "Use my RD
+  Gateway credentials for the remote computer" for one prompt. Type the
+  user as `.\user` or `PC\user` ([research 0005 §2.6][r5-2-6]). The
+  computer is the target PC's fully qualified name or address. An `.rdp`
+  file sets `gatewayhostname:s:rdg.internal.example`,
+  `gatewayusagemethod:i:1`, `gatewaycredentialssource:i:0`,
+  `gatewayprofileusagemethod:i:1`, and `promptcredentialonce:i:1`.
+- **Windows App on macOS**: Settings, Gateways, `+`: gateway name
+  `rdg.internal.example`, credential "Use PC Credential"; per PC, Edit,
+  General, Gateway: that gateway, with "Bypass for local addresses"
+  cleared. Name the PC by its fully qualified name, since Windows App on
+  mobile resolved short names on the client (check W6).
+- If Windows App follows the Mac's proxy settings for its gateway
+  connection (check W5), the connection reaches the edge's proxy port as
+  `CONNECT rdg.internal.example:443`, which the same rules hand to the
+  gateway instance's RD Gateway; that client then needs no forward.
+
+## Interfaces
+
+```go
+// internal/config
+
+type Forward struct {
+    Name   string         // name
+    Note   string         // note
+    Listen netip.AddrPort // listen; restart only
+    Target string         // target, host:port as written
+}
+
+type RDGateway struct {
+    Names     []string       // names: the certificate's SANs
+    Listen    netip.AddrPort // listen; the zero value means none; restart only
+    Ports     []uint16       // ports of remote sessions' channels; default [3389]
+    Keepalive time.Duration  // keepalive; 0 turns server keepalives off
+}
+
+type Config struct {
+    // ...existing fields...
+    Forwards  []Forward
+    RDGateway *RDGateway // nil without [rd_gateway]
+}
+
+// internal/policy
+
+const (
+    KindConnect Kind = iota
+    KindHTTP
+    KindForward // no port policy (design 0013 D2)
+    KindChannel // rd_gateway.ports for remote sessions (D10)
+)
+
+const (
+    ActionDirect Action = iota
+    ActionBlock
+    ActionUpstream
+    // ActionRDGateway hands a CONNECT tunnel or a forward's connection
+    // to this instance's RD Gateway (design 0013 D3).
+    ActionRDGateway
+)
+
+// Decide applies proxy.remote.ports to KindConnect and KindHTTP,
+// rd_gateway.ports to KindChannel, and no port policy to KindForward,
+// for remote sources; local sources have none.
+
+// internal/ntlm: messages and checks, no I/O
+
+type Negotiate struct{ Flags uint32 }
+type Challenge struct {
+    Flags           uint32
+    ServerChallenge [8]byte
+    TargetInfo      []byte
+}
+type Authenticate struct {
+    Flags                     uint32
+    User, Domain, Workstation string
+    NTResponse                []byte
+}
+type ChallengeOptions struct {
+    NetBIOSName, DNSName string
+    Now                  time.Time
+    Rand                 io.Reader
+}
+
+func ParseNegotiate(b []byte) (Negotiate, error)
+func NewChallenge(n Negotiate, o ChallengeOptions) (Challenge, []byte, error)
+func ParseAuthenticate(b []byte) (Authenticate, error)
+
+// Client side, for the test client and a later opener (D17); NTHash uses
+// golang.org/x/crypto/md4. NTLMv2 verification is not built (D6).
+func NTHash(password string) [16]byte
+func NewNegotiate(flags uint32) []byte
+func NewAuthenticate(c Challenge, user, domain, password, workstation string,
+    now time.Time, rand io.Reader) ([]byte, error)
+
+// internal/rdgw
+
+// Packet is one MS-TSGU HTTP-transport packet, readable and writable
+// from both sides (design 0013 D8, D17).
+type Packet interface{ Type() uint16 }
+
+func ReadPacket(r io.Reader) (Packet, error)
+func WritePacket(w io.Writer, p Packet) error
+
+// Auth is the result of HTTP authentication; memory only, never logged.
+type Auth struct{ Scheme, User, Domain, Workstation string }
+
+type Session struct {
+    ID     string // 8 hex digits
+    Client netip.AddrPort
+    Source policy.SourceClass
+    Auth   Auth
+    // ...
+}
+
+// Channel is an open channel: the stream to the target and its record.
+type Channel interface {
+    net.Conn
+    Count(direction string, n int) // payload bytes, for the decision line
+    End(outcome string)            // writes the decision line once
+}
+
+// Opener turns a channel create into a byte stream. On failure it
+// returns a nil Channel and the HRESULT for the channel response, and
+// has written the decision line (design 0013 D10, D11, D17).
+type Opener interface {
+    Open(ctx context.Context, s *Session, target authority.Authority) (Channel, uint32)
+}
+
+type Deps struct {
+    Opener Opener
+    Store  *CertStore
+    Clock  func() time.Time
+    Rand   io.Reader
+    Log    *slog.Logger
+    Live   *stats.Live
+}
+
+func New(cfg *config.Config, deps Deps) (*Gateway, error)
+func (g *Gateway) Serve(l net.Listener) error // the listener, source-checked by its wrapper
+// Handoff serves c, a CONNECT tunnel after its 200 or a forward's
+// connection, with the bytes already read; it returns at once and calls
+// done with the session id, if any, when c is closed.
+func (g *Gateway) Handoff(c net.Conn, buffered []byte, meta ConnMeta, done func(session string))
+func (g *Gateway) Reload(cfg *config.Config) error
+func (g *Gateway) Shutdown(ctx context.Context) error
+func (g *Gateway) Status() Status
+
+// CertStore holds the certificate pair under $XDG_DATA_HOME/cuttle/rd-gateway.
+type CertStore struct{ Dir string }
+
+func (s *CertStore) Load() (tls.Certificate, *x509.Certificate, error)
+func (s *CertStore) Create(names []string, now time.Time, rand io.Reader) error
+```
+
+- `internal/proxy` gains the forward listeners (`forward.go`), the
+  `rd-gateway` action and its handoff, and the opener that decides and
+  dials channels with the exchange, decision line, accounting, and
+  shutdown tracking that tunnels use (`rdgateway.go`). The synthetic
+  `CONNECT` head is a variant of `connectHead` without a request.
+- `internal/authority` gains `FromHostPort(host string, port uint16)
+  (Authority, error)`, which applies D3 to a channel's resource name.
+- `internal/testenv` gains an MS-TSGU test client: OUT and IN with NTLM
+  under either scheme, an IN body chunked or with `Content-Length`, an
+  option to resend `RDG_OUT_DATA` on OUT after its `200` as MS-TSGU
+  describes, every packet, keepalives on a timer and, as an option, an
+  answer to each server keepalive, and both closes, with hooks to send
+  malformed or out-of-state packets; and a mock RDP target that records
+  the bytes it receives and can echo, stay silent, send a given number
+  of bytes, or close. Neither is linked into `cmd/cuttle`
+  ([0007 E2][d7-ac]).
+- `cmd/cuttle` gains `cuttle rd-gateway cert [--json]`, `export [--out
+  FILE]`, and `renew`, and the explain flags of D13. `cuttle paths`
+  gains a line `rd-gateway` with the directory.
+- [0002 D1][d2-1]'s package table gains `internal/ntlm` and
+  `internal/rdgw`.
+
+## Failure behavior
+
+- A forward whose decision refuses, or whose dial fails, closes the
+  client connection without a byte; nothing falls back to another
+  route.
+- A `CONNECT` decided `rd-gateway` while the RD Gateway is unavailable
+  gets `503` with `error=destination_unavailable`, and a forward's
+  connection is closed, both with outcome `unavailable` (D7).
+- Authentication failures answer `401` and keep the connection; pairing
+  failures answer `400` and close; protocol errors and the setup timer
+  end the session without a response.
+- A channel refusal or dial failure answers its HRESULT (D11) and keeps
+  the session in `channel`; the target is never dialed for a refused
+  decision.
+- A failure after the channel opened ends the session; the decision line
+  keeps outcome `ok`, as a tunnel's does ([0002 Failure
+  behavior][d2-fail]).
+- Shutdown closes listeners in step 1 and forwards, gateway sessions,
+  and their handoff tunnels in step 4 of [0006 D6][d6-6], with outcome
+  `shutdown`.
+- A missing or broken certificate pair makes only the RD Gateway
+  unavailable; forwards and the proxy serve on.
+
+## Acceptance criteria
+
+T1 tests with the mocks of [0007](0007-test-environment-and-gates.md),
+`testenv.Net`, `SourceListener`, the MS-TSGU test client, and the mock
+RDP target, unless marked T0 or T2. `pc.cuttle.test` resolves to the
+mock target at `10.20.0.5:3389` and `fwd.cuttle.test` to an origin at
+`203.0.113.10`; `rdg.cuttle.test` is the gateway name; remote peers
+report `10.8.0.2`; `connect_timeout = "300ms"` where a dial must fail.
+
+M6.1, the forward:
+
+| ID | Criterion | Check |
+| --- | --- | --- |
+| FW1 | Each D12 forward error has a sample file that fails with its key path and line, and each forward warning appears in `cuttle check` with exit status 0; a `[[forward]]` with a note survives the canonical writer's round trip; the keys pass on the Windows platform. | T0 `TestConfigForward`, `TestCanonicalRoundTrip` |
+| FW2 | A local client of a forward to `fwd.cuttle.test:443` with a `direct` rule completes TLS with the origin and verifies its certificate; 1,048,576 bytes down and 65,536 up are counted exactly, with partial progress while open; the decision line has `kind=forward forward=<name>`, the rule, `outcome=ok status=200`, and the bytes; `forwards_active` returns to 0 and `decisions_total{kind="forward"}` is 1. | `TestForwardDirect` |
+| FW3 | Through a `via` recording upstream the head is exactly `CONNECT fwd.cuttle.test:443 HTTP/1.1`, `Host: fwd.cuttle.test:443`, and one cuttle `Via` entry; through a `none` upstream, the first two lines only; a ClientHello sent before the upstream's `200` reaches the origin after it; an upstream `403` closes the client connection with no byte and logs `outcome=upstream_status status=502 upstream_status=403`; a blackholed upstream starts the hold, and the next connection is closed at once with `outcome=unavailable`. | `TestForwardUpstream` |
+| FW4 | A `block` rule, a failed lookup, a name that resolves to loopback without `allow_loopback`, and a refused origin each close the client connection with no byte written, no fallback dial, and the outcome of [0002 D6][d2-6] on the line. | `TestForwardRefused` |
+| FW5 | On a forward listener that reports remote peers, a source outside `proxy.remote.sources` is closed on accept and counted with `reason="source"`; an admitted one gets a forward to port 8443, outside `proxy.remote.ports`, decided by the rules with no rule `port`; with no matching rule it gets rule `remote-default`, and a `direct` rule without `allow_direct` gets `remote-direct`; `max_connections_per_source` applies. The source check is proven by mutation. | `TestForwardRemote` |
+| FW6 | A forward on `192.0.2.1:18443`, absent from the host, shows `retrying` in `cuttle status` while the proxy serves; a reload that changes a forward's target sends the next connection to the new target while an open one continues; one that adds a forward lists `forward` in `restart_required`; one that removes a forward makes its listener close new connections and log one line; shutdown closes an open forward with `outcome=shutdown`. A loopback forward whose port is taken stops `cuttle serve` with exit status 1. | `TestForwardLifecycle`; binary `TestServeForwardBindFails` |
+| FW7 | `cuttle explain --forward NAME`, with and without `--remote`, prints the D13 lines; an unknown name exits 1 with a message; `cuttle status` and `/v1/status` show `forwards` and the `forward` tunnel kind. | T0 `TestExplainForward`; `TestStatusForwards` |
+
+M6.2, the RD Gateway:
+
+| ID | Criterion | Check |
+| --- | --- | --- |
+| RG1 | For NEGOTIATE flags `0xE20882B7` the CHALLENGE flags are `0xE28A8235`; for a NEGOTIATE without signing, sealing, and version, those bits are clear; `NEGOTIATE_IDENTIFY`, `LM_KEY`, OEM, and undefined bits are never set; `TargetInfo` holds non-empty `MsvAvNbComputerName` and `MsvAvNbDomainName` equal to the NetBIOS name, both DNS pairs, a timestamp, and the end marker; two challenges differ. AUTHENTICATE messages with an empty LM response, with 24 zero bytes, and with offsets outside the message parse or fail as specified. | T0 `TestNTLMChallenge`, `TestNTLMParse` |
+| RG2 | Every packet of D8 encodes and decodes in both directions, strings include their terminating zero in the count, a packet over 65,545 bytes and a data packet whose length disagrees with its header are refused. | T0 `TestTSGUPackets` |
+| RG3 | A created certificate is RSA 2048 with SHA-256, self-signed, `CA:FALSE` critical, key usage digital signature and key encipherment critical, extended key usage server authentication only, SANs exactly `names` as DNS names, common name the first name, `NotBefore` one hour before the injected now, at most 825 days of validity, and no CRL, OCSP, or AIA extension; Go's verifier accepts it with itself as the only root for each name. Files are 0600 in a 0700 directory, and on Windows the key file has the private DACL of [0011 D5][d11-5]; a key readable by the group, and on Windows one whose DACL grants another account read access, is refused at load; a mismatched pair is refused. | T0 `TestRDGatewayCertificate`, whose Windows cases run in the Windows CI job ([0011 D14][d11-14]) |
+| RG4 | Each D12 `[rd_gateway]` error and warning has its sample, and the table survives the canonical writer. | T0 `TestConfigRDGateway`, `TestCanonicalRoundTrip` |
+| RG5 | A local session on the listener: the first `RDG_OUT_DATA` gets `401` with exactly `Negotiate` and `NTLM`; under each scheme in turn the CHALLENGE comes back under that scheme; the authenticated OUT gets a `200` head with neither `Content-Length` nor `Transfer-Encoding`, followed by exactly 10 bytes; a client that resends `RDG_OUT_DATA` on OUT after the `200` gets the same session, and the resent bytes are discarded; IN gets `200` with `Content-Length: 0`; the resent IN with a chunked body and, in a second run, with `Content-Length: 1073741824`, carries the packets; the handshake, tunnel, and authorize answers have the D8 values; a channel create for `pc.cuttle.test:3389` under a `direct` rule with `allow_private` gets `S_OK` and a channel id only after the mock target accepted; 19 bytes of an X.224 request arrive at the target unchanged and 100,000 target bytes arrive in order in data packets of at most 32 KiB payload; a client close gets the close response and closes the target; the decision line has `kind=channel session=` and the payload bytes; `rd_gateway_sessions_active` returns to 0. An authenticated IN that carries the body itself gets the same `200` first and works the same. | `TestRDGatewaySession` |
+| RG6 | When the target closes, the client receives a close channel with `S_OK`, and the session ends after the client's answer, or 5 s without one. | `TestRDGatewayTargetClose` |
+| RG7 | A remote session: a channel to port 3390 gets `0x800759DA` with rule `port`; to `10.20.0.5:3389` under a rule without `allow_remote_private`, to the `self` address `192.0.2.50`, to `127.0.0.1`, and under a `block` rule, `0x800759DA`, each without a dial; a `direct` channel with `proxy.remote.allow_direct = false` gets `0x800759DA` with rule `remote-direct` and no dial; under a rule with `allow_remote_private` and `allow_direct`, `S_OK`. A blackholed target gets `0x800759DD` after 300 ± 100 ms with `outcome=timeout status=504`; an unknown name `0x800759DD` with `dns_error`; the resource names `bücher.test` and `a..b` get `0x800759DD` with no lookup; after a refusal a second channel create on the same session succeeds. Through a recording upstream the head is `CONNECT pc.cuttle.test:3389 HTTP/1.1` and `Host` only toward `none`; its `403` gives `0x800759DD`. Only the first of two resource names is dialed. | `TestRDGatewayChannels` |
+| RG8 | Remote-class refusals of RG7 are proven by mutation: treating a remote session as local makes the test fail. | Mutation proof |
+| RG9 | IN with an unknown `RDG-Connection-Id` gets `400` and is closed while OUT keeps waiting; IN from another source address gets `400`; a second OUT with a live id gets `400`; an OUT without IN for 60 s by the injected clock is closed with `rd_gateway_session_errors_total{reason="setup_timeout"}` 1 and one warning. The source comparison is proven by mutation. | `TestRDGatewayPairing` |
+| RG10 | A keepalive before tunnel create is accepted; an unknown packet type, a channel create before authorize, and an oversized packet end the session with `reason="protocol"`; an SPNEGO token under `Negotiate` gets `401` with only `WWW-Authenticate: NTLM`; `Basic` gets the first-row `401`; `/other` gets `404`, `GET /remoteDesktopGateway/` and `OPTIONS` get `405`; a client offering `h2` and `http/1.1` negotiates `http/1.1`; an OUT with `Upgrade: websocket` gets `401` and then `200`, never `101`. | `TestRDGatewayProtocol` |
+| RG11 | With `keepalive = "1s"`, the injected clock, and a silent target, the client receives keepalives on OUT only after the channel opened, one per second without other server packets and none while target data flows; with `"0s"`, none. With `proxy.idle_timeout = "2s"`, a session whose target is silent and whose client neither sends keepalives nor answers the server's ends after 2 s although server keepalives flow; one whose client sends a keepalive every 500 ms stays, and so does one whose client answers each server keepalive. | `TestRDGatewayKeepalive` |
+| RG12 | A client that sends a distinctive user, domain, workstation, `RDG-User-Id`, `RDG-Correlation-Id`, and client machine name, in a successful and in a failed attempt: none of the values appears in the log at `debug`, in `/v1/status`, or in the statistics rows. Proven by mutation. | `TestRDGatewayPrivacy` |
+| RG13 | `cuttle serve` with `[rd_gateway]` and no pair creates one and logs its fingerprint; `cuttle rd-gateway cert --json` shows it; `export --out` writes the PEM with mode 0644 and prints the install commands; `renew` writes a new pair and the running instance presents it at the next handshake after the reload it requested; a key file readable by the group makes `rd_gateway.state` `unavailable` with the reason while the proxy serves; a certificate missing a name of `names` gets the D12 warning in `cuttle check` and `covers_names: false`. | binary `TestRDGatewayCLI`; `TestRDGatewayStatus` |
+| RG14 | A reload that changes `ports` applies to the next channel while an open channel continues; a reload that removes `[rd_gateway]` makes the listener refuse new connections and lists `rd_gateway.listen`; shutdown ends an open session with `outcome=shutdown` on its channel line within the drain. | `TestRDGatewayReload` |
+| RG15 | On an RD Gateway listener that reports remote peers, a peer outside `proxy.remote.sources` is closed on accept before a TLS byte is read or written, counted in `connections_rejected_total{reason="source"}`, and logged within the warning budget; an admitted peer gets the TLS handshake; connections over `max_connections_per_source` and `max_connections` are closed with `reason="limit"`. The source check is proven by mutation. | `TestRDGatewayListenerSources` |
+
+M6.3, through the chain:
+
+| ID | Criterion | Check |
+| --- | --- | --- |
+| RH1 | `action = "rd-gateway"` without `[rd_gateway]`, in either default, and with `allow_private` or `interfaces` fails with its key path; the unreachable warning appears without listener and rule; the canonical writer keeps the action; the policy table decides it for local and remote sources. | T0 `TestConfigRDGatewayAction`, `TestPolicyTable` |
+| RH2 | A remote `CONNECT rdg.cuttle.test:443` decided by the `rd-gateway` rule gets exactly the `200`, completes TLS with the generated certificate as the client's only root, and runs a whole session to the mock target; the tunnel's line has `action=rd-gateway session=<id>` equal to the channel line's, and the test network records no dial for the tunnel. Without the rule the same `CONNECT` is decided as before, `403` with rule `remote-default`; proven by mutation. A plain-HTTP request to the name gets `400` with `outcome=bad_request`. A forward whose target the rule decides is handed over without a `200`. | `TestRDGatewayHandoff` |
+| RH3 | Client → edge forward on loopback → edge upstream `gateway` (`via`) → gateway instance, which sees `10.8.0.2` → `rd-gateway` rule → RD Gateway → channel decided for a remote client under a rule with `allow_remote_private` → mock target: NTLM completes on each of the two forwarded connections, the X.224 bytes arrive, and target bytes return. The edge logs two `kind=forward` lines with the client's loopback address; the gateway logs two `action=rd-gateway` lines and one channel line with the same session and `client=10.8.0.2:<port>`. | `TestRDGatewayChain` |
+| RH4 | The RH3 chain with `idle_timeout = "2s"` on both instances, `keepalive = "500ms"`, a silent target, and a test client that sends a keepalive every 500 ms on IN: the session is alive after 5 s, and both forwarded connections still carry data. With `keepalive = "0s"` the OUT connection is closed at a hop after about 2 s and the session ends. | `TestRDGatewayChainIdle` |
+| RH5 | Through the chain, a refused channel reaches the client as `0x800759DA`; with the gateway upstream blackholed, the forward closes the client connection and the edge logs `outcome=timeout`. | `TestRDGatewayChainRefusal` |
+| RH6 | `cuttle explain` prints the `rd-gateway` and `--channel` lines of D13; the rule editor offers the action only as D14 says and round-trips it. | T0 `TestExplainRDGateway`; T1 `TestAdminRuleRDGateway`; T2 `scripts/admin-check` |
+
+M6.4, admin pages and guide:
+
+| ID | Criterion | Check |
+| --- | --- | --- |
+| RU1 | The Forwards page lists, adds, edits, and deletes forwards through review and apply, shows the route and state, and maps validator messages to fields; `TestFormCoverage` lists every key of D12 and its exemption is empty. | T0 `TestFormCoverage`; T1 `TestAdminForwards` |
+| RU2 | The RD Gateway page shows status, sessions, and certificate with fingerprint, expiry, and warnings, and no user, domain, workstation, or machine name that a session's client sent, proven by mutation as in RG12; the download requires a session and returns the PEM as `cuttle-rd-gateway.crt`; Renew requires CSRF and a confirmation, then shows the new fingerprint; the settings round-trip through review and apply. | `TestAdminRDGateway` |
+| RU3 | The overview, domains filter, and live page show the `rd-gateway` route and the new kinds; the certificate banner appears within 30 days of expiry and when `names` are not covered; Test a URL explains a channel. | `TestAdminRDGatewayTraffic` |
+| RU4 | The new pages pass the admin browser check at 1280 and 390 px in light and dark appearance, with and without the script, as [0009](0009-web-configuration.md) requires. | T2 `scripts/admin-check` |
+| RU5 | The guide gives the configurations, client steps, trust commands, hosts entries, idle budget, D15's advice on forwards, and troubleshooting by the decision log, and the Windows guide gains the firewall and trust steps. | Review of the docs; link check |
+
+M6.5, the WebSocket form, if a device check shows it is needed: RW
+criteria are written then, from D5's constraints.
+
+With the user:
+
+| ID | Criterion | Check |
+| --- | --- | --- |
+| RD1 | The Windows App check below is recorded. | T2, manual, with the user's approval |
+| RD2 | The `mstsc` check below is recorded on the user's Windows PC. | T2, manual, with the user |
+| RD3 | The end-to-end check below is recorded on the user's deployment. | T2, manual, with the user |
+
+### Device checks
+
+Each check records yes, no, or short notes in the
+[compatibility matrix](../COMPATIBILITY.md), never names, addresses, or
+fingerprints. Sandboxes follow the setup of
+[0012 X1](0012-private-route-failover-and-rechecks.md#device-check-x1):
+`XDG_*` and a short `XDG_RUNTIME_DIR`, the `cuttle paths` check, and the
+installed service's launchd state recorded before and after. The log of
+the instance that serves the RD Gateway runs at `debug` for the check,
+so its `rd gateway request` and `rd gateway packet` lines record the
+transport form, the scheme and flags, the channel contents, and the
+keepalives on each connection (D13). Evidence that a connection went
+through the RD Gateway, and not around it, is always that instance's
+`kind=channel` decision line for the target, never the target's record
+alone.
+
+**H1 and H2, optional, headless.** Research 0005's H1 and H2 with
+FreeRDP 3.34.0 built in a scratch prefix with Kerberos off, against a
+sandbox instance on `127.0.0.1` with the mock RDP target, run with and
+without `no-websockets`, and H2 through a sandbox forward with
+`keepalive` on and off. They are the only independent client before the
+device checks; the in-tree client shares this record's reading of the
+specification. A runner can execute them once the commands are fixed;
+if the client opens a window, they need the user's approval first.
+
+**RD1 — Windows App on the operator's Mac**, after M6.2, with the
+user's approval at run time, because Windows App is a GUI application,
+the trust step changes the login keychain, and the hosts entry needs
+`sudo`:
+
+| # | Step | Record | Settles |
+| --- | --- | --- | --- |
+| 1 | Sandbox with `[rd_gateway] names = ["rdg.cuttle.test"]`, `listen = "127.0.0.1:18443"`, and `log.level = "debug"`; the starter `loopback` rule lets a local session's channel reach `127.0.0.1`. Run `go run ./tools/mockenv rdp-target -listen 127.0.0.1:18389`. The user adds `127.0.0.1 rdg.cuttle.test` to `/etc/hosts` | — | — |
+| 2 | In Windows App add the gateway `rdg.cuttle.test:18443` with any credentials, and a PC `127.0.0.1:18389` that uses it, with "Bypass for local addresses" cleared. Before any trust change, connect | Refused, prompted, or continued; whether a choice is remembered | W3 |
+| 3 | `cuttle rd-gateway export --out <file>`, then the macOS command of D7; connect again | Reached the channel stage without a prompt; the sandbox log has a `kind=channel` line for `127.0.0.1:18389` with `outcome=ok`, and the mock target recorded an X.224 request | A1, A6 (`name:port`), A9, W3, W4 |
+| 4 | Read the sandbox log | `upgrade=` value, scheme, NTLM flags, resource names; keepalives on `in` and their interval if the session lasted a minute | W1, W2, A2, A3; A10 in part |
+| 5 | Remove the trust with `security remove-trusted-cert <file>` and the certificate from the login keychain, remove the hosts line, stop the sandbox; launchd state unchanged | — | — |
+
+**RD2 — `mstsc` on the user's Windows PC** (Q6), after M6.3, on the
+user's deployment: the PC is on the edge's LAN and in the edge's
+`proxy.remote.sources`, and reaches the gateway through the edge's LAN
+forward, as in Configuration examples. The user adds the hosts entry
+`<edge LAN address> rdg.internal.example` as an administrator, and the
+gateway instance's log runs at `debug` for the check.
+
+| # | Step | Record | Settles |
+| --- | --- | --- | --- |
+| 1 | Set `mstsc` as in Client configuration; before installing the certificate, connect to a work PC | The message | M5 (baseline) |
+| 2 | `certutil -user -addstore Root cuttle-rd-gateway.crt`; connect to a work PC by its fully qualified name, sign in, and work | Connected without a certificate, revocation, or name warning; the edge's `kind=forward` line with the PC's LAN address, and the gateway's two `action=rd-gateway` lines and one `kind=channel` line with one session id; the scheme, flags, transport form, and channel contents in the gateway's debug lines | A1, A2, A3, A4, A7; M1, M5 (a), M6, M9, M10 |
+| 3 | Only if the forward does not listen on 443: the gateway name with `:<port>` in the dialog and in `gatewayhostname` | Accepted or not | A6, M8 |
+| 4 | Leave the session idle for 15 minutes, then use it | Still usable; client keepalives on `in` and server keepalives on `out` in the gateway's debug lines | A5, M12 |
+| 5 | Set the gateway's log level back | — | — |
+
+If the user wants the client items settled before M6.3, steps 1 and 2
+can run earlier against a sandbox cuttle.exe on the same PC, with the
+RD Gateway's listener on loopback, a hosts entry for its name, and a
+channel to a closed port, which `mstsc` reports as `0x800759DD` after
+every gateway phase.
+
+**RD3 — Windows App end to end** on the user's deployment, after
+M6.3, with the user: the gateway instance's `[rd_gateway]` and rules
+and the edge's forward on `127.0.0.1:443` as in Configuration examples
+(8443 if A8 fails), the hosts entry on the edge machine, and the trust
+step. Windows App on the edge machine connects to a work PC by a name
+that only the gateway's network resolves (W6), signs in, and works; the
+session stays usable after 15 minutes idle (H2 on the real chain, M12).
+The gateway's debug lines record the client's keepalives on `in`, with
+their interval, and the server's on `out` (A5, A10), and `cuttle status`
+on both instances shows the forward, the handoff tunnels, and the
+channel. The installed services take the candidate only with the
+user's consent; otherwise RD2 and RD3 wait for the release.
+
+## Assumptions
+
+| ID | Assumption | Smallest check |
+| --- | --- | --- |
+| A1 | `mstsc` and Windows App accept a self-signed `CA:FALSE` certificate installed as a trusted root, without a revocation failure | RD1 step 3; RD2 step 2 (M5 (a)) |
+| A2 | Windows' Negotiate package sends bare NTLM under `Negotiate` when Kerberos is unavailable, as Windows App did; otherwise D6's mitigation and fallback apply | RD1 step 4; RD2 step 2 (M1) |
+| A3 | Both clients continue in the two-connection form when the OUT request gets `200` | RD1 step 4; RD2 step 2 (M9); H1 |
+| A4 | `mstsc` reads the OUT `200` without length and the 10-byte seed | RD2 step 2 |
+| A5 | Clients accept server keepalives in the data phase | H1; RD2 step 4; RD3 |
+| A6 | One DNS name mapped by hosts entries works in both clients, and so does `name:port` | RD1 step 3; RD2 steps 2–3; RD3 |
+| A7 | An RSA 2048 certificate with key encipherment passes `mstsc`'s key-usage check | RD2 step 2 (M6) |
+| A8 | macOS lets a user process bind a port below 1024 on a specific address | RD3 (the forward on 443); otherwise 8443 |
+| A9 | Windows App honors trust settings in the user's login keychain | RD1 step 3 |
+| A10 | Windows App on macOS sends keepalives on IN about once a minute, or answers the server's, as Windows clients do; MS-TSGU note 53 lists Windows clients only. Without either, an idle session of Windows App ends after the shortest `proxy.idle_timeout` along the path, one hour by default (D9) | RD3; RD1 step 4 when the session lasts a minute |
+
+## Implementation split
+
+| Stage | Contents | Criteria | Gates |
+| --- | --- | --- | --- |
+| M6.1 | `[[forward]]`: schema, validation, canonical writer, listeners with the source check and caps, decision kind `forward` without port policy, synthetic `CONNECT` head, relay, logs, counters, status, explain, reload, shutdown; `TestFormCoverage` exemption | FW1–FW7 | T0, T1 |
+| M6.2 | `[rd_gateway]` with its listener: `internal/ntlm` (accepting any credentials), `internal/rdgw` (packets, sessions, two-connection transport, keepalives, timers), certificate store and `cuttle rd-gateway cert`, `export`, `renew`, the opener with kind `channel` and `rd_gateway.ports`, logs, counters, status, `paths`; test client and mock target; `mockenv rdp-target` | RG1–RG15 | T0, T1 |
+| M6.3 | The `rd-gateway` action, its validation and policy, the handoff for `CONNECT` and forwards, `session=` on tunnel lines, explain, the rule editor's option; the chain tests | RH1–RH6 | T0, T1, T2 (`scripts/admin-check`) |
+| M6.4 | After the user approves a prototype: the Forwards and RD Gateway pages, overview, domains, live, Test a URL, the route color; `docs/RD_GATEWAY.md`, the Windows guide's additions, the README link; the exemption emptied | RU1–RU5 | T0, T1, T2 (`scripts/admin-check`) |
+| M6.5 | Conditional (D5, Q3): the WebSocket form, only if a device check shows that a client needs it | written then | T0, T1 |
+
+M6.1 and M6.2 are independent and may land in either order; M6.3 needs
+both; M6.4 needs M6.3 and the prototype. RD1 can run after M6.2 with
+the listener alone; RD2 and RD3 need M6.3 and the deployment. The
+device checks run alongside M6.4, as AGENTS.md allows, unless their
+outcome would change it. M6 closes when M6.1–M6.4 have landed with
+their evidence and RD1, RD2, and RD3 pass; M6.5 joins only if a check
+calls for it.
+
+## Changes to other records
+
+Applied when the stage that changes the behavior lands, so that
+accepted records describe landed behavior; the roadmap section and the
+design index are applied with this record.
+
+- **0002:** D1 (packages `internal/ntlm`, `internal/rdgw`); D4 (kinds
+  `forward` and `channel` and their port policies; the action
+  `rd-gateway`); D5 (the synthetic `CONNECT` head; the handoff); D6 (the
+  `400` for plain HTTP decided `rd-gateway`; a pointer to 0013 D11 for
+  channels); D7 (the counters and labels of D13); D8 (fields `forward`,
+  `session`, `hresult`); Interfaces (the new `Kind` and `Action`
+  values).
+- **0003:** D3 (the synthetic head); D9 (forward and RD Gateway
+  listeners follow it); D10 (forwards have no port policy; channels use
+  `rd_gateway.ports`; the `rd-gateway` action is how a remote client
+  reaches this instance's RD Gateway, with no exception to the address
+  policy); D13 (a pointer to this record's configuration examples).
+- **0004:** D3 (`[[forward]]`, `[rd_gateway]`, the action value); D4
+  (the D12 errors and warnings); D6 (D12's reload rules).
+- **0005:** D1 (route value `rd-gateway`); D9 (the route filter, the
+  certificate download and renew endpoints, the two pages).
+- **0006:** D1 and D2 (the `rd-gateway` directory and its files, `cuttle
+  paths`); D3 (`cuttle rd-gateway`, the explain flags); D4 (`forwards`,
+  `rd_gateway`, tunnel kinds); D6 (forwards and sessions in steps 1 and
+  4); D7 (the D13 lines).
+- **0007:** D2 (the MS-TSGU test client and the mock RDP target,
+  `mockenv rdp-target`); D8 (H1, H2, and RD1–RD3 as M6's client
+  checks).
+- **0009:** D2, D3, D4, D6, D8, and D11 as D14 describes.
+- **0011:** D1 (scope rows for the forward and the RD Gateway); D11 (the
+  Windows guide's firewall and trust steps). Because these change
+  decisions of 0011, the release that carries them gets the outside
+  tester's Part A under D15 (D16). D15 itself and the
+  [Windows checklist](../WINDOWS_CHECKLIST.md) are unchanged.
+- **GLOSSARY:** RD Gateway, forward, handoff, gateway session, channel,
+  target PC.
+- **COMPATIBILITY:** rows for H1, H2, and RD1–RD3.
+- **ROADMAP:** the M6 section, placed ahead of M3.2 and M3.3 by the
+  user's answer to Q7, and a Later entry for the Microsoft RD Gateway
+  upstream (applied now).
+- **Research 0005:** corrected with this record's iteration 2 (§1.2,
+  §1.4, §1.6, §2.3; its header lists the changes).
+
+## Follow-ups
+
+Out of scope; the orchestrator decides whether to record them in
+[OPEN_ISSUES.md](../OPEN_ISSUES.md):
+
+- A Microsoft RD Gateway upstream of cuttle (D17), once a deployment has
+  one; research 0005's Q10 checks need its Windows Server.
+- A generated private CA with name constraints, if check M5 shows that
+  `mstsc` refuses the self-signed certificate (D7).
+- The WebSocket form (D5), stage M6.5, if a device check shows a client
+  needs it.
+- One account checked with NTLMv2, if the user later wants a check
+  beyond the allowlist, or if check M1 shows that `mstsc` needs SPNEGO
+  with a `mechListMIC` (D6). Described here so that the seam stays
+  clear; it is not part of M6. A key `rd_gateway.auth = "account"` with
+  `rd_gateway.user` would verify
+  `HMAC_MD5(HMAC_MD5(NTHash, UNICODE(Uppercase(user) + domain)),
+  serverChallenge + blob)` against the first 16 bytes of
+  `NtChallengeResponse`, in constant time, with the user and domain the
+  client sent, the user compared without regard to case and the domain
+  not at all, refusing NTLMv1 and anonymous messages; MS-NLMP section
+  4.2.4 gives the test vector. NTLMv2 needs the NT hash, so the
+  Argon2id hash of [0005 D6][d5-6] cannot serve: `cuttle rd-gateway
+  passwd` would store `nthash$<32 hex digits>` in a private file under
+  `$XDG_DATA_HOME/cuttle/rd-gateway/` with the atomic write of
+  [0004 D7][d4-7], never in `config.toml`, and warn that the hash is a
+  password equivalent for NTLM, so it must not be a target PC's
+  password. IN would then also require the same verified user as OUT
+  (D5), and the session's `Auth` (D17) already carries the user.
+- Sources per forward, if an operator wants a forward's clients to be
+  fewer than the instance's remote sources.
+- UDP, PAA, Basic, and Kerberos, if a client in scope ever needs one.
+
+## Questions for the user
+
+The user answered all seven on 2026-12-01, each with the recommended
+option: accept any credentials only (Q1, (a)); one DNS name with hosts
+entries (Q2, (a)); WebSocket only if a check needs it (Q3, (a)); a
+general forward (Q4, (a)); the pages after a prototype (Q5, (a)); the
+user runs the `mstsc` check on a Windows PC of their own (Q6, (a)); and
+M6 ahead of M3.2 and M3.3 (Q7, (a)). The questions are kept as asked
+in iteration 1, when the one-account stage was M6.5 and the WebSocket
+stage M6.6.
+
+- **Q1. How should the RD Gateway authenticate clients?**
+  - **(a) Accept any credentials (recommended).** The source allowlist
+    and the firewalls are the boundary, as decided; clients complete the
+    handshake with whatever they type, one prompt covers gateway and PC,
+    and no password is stored. Stage M6.5 is not built.
+  - **(b) Accept any now, one account as a later stage (M6.5).** The same
+    first release; one account checked with NTLMv2 follows when wanted.
+  - **(c) One account from the start.** M6.5 joins M6.2. The gateway
+    then stores an NT hash, a password equivalent for NTLM, and the
+    clients need that account's password, a second prompt unless it is
+    also the PC's.
+- **Q2. Which gateway name do the clients type?**
+  - **(a) One DNS name under a domain the network uses, such as
+    `rdg.internal.example`, mapped to the edge by a hosts entry on each
+    client machine (recommended).** Both clients' documented rules hold,
+    one certificate name covers every client, and nothing needs
+    checking beyond RD1–RD3.
+  - **(b) `localhost`,** for clients on the edge machine only. Whether
+    `mstsc` accepts it is open (M11), and clients on the LAN still need
+    (a).
+  - **(c) The edge's IP address.** Whether either client matches an IP
+    address in the certificate is open (M11, W7), and the gateway then
+    gets no server name.
+- **Q3. Should the first RD Gateway stage include the WebSocket form?**
+  - **(a) No: the two-connection form only, and WebSocket only if a
+    device check shows a client needs it (recommended).** It serves
+    every client, and keepalives handle the idle OUT connection.
+  - **(b) Yes, both forms in M6.2.** One connection and one
+    authentication per session, for RFC 6455 framing written in cuttle
+    and its tests, with one client behavior (the subprotocol echo) still
+    open.
+- **Q4. Should the forward be a general TCP forward?**
+  - **(a) Yes: `[[forward]]` to any name and port, routed by the rules
+    (recommended).** The same code serves the RD Gateway, other TCP
+    services such as SSH behind the gateway instance, and later a
+    Microsoft RD Gateway by its own name.
+  - **(b) No: a forward only to an RD Gateway.** Slightly less to
+    explain; the rules, logs, and limits are the same work.
+- **Q5. How should the admin UI arrive?**
+  - **(a) Functional stages first, editable in the Advanced editor; a
+    prototype of the Forwards and RD Gateway pages for your approval;
+    then M6.4 builds them (recommended).** The UI stays a finished
+    product, and the device checks can start before it.
+  - **(b) Each stage builds its own pages without a separate
+    prototype.**
+  - **(c) No new pages; TOML only.**
+- **Q6. Who runs the `mstsc` check?**
+  - **(a) You, on a Windows PC of the edge's LAN, if there is one
+    (recommended in that case).** It also covers the LAN forward and a
+    real session end to end (RD3).
+  - **(b) The outside tester, through a new optional Part C of the
+    Windows checklist.** It proves every gateway phase, but a full
+    session needs a target PC the tester can reach.
+  - **(c) Both.**
+- **Q7. Where does M6 go in the roadmap?**
+  - **(a) Next, after the v0.4.0 release, ahead of M3.2 and M3.3
+    (recommended),** as M4 went ahead of them.
+  - **(b) After M3.2 and M3.3.**
+
+## Decisions of the user
+
+Given on 2026-12-01 and binding for this record. With the task:
+
+- The clients are Windows `mstsc` and Windows App on macOS; iOS,
+  Android, and web clients are out of scope (D1).
+- Both ends sit behind firewalls and the client sources are known
+  addresses, enforced by cuttle's source allowlist; gateway
+  authentication only has to satisfy the clients' handshake, and no
+  hardening is added without a named attacker (D15).
+- The topology: an edge port forwarded at the TCP level through the
+  chain to the instance that terminates TLS and MS-TSGU and dials the
+  target PC through its own routing (D1–D3).
+- No Microsoft RD Gateway exists in the deployment; supporting one
+  upstream comes later at lower priority, and the design leaves room
+  (D17).
+- A certificate that cuttle generates itself, installed once on each
+  client, if research supports it (D7).
+- No Kerberos, no UDP transport, no RPC over HTTP (D1).
+
+Answers to the questions of iteration 1:
+
+- **Q1.** Accept any credentials only. The one-account stage is
+  dropped; checking an account remains a described extension
+  (Follow-ups), and M6 has no authentication key, password command, or
+  NT-hash file (D6, D12).
+- **Q2.** Clients use one DNS name, such as `rdg.internal.example`,
+  that a hosts entry maps to the edge; `localhost` and IP addresses are
+  not the supported path, so `names` refuses IP literals and warns
+  about `localhost` (D7, D12).
+- **Q3.** The WebSocket form waits for a device check that needs it,
+  as the conditional stage M6.5 (D5).
+- **Q4.** The forward is general, to any name and port (D2).
+- **Q5.** The admin pages follow the functional stages, after a
+  prototype that the user approves (D14, M6.4).
+- **Q6.** The user runs the `mstsc` check RD2 on a Windows PC of their
+  own; the outside tester gets no part for it, and 0011 D15's release
+  rule applies separately (D16).
+- **Q7.** M6 goes ahead of M3.2 and M3.3, whose checks and guide run
+  alongside ([roadmap](../ROADMAP.md)).
+
+## Consequences
+
+- Remote Desktop reaches the user's Windows PCs through the chain with
+  forward ports on the edge instance only and no new port on the
+  gateway instance, and each PC is dialed under the gateway instance's
+  rules, address policy, and interface plans.
+- Each client machine installs the gateway certificate once and keeps a
+  hosts entry for the gateway name. Renewing the certificate, at most
+  every 825 days or after `names` change, means installing it again on
+  every client.
+- The gateway instance needs `allow_direct` and an
+  `allow_remote_private` rule naming the target PCs, as remote private
+  reach does elsewhere, and port 3389 is open only to channels.
+- Anyone admitted by the source allowlist can open a channel that the
+  rules allow, because the RD Gateway accepts any credentials; each
+  PC's own login remains.
+- A forward on loopback can be written to by any web page on that
+  machine; forwards are meant for services that use TLS for their own
+  name or authenticate their clients (D15).
+- The decision log has a line per forwarded connection at the edge, per
+  handoff and channel at the gateway, and the gateway's statistics show
+  an RDP session under two routes.
+- An idle session sends a keepalive every minute through every hop.
+- The forward gives cuttle a general TCP port forward, routed by the
+  rules, for other services too.
+- The same features also allow the placement the user did not choose:
+  an RD Gateway on the edge instance whose channels go through the chain
+  as `CONNECT` to the PC, which needs 3389 in the gateway instance's
+  `proxy.remote.ports` (Alternatives considered).
+
+## Alternatives considered
+
+- **A forward specific to the RD Gateway.** It would save nothing:
+  routing, limits, and logs are the same work, and a general forward
+  also serves other services and the later Microsoft gateway (Q4).
+- **The edge reaching the RD Gateway's own listener on the private-link
+  address, with a `direct` route.** It needs a second exposed port on
+  the gateway machine and a link that routes the edge to it, and fails
+  through any proxy between the two. It stays possible with
+  `rd_gateway.listen`; the handoff is the recommended path.
+- **Recognizing a `CONNECT` to the RD Gateway's names without a rule.**
+  Smaller, but invisible in the rules, `cuttle explain`, and Test a
+  URL, and it would bypass rule order.
+- **An exception in 0003 D10 and D11 for the instance's own port.** It
+  would open a dial to `self` for remote clients, which those decisions
+  exist to prevent.
+- **Channels judged as the gateway instance's own traffic.** With
+  accept-any, everyone admitted would get a local client's reach,
+  private literals without a rule included (D10).
+- **3389 in `proxy.remote.ports`.** It opens the port to every remote
+  `CONNECT`, not only to channels (D10).
+- **The RD Gateway on the edge instance, channels as `CONNECT` through
+  the chain.** No forward and no handoff; but the gateway instance must
+  then open 3389 to every remote `CONNECT` from the edge, each edge
+  needs its own certificate and trust, and the user chose termination at
+  the far end.
+- **The WebSocket form first, or only.** A WebSocket-only gateway fails a
+  client that does not ask for the upgrade, as one Mac client release
+  did; both forms first cost more for no client that needs it (D5).
+- **A private CA.** Its trusted key vouches for every name on every
+  client; a self-signed `CA:FALSE` certificate vouches only for the
+  gateway names (D7). It stays the fallback if check M5 fails.
+- **ECDSA P-256.** Smaller and faster, but `mstsc`'s key-usage check
+  might refuse a key without encipherment (M6); RSA 2048 meets every
+  documented rule.
+- **Automatic certificate renewal.** Every client would fail at the next
+  connection until it installs the new certificate; an expiry warning
+  and a deliberate `renew` are clearer.
+- **Accepting SPNEGO.** An accept-any server cannot compute the
+  `mechListMIC` that SPNEGO with NTLM may require (D6).
+- **PAA cookies or Basic.** PAA needs distributed `.rdp` files; Basic
+  carries the password in clear text inside TLS and covers no client
+  that NTLM does not (D6).
+- **One account checked with NTLMv2.** Proposed in iteration 1 as an
+  optional stage. The user chose to accept any credentials (Q1): the
+  allowlist is the boundary, and the account would add a password file
+  that holds a password equivalent. It stays a described extension
+  (Follow-ups), which could not keep the password as the Argon2id hash
+  that the admin password uses, because NTLMv2 needs the NT hash.
+- **`localhost` or IP addresses as the gateway name.** Fewer hosts
+  entries, but whether `mstsc` takes `localhost` and whether either
+  client matches an IP address SAN are open, and an IP literal gives the
+  gateway no server name; the user chose one DNS name (Q2).
+- **rdpgw, go-ntlm, or a WebSocket module.** rdpgw is not a library and
+  pulls a large tree; go-ntlm has the CHALLENGE defects and a BSD
+  four-clause licence; the parts cuttle needs are small enough to write
+  without a new module ([research 0005 §7][r5-7-1]).
+- **No server keepalives, with a longer `idle_timeout`.** It would need
+  every hop and every middlebox to tolerate an hour of silence, and
+  would keep dead tunnels open; a keepalive a minute costs a few bytes
+  (D9).
+- **Logging the client's user name.** It is personal data that the
+  decision log never holds; the client address and the session id are
+  enough to follow a session (D15).
+
+[kb5135557]: https://support.microsoft.com/en-us/help/5135557
+[d2-1]: 0002-proxy-core-and-routing.md#d1-toolchain-dependencies-and-layout
+[d2-2]: 0002-proxy-core-and-routing.md#d2-front-end-on-nethttpserver
+[d2-3]: 0002-proxy-core-and-routing.md#d3-authority-normalization
+[d2-4]: 0002-proxy-core-and-routing.md#d4-rules-and-evaluation-order
+[d2-5]: 0002-proxy-core-and-routing.md#d5-actions-and-forwarding
+[d2-6]: 0002-proxy-core-and-routing.md#d6-responses-generated-by-cuttle
+[d2-7]: 0002-proxy-core-and-routing.md#d7-byte-accounting-and-live-counters
+[d2-8]: 0002-proxy-core-and-routing.md#d8-decision-log
+[d2-fail]: 0002-proxy-core-and-routing.md#failure-behavior
+[d3-3]: 0003-upstream-chaining-and-exposure.md#d3-connect-through-an-upstream
+[d3-5]: 0003-upstream-chaining-and-exposure.md#d5-non-disclosure-toward-an-egress-proxy
+[d3-6]: 0003-upstream-chaining-and-exposure.md#d6-upstream-failures-and-proxy-status
+[d3-7]: 0003-upstream-chaining-and-exposure.md#d7-timeouts
+[d3-8]: 0003-upstream-chaining-and-exposure.md#d8-unreachable-upstream-hold
+[d3-9]: 0003-upstream-chaining-and-exposure.md#d9-listeners
+[d3-10]: 0003-upstream-chaining-and-exposure.md#d10-source-classes-and-remote-policy
+[d3-11]: 0003-upstream-chaining-and-exposure.md#d11-destination-address-policy-for-direct-routes
+[d3-12]: 0003-upstream-chaining-and-exposure.md#d12-connection-limits
+[d3-13]: 0003-upstream-chaining-and-exposure.md#d13-edge-gateway-and-egress-deployment
+[d4-3]: 0004-configuration-and-reload.md#d3-schema
+[d4-4]: 0004-configuration-and-reload.md#d4-validation
+[d4-6]: 0004-configuration-and-reload.md#d6-reload
+[d4-7]: 0004-configuration-and-reload.md#d7-atomic-write
+[d5-1]: 0005-statistics-and-admin.md#d1-recorded-data
+[d5-6]: 0005-statistics-and-admin.md#d6-password
+[d6-1]: 0006-packaging-paths-and-lifecycle.md#d1-paths
+[d6-2]: 0006-packaging-paths-and-lifecycle.md#d2-permissions
+[d6-3]: 0006-packaging-paths-and-lifecycle.md#d3-command-line
+[d6-4]: 0006-packaging-paths-and-lifecycle.md#d4-control-socket
+[d6-6]: 0006-packaging-paths-and-lifecycle.md#d6-signals-and-shutdown
+[d6-7]: 0006-packaging-paths-and-lifecycle.md#d7-logging-and-rotation
+[d7-ac]: 0007-test-environment-and-gates.md#acceptance-criteria
+[d8-7]: 0008-interface-selection.md#d7-dial-plan
+[d9-1]: 0009-web-configuration.md#d1-principles
+[d9-2]: 0009-web-configuration.md#d2-information-architecture-and-navigation
+[d9-6]: 0009-web-configuration.md#d6-configuration-model-and-canonical-writer
+[d9-7]: 0009-web-configuration.md#d7-edit-and-save-pipeline
+[d9-8]: 0009-web-configuration.md#d8-test-a-url
+[d9-11]: 0009-web-configuration.md#d11-visual-system
+[d9-31]: 0009-web-configuration.md#d31-overview
+[d9-34]: 0009-web-configuration.md#d34-rule-editor
+[d10-7]: 0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private
+[d10-13]: 0010-resolved-address-rules-and-remote-private-reach.md#d13-writing-a-pac-as-rules-and-example-configurations
+[d11-1]: 0011-windows-platform.md#d1-scope-and-targets
+[d11-5]: 0011-windows-platform.md#d5-private-files-and-directories
+[d11-11]: 0011-windows-platform.md#d11-running-cuttle-on-windows
+[d11-14]: 0011-windows-platform.md#d14-gates
+[d11-15]: 0011-windows-platform.md#d15-outside-tester-and-milestone-close
+[d12]: 0012-private-route-failover-and-rechecks.md
+[r5]: ../research/0005-rd-gateway-relay.md
+[r5-1-2]: ../research/0005-rd-gateway-relay.md#12-the-two-connection-form
+[r5-1-3]: ../research/0005-rd-gateway-relay.md#13-the-websocket-form
+[r5-1-4]: ../research/0005-rd-gateway-relay.md#14-packets
+[r5-1-5]: ../research/0005-rd-gateway-relay.md#15-fields-a-minimal-server-must-honor
+[r5-1-6]: ../research/0005-rd-gateway-relay.md#16-keepalive-close-and-timers
+[r5-1-7]: ../research/0005-rd-gateway-relay.md#17-the-udp-side-channel
+[r5-2-2]: ../research/0005-rd-gateway-relay.md#22-omitting-http-authentication
+[r5-2-3]: ../research/0005-rd-gateway-relay.md#23-ntlm-over-http-the-minimal-server-exchange
+[r5-2-4]: ../research/0005-rd-gateway-relay.md#24-connection-binding
+[r5-2-5]: ../research/0005-rd-gateway-relay.md#25-basic-and-windows-app
+[r5-2-6]: ../research/0005-rd-gateway-relay.md#26-client-quirks
+[r5-3]: ../research/0005-rd-gateway-relay.md#3-target-login-q3
+[r5-4-1]: ../research/0005-rd-gateway-relay.md#41-mstsc
+[r5-4-2]: ../research/0005-rd-gateway-relay.md#42-windows-app-on-macos
+[r5-5]: ../research/0005-rd-gateway-relay.md#5-client-configuration-q5
+[r5-6]: ../research/0005-rd-gateway-relay.md#6-target-selection-and-cuttles-routing-q6-implications
+[r5-7-1]: ../research/0005-rd-gateway-relay.md#7-prior-art-and-dependencies-q7
+[r5-7-3]: ../research/0005-rd-gateway-relay.md#73-websocket
+[r5-8-1]: ../research/0005-rd-gateway-relay.md#81-certificate-names
+[r5-8-2]: ../research/0005-rd-gateway-relay.md#82-transport-through-a-byte-level-forward
+[r5-8-3]: ../research/0005-rd-gateway-relay.md#83-reaching-the-uplinks-gateway-listener-implications
+[r5-9-1]: ../research/0005-rd-gateway-relay.md#91-a-pass-through
+[r5-9-3]: ../research/0005-rd-gateway-relay.md#93-what-the-minimal-gateway-should-keep-open
