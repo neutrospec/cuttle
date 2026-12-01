@@ -61,12 +61,20 @@ A closed task becomes one line under Closed:
   `c7336597562f50fc0422cfdb5fedffd060e32ea1f55d1de4b54b21cc72006a65  cuttle-0.5.0-windows-amd64.zip`
   and
   `827c7efb2ffe2d1525b78914e3df2712f234921645529d5cdfa698995dea2265  cuttle-0.5.0-windows-arm64.zip`
-- Tap: branch `bump-cuttle-0.5.0` at `70763f7` (`cuttle v0.5.0`, tarball
-  sha256 `655535de…`) passed the tap push check and was pushed with the
-  user's approval; pull request #4 is open
+- Tap: pull request #4 (`bump-cuttle-0.5.0`, `70763f7`) passed the tap
+  push check, `audit`, and `test-bot` on `macos-15` (rerun after the
+  first attempt got no runner in 15 min) and `macos-26`; `publish.yml`
+  run 46772067272 published the release `cuttle-0.5.0` with the
+  `arm64_sequoia` and `arm64_tahoe` bottles, whose sums match the formula
+  and whose attestations verify; the tap's `main` ends with `2f7c0b0`
+  (`cuttle v0.5.0`, the tree of `70763f7`) and `a2d6d69` (`cuttle: add
+  0.5.0 bottle.`), the branch is gone, and the pull request is closed
+  with a comment naming those commits; `install-check.yml` run
+  46772490781 passed on `macos-15` and `xcode-27`, and its `macos-26`
+  job got no runner in 15 min and was cancelled
 - Findings: none
-- Next action: orchestrator — wait for `audit` and `test-bot` on pull
-  request #4, then ask the user to approve `publish.yml`
+- Next action: user — approve rerunning the cancelled `install-check`
+  job
 
 ### TASK-0048 — Publish v0.4.0
 
