@@ -60,7 +60,8 @@ A closed task becomes one line under Closed:
 ### TASK-0048 — Publish v0.4.0
 
 - Milestone: none (design 0012)
-- Status: implement
+- Status: blocked (waiting for the outside tester's Part A on the
+  0.4.0 draft, 0011 D15)
 - Iteration: 1/3
 - Workers: orchestrator; the user and the outside tester
 - Base: `8c6cfbe`, tagged `v0.4.0` and pushed with `main` after the
@@ -89,8 +90,18 @@ A closed task becomes one line under Closed:
   PR #3 is closed with a comment; `install-check.yml` run 46547504538
   passed on all three jobs
 - Findings: none
-- Next action: orchestrator — with the user's approval, upgrade both
-  Macs to 0.4.0 and add the 0012 keys to the gateway's egress upstream
+- Machines: both Macs run 0.4.0 from the tap, each with its old file
+  kept as `config.toml.pre-040`. The edge's file is unchanged. The
+  gateway's egress upstream gained its own list of the office Ethernet
+  and Wi-Fi with `bind_private` and `failover_private`, and its PAC-direct
+  rule gained `failover_private`; `cuttle check` reports no warning.
+  After the restart a request from the edge to a name behind the egress
+  proxy left the gateway through the office Ethernet first
+  (`interface=<ethernet>`, `outcome=ok`), now that the Ethernet path is
+  back
+- Next action: user — send both Windows drafts (0.3.0 and 0.4.0), their
+  kept `SHA256SUMS`, and the guide at each tag to the outside tester
+  for Part A
 
 ### TASK-0043 — Publish v0.3.0
 
