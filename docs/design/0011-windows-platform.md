@@ -93,6 +93,7 @@ Windows.
 | --- | --- | --- |
 | Proxy | Rules, `direct`, `block`, upstreams, chaining, disclosure modes, loop detection, the unreachable hold, `CONNECT`, plain HTTP, WebSocket | — |
 | Exposure | Listeners, remote clients, sources, ports, limits; the gateway role with an administrator's firewall rule (D11) | — |
+| Forwards | From M6.1 ([design 0013][d13] D2, TASK-0051): `[[forward]]` listeners with the source check and limits, decided by the rules as on macOS; the guide's steps come with M6.4 | — |
 | Operation | CLI, control socket, `cuttle stop` (D8), reload through `cuttle reload` and the admin UI, logging and rotation, admin UI, statistics | Reload on `SIGHUP`, which Windows never delivers |
 | Interfaces | Refused with a clear message (D9) | Interface selection after checks W1–W6 (D16) |
 | Background | A console window, or a per-user logon task that the guide documents (D11) | A Windows service, service registration code, the Event Log |
@@ -2126,6 +2127,7 @@ release. The questions are kept as asked.
 [d8-16]: 0008-interface-selection.md#d16-dependencies-and-platform-code
 [d9]: 0009-web-configuration.md
 [d10]: 0010-resolved-address-rules-and-remote-private-reach.md
+[d13]: 0013-rd-gateway-relay.md
 [d10-os]: 0010-resolved-address-rules-and-remote-private-reach.md#os-specific-points
 [d9-12]: 0009-web-configuration.md#d12-security-and-privacy
 [r4]: ../research/0004-windows-platform.md
