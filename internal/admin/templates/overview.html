@@ -17,7 +17,8 @@
 <p class="hero-sentence">{{range .Sentence}}{{if .Class}}<span class="rt c-{{.Class}}{{with .Shade}} {{.}}{{end}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}</p>
 {{if .Bar}}<div class="routebar" role="img" aria-label="{{.BarLabel}}">{{range .Bar}}<i class="c-{{.Class}} {{.Grow}}{{with .Shade}} {{.}}{{end}}"></i>{{end}}</div>
 {{end}}<ul class="legend">{{range .Bar}}<li><span class="lg c-{{.Class}}{{with .Shade}} {{.}}{{end}}">{{.Name}}</span><span class="num">{{bytes .Bytes}}</span><span class="muted num">{{.Share}}</span></li>{{end}}{{range .NoBytes}}<li><span class="lg c-{{.Class}}{{with .Shade}} {{.}}{{end}}">{{.Name}}</span><span class="num">{{num .Requests}} {{if eq .Requests 1}}request{{else}}requests{{end}}</span><span class="muted">no bytes</span></li>{{end}}{{if .Blocked}}<li><span class="lg c-block">block</span><span class="num">{{num .Blocked}} {{if eq .Blocked 1}}request{{else}}requests{{end}}</span></li>{{end}}</ul>
-</section>
+{{if .RDGateway}}<p class="legend-note">A Remote Desktop session counts twice here: under <b>rd-gateway</b> for the gateway's TLS stream, and under the route its channel took to the target PC, as two hops would.</p>
+{{end}}</section>
 {{else}}<div class="empty"><h3>No traffic in this window</h3><p>No request was recorded from {{.Window.Range}}.</p>{{range .Window.Presets}}{{if and (eq .Label "7d") (not .Current)}}<a class="btn" href="{{.Href}}">Show the last 7 days</a>{{end}}{{end}}</div>
 {{end}}{{end}}
 {{if .Routes}}<section class="section" aria-labelledby="top-h">
@@ -51,11 +52,16 @@
 {{if interfaceSelection}}<section class="panel" aria-labelledby="ifstate-h"><div class="panel-head"><h2 id="ifstate-h">Interface states</h2><a class="hint" href="/interfaces">Manage</a></div>
 <dl class="kv">{{range .IfRows}}<dt><a class="name-code" href="{{.Href}}">{{.Name}}</a></dt><dd><span class="state {{.State}}">{{.Text}}</span></dd>
 {{else}}<dt class="sr">Interfaces</dt><dd class="muted">None defined; direct connections follow macOS routing.</dd>{{end}}</dl></section>
+{{end}}{{with .RD}}<section class="panel" aria-labelledby="rdst-h"><div class="panel-head"><h2 id="rdst-h">RD Gateway</h2><a class="hint" href="/rd-gateway">Manage</a></div>
+<dl class="kv"><dt>State</dt><dd>{{if eq .State "serving"}}<span class="state up">Serving</span>{{else}}<span class="state unavailable">Unavailable</span>{{end}}</dd>
+<dt>Sessions</dt><dd>{{if .Sessions}}<a href="/rd-gateway#sessions">{{plural .Sessions "open session"}}</a>{{else}}None open{{end}}</dd>
+<dt>Certificate</dt><dd>{{if .Missing}}<span class="state unavailable">Not loaded</span>{{else if .Warn}}<a class="badge warn" href="/rd-gateway#certificate">{{template "icon" "alert"}}{{.Warn}}</a>{{else}}{{.CertText}}{{end}}</dd></dl></section>
 {{end}}<section class="panel" aria-labelledby="conf-h"><div class="panel-head"><h2 id="conf-h">Configuration</h2><a class="hint" href="/settings">Advanced</a></div>
 <dl class="kv"><dt>Rules</dt><dd><a class="num" href="/rules">{{.Conf.Rules}}</a></dd>
 <dt>Upstreams</dt><dd><a class="num" href="/upstreams">{{.Conf.Upstreams}}</a></dd>
 {{if interfaceSelection}}<dt>Interfaces</dt><dd><a class="num" href="/interfaces">{{.Conf.Interfaces}}</a></dd>
-{{end}}{{with .Conf.Saved}}<dt>Saved</dt><dd>{{.}}</dd>
+{{end}}<dt>Forwards</dt><dd><a class="num" href="/forwards">{{.Conf.Forwards}}</a>{{if .Conf.Retrying}}, <span class="state retrying">{{.Conf.Retrying}} retrying</span>{{end}}</dd>
+{{with .Conf.Saved}}<dt>Saved</dt><dd>{{.}}</dd>
 {{end}}{{with .Conf.Restart}}<dt>Restart required</dt><dd>{{range $i, $k := .}}{{if $i}}, {{end}}<a href="{{$k.Href}}"><code>{{$k.Key}}</code></a>{{end}}</dd>
 {{end}}</dl></section>
 </div>
@@ -72,6 +78,9 @@
 {{end}}<dt>Statistics</dt><dd>{{.Status.Stats}}{{if .Status.StatsErr}}: {{.Status.StatsErr}}{{end}}{{if .Stats.WriteError}}<br>last write error at {{time .Stats.WriteErrorAt}}: {{.Stats.WriteError}}{{end}}</dd>
 <dt>Admin listener</dt><dd>{{dash .Status.Admin.Address}} <span class="state {{.Status.Admin.State}}">{{.Status.Admin.State}}</span></dd>
 <dt>Listeners</dt><dd>{{range .Status.Listeners}}<span class="mono">{{.Address}}</span> <span class="state {{.State}}">{{.State}}</span>{{if .Error}}: {{.Error}}{{end}}<br>{{end}}</dd>
+{{if .Status.Forwards}}<dt>Forwards</dt><dd>{{range .Status.Forwards}}<span class="name-code">{{.Name}}</span> <span class="mono">{{.Listen}}</span> → <span class="mono">{{.Target}}</span> <span class="state {{.State}}">{{.State}}</span>{{if .Error}}: {{.Error}}{{end}}, {{.Active}} active<br>{{end}}</dd>
+{{end}}{{with .RD}}<dt>RD Gateway</dt><dd>{{.Line}}{{with .CertLine}}<br><span class="muted">certificate <span class="mono">{{.}}</span></span>{{end}}</dd>
+{{end}}
 <dt>Log</dt><dd><span class="mono">{{.Status.Log.Path}}</span> · rotation failures {{.Status.Log.RotationFailures}}</dd>
 </dl></div>
 </section>

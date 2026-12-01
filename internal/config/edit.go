@@ -30,6 +30,8 @@ const (
 	KindRule      = "rule"
 	KindUpstream  = "upstream"
 	KindInterface = "interface"
+	// KindForward is a [[forward]] entry (design 0013 D12).
+	KindForward = "forward"
 	// KindKey is a key of [proxy] or [proxy.remote], such as
 	// proxy.remote.default.
 	KindKey = "key"
@@ -333,4 +335,29 @@ func (d *Doc) InterfaceUsers(name string) []Ref {
 		}
 	}
 	return out
+}
+
+// AddForward appends f to the forwards (design 0013 D12).
+func (d *Doc) AddForward(f DocForward) { d.Forwards = append(d.Forwards, f) }
+
+// ReplaceForward replaces the forward named target with f, which may have
+// another name. Nothing in the file refers to a forward by name, so a
+// rename changes only the forward.
+func (d *Doc) ReplaceForward(target string, f DocForward) error {
+	_, i := d.Forward(target)
+	if i < 0 {
+		return notFound(KindForward, target)
+	}
+	d.Forwards[i] = f
+	return nil
+}
+
+// DeleteForward removes the forward named target.
+func (d *Doc) DeleteForward(target string) error {
+	_, i := d.Forward(target)
+	if i < 0 {
+		return notFound(KindForward, target)
+	}
+	d.Forwards = slices.Delete(d.Forwards, i, i+1)
+	return nil
 }

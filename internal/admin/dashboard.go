@@ -58,7 +58,11 @@ func (s *Server) funcs() template.FuncMap {
 			}
 			return v
 		},
-		"join":       strings.Join,
+		"join": strings.Join,
+		"int":  func(n int64) int { return int(n) },
+		"renewArgs": func(token string, r *renewView, page bool) renewArgs {
+			return renewArgs{Token: token, R: r, Page: page}
+		},
 		"bannerIcon": bannerIcon,
 		"plural":     plural,
 		"rowIndex": func(first, i int) int64 {
@@ -239,10 +243,27 @@ type counter struct {
 	Value int64
 }
 
-func pickCounters(all map[string]int64) []counter {
-	out := make([]counter, 0, len(liveCounters))
+func pickCounters(st control.Status) []counter {
+	all := st.Counters
+	out := make([]counter, 0, len(liveCounters)+5)
 	for _, k := range liveCounters {
 		out = append(out, counter{Name: k, Value: all[k]})
+	}
+	// The counters of design 0013 D13, where the instance has forwards or
+	// an RD Gateway.
+	if len(st.Forwards) > 0 {
+		out = append(out, counter{Name: stats.ForwardsActive, Value: all[stats.ForwardsActive]})
+	}
+	if st.RDGateway.State != "" && st.RDGateway.State != control.RDGatewayOff {
+		for _, k := range []string{stats.RDGatewaySessionsActive, stats.Key(stats.RDGatewayAuthTotal, "result", "ok"),
+			stats.Key(stats.RDGatewayAuthTotal, "result", "failed")} {
+			out = append(out, counter{Name: k, Value: all[k]})
+		}
+		var errs int64
+		for _, r := range []string{"pairing", "protocol", "setup_timeout"} {
+			errs += all[stats.Key(stats.RDGatewaySessionErrorsTotal, "reason", r)]
+		}
+		out = append(out, counter{Name: stats.RDGatewaySessionErrorsTotal, Value: errs})
 	}
 	return out
 }
@@ -274,7 +295,10 @@ type overview struct {
 	// summary, and Ret the page that Route… returns to.
 	UpRows, IfRows []stateRow
 	Conf           confSummary
-	Ret            string
+	// RD is the RD Gateway's panel and status lines, nil while it is off
+	// (design 0013 D14).
+	RD  *rdSummary
+	Ret string
 }
 
 // getOverview answers the operator's questions directly: the domains sent
@@ -283,7 +307,7 @@ type overview struct {
 // configuration and statistics status (design 0005 D9).
 func (s *Server) getOverview(w http.ResponseWriter, r *http.Request, _ string, v session) {
 	st := s.backend.Status()
-	d := overview{Status: st, Stats: s.statsState(st), Counters: pickCounters(st.Counters), Ret: trafficRet(r)}
+	d := overview{Status: st, Stats: s.statsState(st), Counters: pickCounters(st), Ret: trafficRet(r)}
 	d.Uptime = s.now().Sub(st.StartedAt).Round(time.Second).String()
 	s.fillStates(&d, st)
 	win, err := s.window(r, "/", nil)
@@ -397,9 +421,9 @@ func (s *Server) getDomains(w http.ResponseWriter, r *http.Request, _ string, v 
 		f.Rule, d.Rule, d.AllRules = rule, rule, "/domains?"+all.Encode()
 		keep.Set("rule", rule)
 	}
-	d.Route, d.Source, d.Interface = s.filterOptions(f)
 	d.Rules, d.RuleLinks = s.ruleOptions(f.Rule)
 	win, err := s.window(r, "/domains", keep)
+	d.Route, d.Source, d.Interface = s.filterOptions(f, s.rdRows(r.Context(), win, err))
 	offset := 0
 	if o := q.Get("offset"); err == nil && o != "" {
 		if offset, err = strconv.Atoi(o); err != nil || offset < 0 || offset%stats.MaxDomainRows != 0 {
@@ -452,10 +476,28 @@ func (s *Server) getDomains(w http.ResponseWriter, r *http.Request, _ string, v 
 	s.render(w, http.StatusOK, "domains", page)
 }
 
+// rdRows reports whether the domains page offers the route rd-gateway:
+// while the running configuration has [rd_gateway], or when the window
+// has rows of that route (design 0013 D14, OI-0006 BD-R4).
+func (s *Server) rdRows(ctx context.Context, win windowView, werr error) bool {
+	if cfg := s.backend.Config(); cfg != nil && cfg.RDGateway != nil {
+		return true
+	}
+	sv := s.backend.Stats()
+	if sv == nil || werr != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	totals, err := sv.RouteTotals(ctx, stats.Filter{Window: win.Window, Route: "rd-gateway"})
+	return err == nil && len(totals) > 0
+}
+
 // filterOptions lists the choices of the domain filters: the routes and
-// interfaces of the running configuration, and a chosen value that it no
-// longer names, such as an upstream that a reload removed.
-func (s *Server) filterOptions(f stats.Filter) (routes, sources, ifaces []option) {
+// interfaces of the running configuration, rd-gateway when rd says so,
+// and a chosen value that it no longer names, such as an upstream that a
+// reload removed.
+func (s *Server) filterOptions(f stats.Filter, rd bool) (routes, sources, ifaces []option) {
 	rv := []string{"all", "direct", "upstream"}
 	iv := []string{"all", "none", "other"}
 	if cfg := s.backend.Config(); cfg != nil {
@@ -465,6 +507,9 @@ func (s *Server) filterOptions(f stats.Filter) (routes, sources, ifaces []option
 		for _, i := range cfg.Interfaces {
 			iv = append(iv, i.Name)
 		}
+	}
+	if rd {
+		rv = append(rv, "rd-gateway")
 	}
 	rv = append(rv, "block")
 	if !slices.Contains(rv, f.Route) {
@@ -528,6 +573,9 @@ func (s *Server) ruleOptions(chosen string) (opts []option, links map[string]str
 type livePage struct {
 	Status   control.Status
 	Counters []counter
+	// Gateway says that the RD Gateway is on, so that the page explains
+	// the two tunnels of a gateway session (design 0013 D14).
+	Gateway bool
 	// Ret is the page that Route… returns to.
 	Ret string
 }
@@ -536,5 +584,6 @@ type livePage struct {
 func (s *Server) getLive(w http.ResponseWriter, r *http.Request, _ string, v session) {
 	st := s.backend.Status()
 	s.render(w, http.StatusOK, "live", pageData{Title: "Live", Token: v.csrf, Page: "live", Refresh: liveRefresh,
-		Data: livePage{Status: st, Counters: pickCounters(st.Counters), Ret: trafficRet(r)}, status: &st})
+		Data: livePage{Status: st, Counters: pickCounters(st), Gateway: st.RDGateway.State != "" && st.RDGateway.State != control.RDGatewayOff,
+			Ret: trafficRet(r)}, status: &st})
 }

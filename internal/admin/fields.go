@@ -417,6 +417,26 @@ func runningDoc(c *config.Config) *config.Doc {
 		}
 		d.Upstreams = append(d.Upstreams, du)
 	}
+	// The forwards and the RD Gateway of design 0013 D12.
+	for _, f := range c.Forwards {
+		df := config.DocForward{Name: f.Name, Listen: f.Listen.String(), Target: f.Target}
+		if f.Note != "" {
+			df.Note = config.Some(f.Note)
+		}
+		d.Forwards = append(d.Forwards, df)
+	}
+	if g := c.RDGateway; g != nil {
+		dg := config.DocRDGateway{Names: config.Some(slices.Clone(g.Names)), Keepalive: config.Some(durText(g.Keepalive))}
+		if g.Listen.IsValid() {
+			dg.Listen = config.Some(g.Listen.String())
+		}
+		ports := make([]int64, len(g.Ports))
+		for i, p := range g.Ports {
+			ports[i] = int64(p)
+		}
+		dg.Ports = config.Some(ports)
+		d.RDGateway = config.Some(dg)
+	}
 	list := func(l []string) config.Opt[[]string] {
 		if len(l) == 0 {
 			return config.Opt[[]string]{}

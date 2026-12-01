@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/neutrospec/cuttle/internal/control"
+	"github.com/neutrospec/cuttle/internal/rdgw"
 )
 
 // The shell of every session page (design 0009 D2): the sidebar with the
@@ -32,6 +33,9 @@ var navPages = []navPage{
 	{group: "Configuration", id: "rules", label: "Rules", icon: "rules", path: "/rules", count: "rules"},
 	{group: "Configuration", id: "upstreams", label: "Upstreams", icon: "upstreams", path: "/upstreams", count: "upstreams"},
 	{group: "Configuration", id: "interfaces", label: "Interfaces", icon: "interfaces", count: "interfaces", path: "/interfaces"},
+	// Design 0013 D14.
+	{group: "Configuration", id: "forwards", label: "Forwards", icon: "forwards", count: "forwards", path: "/forwards"},
+	{group: "Configuration", id: "rd-gateway", label: "RD Gateway", icon: "rdgw", path: "/rd-gateway"},
 	{group: "Configuration", id: "proxy", label: "Proxy", icon: "proxy", path: "/proxy"},
 	{group: "Configuration", id: "remote", label: "Remote clients", icon: "remote", path: "/remote"},
 	{group: "Configuration", id: "general", label: "General", icon: "general", path: "/general"},
@@ -45,6 +49,10 @@ type navItem struct {
 	// Count is the length of the list the page edits, or "".
 	Count   string
 	Current bool
+	// Dot marks a page that needs attention, warn or bad, with DotText
+	// for screen readers (design 0013 D14); a dot takes the count's
+	// place.
+	Dot, DotText string
 }
 
 type navGroup struct {
@@ -142,7 +150,9 @@ func (s *Server) decorate(d *pageData, st *control.Status) {
 		counts["rules"] = strconv.Itoa(len(cfg.Rules))
 		counts["upstreams"] = strconv.Itoa(len(cfg.Upstreams))
 		counts["interfaces"] = strconv.Itoa(len(cfg.Interfaces))
+		counts["forwards"] = strconv.Itoa(len(cfg.Forwards))
 	}
+	dots := navDots(st, now)
 	for _, p := range navPages {
 		if p.id == "interfaces" && !s.platform.InterfaceSelection {
 			// No Interfaces entry without interface selection (design 0011
@@ -153,8 +163,12 @@ func (s *Server) decorate(d *pageData, st *control.Status) {
 			sh.Nav = append(sh.Nav, navGroup{Label: p.group})
 		}
 		g := &sh.Nav[len(sh.Nav)-1]
-		g.Items = append(g.Items, navItem{Label: p.label, Icon: p.icon, Href: p.path, Count: counts[p.count],
-			Current: p.id == d.Page && p.path != ""})
+		item := navItem{Label: p.label, Icon: p.icon, Href: p.path, Count: counts[p.count],
+			Current: p.id == d.Page && p.path != ""}
+		if dot, ok := dots[p.id]; ok {
+			item.Dot, item.DotText, item.Count = dot[0], dot[1], ""
+		}
+		g.Items = append(g.Items, item)
 	}
 	d.Shell = sh
 	var b []banner
@@ -164,6 +178,75 @@ func (s *Server) decorate(d *pageData, st *control.Status) {
 	d.Banners = append(append(b, s.shellBanners(st, d.Page, d.Token)...), d.Banners...)
 	// The toast of an action that redirected here, shown once.
 	d.Toasts = append(s.sessions.takeFlash(d.Token), d.Toasts...)
+}
+
+// navDots returns the navigation dots of design 0013 D14 by page: on
+// Forwards while a forward listener retries, on RD Gateway while it is
+// unavailable or its certificate needs renewing.
+func navDots(st *control.Status, now time.Time) map[string][2]string {
+	out := map[string][2]string{}
+	for _, f := range st.Forwards {
+		if f.State == "retrying" {
+			out["forwards"] = [2]string{"warn", "a listener retries"}
+		}
+	}
+	switch g := st.RDGateway; {
+	case g.State == control.RDGatewayUnavailable:
+		out["rd-gateway"] = [2]string{"bad", "unavailable"}
+	case g.State == control.RDGatewayServing && certAttention(g.Certificate, now):
+		out["rd-gateway"] = [2]string{"warn", "the certificate needs renewing"}
+	}
+	return out
+}
+
+// certAttention reports a certificate that does not cover names or
+// expires within 30 days (design 0013 D7).
+func certAttention(c *control.RDGatewayCertificate, now time.Time) bool {
+	return c != nil && (len(c.Uncovered) > 0 || rdgw.ExpiryState(c.NotAfter, now) != "")
+}
+
+// rdBanners returns the banners of the traffic pages about the RD
+// Gateway (design 0013 D14): unavailable, a certificate that does not
+// cover names, and one that expires within 30 days or has expired.
+func (s *Server) rdBanners(st *control.Status) []banner {
+	g := st.RDGateway
+	open := []link{{Label: "Open RD Gateway", Href: "/rd-gateway"}}
+	cert := []link{{Label: "Open the certificate", Href: "/rd-gateway#certificate"}}
+	switch g.State {
+	case control.RDGatewayUnavailable:
+		return []banner{{Kind: "error", Title: plain("The RD Gateway is unavailable, so Remote Desktop clients cannot connect."),
+			Lines: [][]seg{plain(g.Error + ".")}, Actions: open}}
+	case control.RDGatewayServing:
+	default:
+		return nil
+	}
+	c := g.Certificate
+	if c == nil {
+		return nil
+	}
+	var out []banner
+	if len(c.Uncovered) > 0 {
+		title := plain("The RD Gateway certificate does not cover ")
+		for i, n := range c.Uncovered {
+			if i > 0 {
+				title = append(title, seg{Text: ", "})
+			}
+			title = append(title, seg{Text: n, Code: true})
+		}
+		out = append(out, banner{Kind: "warn", Title: append(title, seg{Text: "."}),
+			Lines: [][]seg{plain("Clients that use that name refuse the gateway. Renew the certificate, then install it on every client.")}, Actions: cert})
+	}
+	day := c.NotAfter.In(s.loc).Format("2006-01-02")
+	switch now := s.now(); rdgw.ExpiryState(c.NotAfter, now) {
+	case "expired":
+		out = append(out, banner{Kind: "error", Title: plain("The RD Gateway certificate expired on " + day + "."),
+			Lines: [][]seg{plain("Every client refuses the gateway. Renew it, then install the new certificate on every client.")}, Actions: cert})
+	case "expires soon":
+		days := int(c.NotAfter.Sub(now).Hours() / 24)
+		out = append(out, banner{Kind: "warn", Title: plain("The RD Gateway certificate expires in " + plural(days, "day") + ", on " + day + "."),
+			Lines: [][]seg{plain("After that every client refuses the gateway. Renew it, then install the new certificate on every client.")}, Actions: cert})
+	}
+	return out
 }
 
 // shellBanners returns the banners of the instance state, at most one of
@@ -212,7 +295,25 @@ func (s *Server) shellBanners(st *control.Status, page, token string) []banner {
 		out = append(out, b)
 	}
 	if keys := st.Config.RestartRequired; len(keys) > 0 {
-		out = append(out, banner{Kind: "warn", Title: restartTitle(keys), Lines: [][]seg{s.restartLine()}})
+		b := banner{Kind: "warn", Title: restartTitle(keys), Lines: [][]seg{s.restartLine()}}
+		// The keys of design 0013 link to their pages (OI-0006 BA-R2).
+		for _, k := range keys {
+			switch k {
+			case "forward":
+				if page != "forwards" {
+					b.Actions = append(b.Actions, link{Label: "Open Forwards", Href: "/forwards"})
+				}
+			case "rd_gateway.listen":
+				if page != "rd-gateway" {
+					b.Actions = append(b.Actions, link{Label: "Open RD Gateway", Href: "/rd-gateway"})
+				}
+			}
+		}
+		out = append(out, b)
+	}
+	switch page {
+	case "overview", "domains", "live":
+		out = append(out, s.rdBanners(st)...)
 	}
 	return out
 }

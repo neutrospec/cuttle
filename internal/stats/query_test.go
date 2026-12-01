@@ -305,3 +305,43 @@ func TestStatsRDGatewayRoute(t *testing.T) {
 		t.Error("route rd_gateway accepted")
 	}
 }
+
+// TestStatsHostTotals checks the target column of the admin's Forwards
+// page (design 0013 D14): the totals of the asked hosts over every route
+// and source, a host without rows absent, and the window applied.
+func TestStatsHostTotals(t *testing.T) {
+	clock := newClock(time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC))
+	st, err := Open(context.Background(), Options{Path: filepath.Join(t.TempDir(), "stats.db"), RetentionDays: 30,
+		MaxHostsPerHour: 1000, Clock: clock.Now, Interval: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close(context.Background())
+	for _, k := range []RowKey{
+		{Host: "rdg.internal.example", Action: "upstream", Upstream: "gateway", Rule: "restricted", Source: "local"},
+		{Host: "rdg.internal.example", Action: "upstream", Upstream: "gateway", Rule: "restricted", Source: "remote"},
+		{Host: "rdg.internal.example", Action: "block", Rule: "ads", Source: "local"},
+		{Host: "other.example", Action: "direct", Rule: "default", Source: "local"},
+	} {
+		st.Recorder().Complete(&flow{key: k, up: 10, down: 20}, true, false)
+	}
+	if err := st.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	day, _ := PresetWindow("24h", clock.Now())
+	got, err := st.HostTotals(context.Background(), Filter{Window: day}, []string{"rdg.internal.example", "build.internal.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got["rdg.internal.example"] != (Total{Hosts: 1, Requests: 3, BytesUp: 30, BytesDown: 60}) {
+		t.Errorf("host totals %+v", got)
+	}
+	if got, err := st.HostTotals(context.Background(), Filter{Window: day}, nil); err != nil || len(got) != 0 {
+		t.Errorf("no hosts: %+v %v", got, err)
+	}
+	clock.Set(clock.Now().Add(48 * time.Hour))
+	day, _ = PresetWindow("24h", clock.Now())
+	if got, err := st.HostTotals(context.Background(), Filter{Window: day}, []string{"rdg.internal.example"}); err != nil || len(got) != 0 {
+		t.Errorf("outside the window: %+v %v", got, err)
+	}
+}

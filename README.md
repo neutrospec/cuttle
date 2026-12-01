@@ -159,9 +159,13 @@ a verified chained deployment (M3.3) remain. The rule keys of
 the private-route failover and demotion rechecks of
 [design 0012](docs/design/0012-private-route-failover-and-rechecks.md),
 and the stages M5.1 to M5.7 of the Windows milestone M5 are implemented
-as well. The [roadmap](docs/ROADMAP.md) defines each milestone and what
-closes it, and the [changelog](CHANGELOG.md) lists the changes of each
-release.
+as well. So are the TCP forward and the RD Gateway of milestone M6
+([design 0013](docs/design/0013-rd-gateway-relay.md)), stages M6.1 to
+M6.4, which carry Remote Desktop from `mstsc` and Windows App through
+the chain; their checks with those clients are still open, and the
+[RD Gateway guide](docs/RD_GATEWAY.md) gives the setup. The
+[roadmap](docs/ROADMAP.md) defines each milestone and what closes it,
+and the [changelog](CHANGELOG.md) lists the changes of each release.
 
 Stages M1.1 to M1.5 provide `direct`, `block`, and `upstream:<name>`
 routes, the starter configuration, the decision log with rotation, and
@@ -437,6 +441,7 @@ go run ./tools/mockenv serve                     # the mocks alone, for manual c
 
 - [Changelog](CHANGELOG.md), with the upgrade steps of each release
 - [Windows guide](docs/WINDOWS.md)
+- [RD Gateway guide](docs/RD_GATEWAY.md): Remote Desktop through cuttle
 - [Roadmap and milestones](docs/ROADMAP.md)
 - [Design records](docs/design/README.md), starting with
   [0002 — Proxy core and routing](docs/design/0002-proxy-core-and-routing.md)

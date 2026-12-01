@@ -388,6 +388,17 @@ func (d *Doc) Upstream(name string) (DocUpstream, int) {
 	return DocUpstream{}, -1
 }
 
+// Forward returns the named forward and its index, or -1 (design 0013
+// D12).
+func (d *Doc) Forward(name string) (DocForward, int) {
+	for i, f := range d.Forwards {
+		if f.Name == name {
+			return f, i
+		}
+	}
+	return DocForward{}, -1
+}
+
 // Interface returns the named interface definition and its index, or -1.
 func (d *Doc) Interface(name string) (DocInterface, int) {
 	for i, x := range d.Interfaces {

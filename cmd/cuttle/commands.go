@@ -16,6 +16,7 @@ import (
 	"github.com/neutrospec/cuttle/internal/netx"
 	"github.com/neutrospec/cuttle/internal/paths"
 	"github.com/neutrospec/cuttle/internal/policy"
+	"github.com/neutrospec/cuttle/internal/rdgw"
 	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
@@ -80,7 +81,7 @@ func cmdCheck(p sysx.Platform, args []string, lookup env, stdout, stderr io.Writ
 	}
 	// The RD Gateway's certificate, read from its files (design 0013 D12).
 	if pp, perr := paths.Resolve(lookup); cfg != nil && perr == nil {
-		report.Warnings = append(report.Warnings, certificateWarnings(cfg, path, pp.RDGateway.Path, time.Now())...)
+		report.Warnings = append(report.Warnings, rdgw.CertificateWarnings(cfg, path, pp.RDGateway.Path, time.Now())...)
 	}
 	if err := config.CheckFileSecurity(path); err != nil {
 		fmt.Fprintln(stdout, "error:", strings.TrimPrefix(err.Error(), config.ErrInsecureFile.Error()+": "))

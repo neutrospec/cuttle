@@ -15,6 +15,7 @@ import (
 	"github.com/neutrospec/cuttle/internal/config"
 	"github.com/neutrospec/cuttle/internal/control"
 	"github.com/neutrospec/cuttle/internal/policy"
+	"github.com/neutrospec/cuttle/internal/rdgw"
 	"github.com/neutrospec/cuttle/internal/textdiff"
 )
 
@@ -67,16 +68,29 @@ func (s *Server) readFile() *fileState {
 	}
 	f.Data, f.Digest = data, config.Digest(data)
 	f.Doc, f.Cfg, f.Report = config.DocOfFor(data, f.Path, s.platform)
+	s.certWarnings(f.Cfg, f.Report)
 	return f
 }
 
-// returnPages are the pages a form may return to after apply (design 0009
-// D7), besides the editor paths /rules/{name}, /upstreams/{name}, and
-// /interfaces/{name}.
-var returnPages = []string{"/", "/domains", "/live", "/rules", "/rules/new", "/upstreams", "/upstreams/new",
-	"/interfaces", "/interfaces/new", "/proxy", "/remote", "/general", "/account", "/settings", "/settings/backup"}
+// certWarnings adds to rep the warnings about the RD Gateway's
+// certificate that cuttle check gives for cfg (design 0013 D12, OI-0006
+// BB-R5): one that does not cover rd_gateway.names, expires within 30
+// days, or has expired.
+func (s *Server) certWarnings(cfg *config.Config, rep *config.Report) {
+	if cfg == nil || cfg.RDGateway == nil || rep == nil {
+		return
+	}
+	rep.Warnings = append(rep.Warnings, rdgw.CertificateWarnings(cfg, s.backend.ConfigPath(), s.backend.Status().Paths.RDGateway.Path, s.now())...)
+}
 
-var editorPathRE = regexp.MustCompile(`^/(rules|upstreams|interfaces)/([^/]+)$`)
+// returnPages are the pages a form may return to after apply (design 0009
+// D7), besides the editor paths /rules/{name}, /upstreams/{name},
+// /interfaces/{name}, and /forwards/{name}.
+var returnPages = []string{"/", "/domains", "/live", "/rules", "/rules/new", "/upstreams", "/upstreams/new",
+	"/interfaces", "/interfaces/new", "/forwards", "/forwards/new", "/rd-gateway", "/proxy", "/remote", "/general",
+	"/account", "/settings", "/settings/backup"}
+
+var editorPathRE = regexp.MustCompile(`^/(rules|upstreams|interfaces|forwards)/([^/]+)$`)
 
 // editorPath returns the kind and name of an editor path such as
 // /rules/x.
@@ -199,6 +213,7 @@ func (s *Server) postDraft(w http.ResponseWriter, r *http.Request, _ string, v s
 func (s *Server) validate(d *draft) bool {
 	s.validations.Add(1)
 	d.candCfg, d.candRep = config.ParseFor(d.cand, d.file.Path, s.platform)
+	s.certWarnings(d.candCfg, d.candRep)
 	return len(d.candRep.Errors) == 0
 }
 
@@ -1052,6 +1067,9 @@ func hasEntity(cfg *config.Config, kind, name string) bool {
 		return ok
 	case config.KindInterface:
 		_, ok := cfg.Interface(name)
+		return ok
+	case config.KindForward:
+		_, ok := cfg.Forward(name)
 		return ok
 	}
 	return false

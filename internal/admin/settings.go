@@ -22,6 +22,9 @@ type settingsPage struct {
 	// platform is the platform whose validation applies (design 0011
 	// D9).
 	platform sysx.Platform
+	// more adds the warnings beyond the validator's, such as the RD
+	// Gateway certificate's (design 0013 D12).
+	more func(*config.Config, *config.Report)
 	// Text is the editor's content and Base the SHA-256 of the file
 	// content it started from.
 	Text, Base string
@@ -90,7 +93,7 @@ func readConfigFile(path string) ([]byte, error) {
 func (s *Server) settingsBase() *settingsPage {
 	st := s.backend.Status()
 	d := &settingsPage{Path: s.backend.ConfigPath(), platform: s.platform, LoadedAt: st.Config.LoadedAt, Running: st.Config.SHA256,
-		StartRestart: st.Config.RestartRequired, Backup: s.readBackup()}
+		StartRestart: st.Config.RestartRequired, Backup: s.readBackup(), more: s.certWarnings}
 	if st.Config.LastReloadError != "" {
 		d.LastReloadError = strings.Split(st.Config.LastReloadError, "\n")
 	}
@@ -100,7 +103,10 @@ func (s *Server) settingsBase() *settingsPage {
 // validate fills Errors and Warnings for d.Text and reports whether the
 // text is valid.
 func (d *settingsPage) validate() bool {
-	_, r := config.ParseFor([]byte(d.Text), d.Path, d.platform)
+	cfg, r := config.ParseFor([]byte(d.Text), d.Path, d.platform)
+	if d.more != nil {
+		d.more(cfg, r)
+	}
 	d.Errors, d.Warnings = issueLines(r.Errors), issueLines(r.Warnings)
 	return len(r.Errors) == 0
 }

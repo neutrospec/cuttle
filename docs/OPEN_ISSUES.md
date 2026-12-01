@@ -1185,7 +1185,11 @@ Move resolved items to Closed with their resolving commit or evidence.
     `internal/admin/overview.go` has no case for `forward`, so the
     restart-required link for a forward falls back to `/general`, where
     forwards cannot be edited. Point it to `/settings` until M6.4's
-    Forwards page exists, then to that page.
+    Forwards page exists, then to that page. Settled in TASK-0054:
+    `forward` links to `/forwards` and `rd_gateway.listen` to
+    `/rd-gateway`, in the overview's summary and as actions of the
+    restart banner, checked by `TestAdminRDGatewayTraffic` (proven by
+    mutation).
   - BB-R1 (from the TASK-0052 review, minor, M6.3): a client whose
     unauthenticated IN or OUT legs declare a body length and send no
     body cannot complete NTLM: Go closes the connection after the `401`
@@ -1225,6 +1229,11 @@ Move resolved items to Closed with their resolving commit or evidence.
     settings validator shows the certificate warnings, but
     `certificateWarnings` lives in `cmd/cuttle` and only `cuttle check`
     uses it; move it to a shared package when the admin page needs it.
+    Settled in TASK-0054: `rdgw.CertificateWarnings` and `rdgw.ReadLeaf`
+    serve `cuttle check`, `cuttle rd-gateway`, and the admin's validator,
+    whose file report and candidates add the warnings
+    (`TestCertificateWarnings`; `TestAdminRDGateway`, proven by
+    mutation).
   - BB-R6 (from the TASK-0052 review, nit, logging): the `listener bound`
     line of the RD Gateway listener after a retry carries the
     `listener` key twice (`internal/proxy/proxy.go`). Settled in
@@ -1257,19 +1266,25 @@ Move resolved items to Closed with their resolving commit or evidence.
     on every start; say so in 0005 D2.
   - BD-R4 (from the TASK-0053 re-check, nit, M6.4): the Domains route
     list shows `rd-gateway` only when it is already chosen
-    (`internal/admin/dashboard.go`).
+    (`internal/admin/dashboard.go`). Settled in TASK-0054: the list
+    offers it while the running configuration has `[rd_gateway]` or the
+    window has rows of the route (`TestAdminRDGatewayRowsOffer`, proven
+    by mutation).
   - BD-R5 (from the TASK-0053 re-check, nit, statistics): the
     migration's `BeginTx` error is returned unwrapped, so the log does
     not name the migration.
   - BE-R1 (from the TASK-0054 prototype check, nit, admin CSS): diff line
     numbers on added lines in the review dialog have 4.25:1 contrast in
-    dark mode.
+    dark mode. Settled in TASK-0054: the line numbers of added and
+    removed lines use `--ink-2`, 7.0:1 or more in both appearances,
+    checked by `TestContrastTokens` (proven by mutation).
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
-  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BA-R2, BB-R5, BC-R1, BD-R1–BD-R5, and BE-R1) in the
+  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BC-R1, BD-R1–BD-R3, and BD-R5) in the
   briefs of the stages they affect; the producer closes each item with
-  the commit that settles it. TASK-0053 settled BB-R1–BB-R4 and BB-R6;
+  the commit that settles it. TASK-0054 settled BA-R2, BB-R5, BD-R4, and
+  BE-R1; TASK-0053 settled BB-R1–BB-R4 and BB-R6;
   TASK-0052 settled AZ-R2–AZ-R4 and BA-R1;
   TASK-0049 settled AY-R1; TASK-0046 settled
   AV-R1, AV-R2, and AV-R5;

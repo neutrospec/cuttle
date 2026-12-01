@@ -523,7 +523,7 @@ func schemaPaths(t *testing.T) []string {
 // 0009 D4 names for a key path.
 func pageOf(path string) string {
 	for _, p := range [][2]string{{"rule.", opRuleSave}, {"upstream.", opUpstreamSave}, {"interface.", "interface.save"},
-		{"proxy.remote.", "remote.save"}, {"proxy.", "proxy.save"}} {
+		{"forward.", opForwardSave}, {"rd_gateway.", opRDGatewaySave}, {"proxy.remote.", "remote.save"}, {"proxy.", "proxy.save"}} {
 		if strings.HasPrefix(path, p[0]) {
 			return p[1]
 		}
@@ -531,13 +531,11 @@ func pageOf(path string) string {
 	return "general.save"
 }
 
-// formCoverageExempt lists the schema keys that no form controls yet: the
-// [[forward]] keys of design 0013 stage M6.1 and the [rd_gateway] keys of
-// stage M6.2. They stay editable in the Advanced editor and the canonical
-// writer keeps them, so no form save drops them; stage M6.4 adds their
-// pages and empties this list (design 0013 D14).
-var formCoverageExempt = []string{"forward.listen", "forward.name", "forward.note", "forward.target",
-	"rd_gateway.keepalive", "rd_gateway.listen", "rd_gateway.names", "rd_gateway.ports"}
+// formCoverageExempt lists the schema keys that no form controls yet.
+// Stage M6.4 of design 0013 emptied it: the Forwards and RD Gateway pages
+// control the [[forward]] and [rd_gateway] keys (D14), and a key that a
+// later stage adds without a form goes here until its page exists.
+var formCoverageExempt = []string{}
 
 // TestFormCoverage checks W17 and W22 of design 0009 (and OI-0006
 // AB-R9): every key of the 0004 D3 schema, note included, is controlled by
@@ -553,11 +551,12 @@ func TestFormCoverage(t *testing.T) {
 	if len(paths) < 40 || !slices.Contains(paths, "rule.note") || !slices.Contains(paths, "proxy.remote.ports") ||
 		!slices.Contains(paths, "interface.kind") || !slices.Contains(paths, "rule.failover_private") ||
 		!slices.Contains(paths, "upstream.bind_private") || !slices.Contains(paths, "upstream.failover_private") ||
-		!slices.Contains(paths, "proxy.interface_recheck_max") {
+		!slices.Contains(paths, "proxy.interface_recheck_max") || !slices.Contains(paths, "forward.target") ||
+		!slices.Contains(paths, "rd_gateway.ports") {
 		t.Fatalf("schema paths: %q", paths)
 	}
 	controls := map[string][]string{}
-	for _, name := range []string{opRuleSave, opUpstreamSave, "interface.save", "proxy.save", "remote.save", "general.save"} {
+	for _, name := range []string{opRuleSave, opUpstreamSave, "interface.save", opForwardSave, opRDGatewaySave, "proxy.save", "remote.save", "general.save"} {
 		op := f.s.ops[name]
 		if op == nil {
 			t.Fatalf("op %s is not registered", name)
@@ -611,6 +610,10 @@ func TestFormCoverage(t *testing.T) {
 	for _, c := range []struct{ op, page, nav, path string }{
 		{opRuleSave, "rule", "rules", "/rules/new"},
 		{opUpstreamSave, "upstream", "upstreams", "/upstreams/new"},
+		{opForwardSave, "forward", "forwards", "/forwards/new"},
+		// The settings show while [rd_gateway] is off after "Turn on the
+		// RD Gateway" (design 0013 D14).
+		{opRDGatewaySave, "rdgateway", "rd-gateway", "/rd-gateway?turn=on"},
 	} {
 		op := f.s.ops[c.op]
 		if op.Page != c.page || op.Nav != c.nav {

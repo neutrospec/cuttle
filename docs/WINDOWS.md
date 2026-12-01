@@ -1,9 +1,10 @@
 # cuttle on Windows
 
 cuttle runs on Windows 11 and Windows 10 22H2, on x64 (amd64) and Arm64.
-There it routes, chains, accepts remote clients, serves the admin UI and
-statistics, reloads, and stops with a drain, as on macOS, but it cannot
-select network interfaces. This guide gives the Windows steps. The
+There it routes, chains, accepts remote clients, forwards TCP ports and
+serves as an RD Gateway, serves the admin UI and statistics, reloads,
+and stops with a drain, as on macOS, but it cannot select network
+interfaces. This guide gives the Windows steps. The
 [README](../README.md) describes what cuttle does and how to configure it,
 and [design 0011](design/0011-windows-platform.md) records the decisions
 behind this guide.
@@ -36,9 +37,9 @@ Conventions:
   the Arm64 zip; Windows 11 on Arm runs both, the Arm64 one natively.
 - A machine where Smart App Control is not On
   ([Unsigned binaries](#unsigned-binaries)).
-- A standard account. Only the firewall rule of a gateway instance, a
-  Name Resolution Policy Table rule, and the WinHTTP proxy setting need
-  an administrator.
+- A standard account. Only the firewall rules of non-loopback listeners,
+  the hosts entry of an RD Gateway client, a Name Resolution Policy
+  Table rule, and the WinHTTP proxy setting need an administrator.
 
 ## Install
 
@@ -373,9 +374,9 @@ reload only these two ways. To restart, run `cuttle stop`, then
 
 ## Remove
 
-This deletes the configuration, password, statistics, and logs; copy
-`%LOCALAPPDATA%\cuttle\config.toml` elsewhere first if you want to keep
-it.
+This deletes the configuration, password, statistics, logs, and the RD
+Gateway's certificate and key; copy `%LOCALAPPDATA%\cuttle\config.toml`
+elsewhere first if you want to keep it.
 
 ```powershell
 cuttle stop
@@ -414,7 +415,13 @@ Also:
 - Turn off the system proxy if you set it.
 - An **administrator** removes the firewall rule of a gateway instance
   with `Remove-NetFirewallRule -DisplayName "cuttle gateway listener"`,
-  and the WinHTTP proxy with `netsh winhttp reset proxy` if it was set.
+  those of [forwards and the RD Gateway](#forwards-and-the-rd-gateway)
+  with the display names `"cuttle forward listener"` and
+  `"cuttle RD Gateway listener"`, and the WinHTTP proxy with
+  `netsh winhttp reset proxy` if it was set.
+- On a PC that used the RD Gateway, remove its certificate from your
+  trusted roots in `certmgr.msc` and its line from the hosts file
+  ([mstsc on this PC](#mstsc-on-this-pc)).
 
 > **Unverified.** Part 2 of
 > [A24](WINDOWS_CHECKLIST.md#a24--install-and-remove-with-the-guides-commands-required)
@@ -474,6 +481,89 @@ New-NetFirewallRule -DisplayName "cuttle gateway listener" -Direction Inbound -A
 > If it finds none, list every rule for a program named `cuttle.exe`:
 > `Get-NetFirewallApplicationFilter | Where-Object { $_.Program -like "*\cuttle.exe" } | Get-NetFirewallRule | Format-Table DisplayName, Direction, Action, Profile`.
 
+## Forwards and the RD Gateway
+
+Forwards (`[[forward]]`) and the RD Gateway (`[rd_gateway]`) work on
+Windows as on macOS, so that `mstsc` and Windows App reach Windows PCs
+through cuttle. The [RD Gateway guide](RD_GATEWAY.md) gives the
+configurations, the certificate, the client steps, and troubleshooting;
+this section adds what Windows needs.
+
+### Listeners and the firewall
+
+A forward or an RD Gateway listener (`rd_gateway.listen`) on a
+non-loopback address needs an inbound allow rule for its port, as the
+proxy port of a gateway instance does
+([above](#gateway-instance-and-the-firewall)). A loopback listener
+needs none, and a handoff to the RD Gateway needs no new port: it
+arrives on the proxy port. For example, with an edge instance on its
+LAN at `192.168.1.20`, the forward `rdg-lan` on `192.168.1.20:443`,
+and `mstsc` on the PC at `192.168.1.30`, in an administrator
+PowerShell:
+
+```powershell
+$exe = "C:\Users\<you>\AppData\Local\Programs\cuttle\cuttle.exe"
+Get-NetFirewallApplicationFilter -Program $exe | Get-NetFirewallRule |
+    Where-Object { $_.Action -eq "Block" } | Remove-NetFirewallRule
+New-NetFirewallRule -DisplayName "cuttle forward listener" -Direction Inbound -Action Allow `
+    -Program $exe -Protocol TCP -LocalAddress 192.168.1.20 -LocalPort 443 `
+    -RemoteAddress 192.168.1.30 -Profile Any
+```
+
+- For an RD Gateway listener, use its address and port, and the display
+  name `"cuttle RD Gateway listener"`.
+- `-RemoteAddress` takes the same sources as `proxy.remote.sources`,
+  comma-separated, which admits the clients of both kinds of listener.
+- The second line removes the block rules that Windows may create when
+  the new listener starts, as for the proxy port.
+- A forward's `listen` and `rd_gateway.listen` apply at the next start:
+  run `cuttle stop`, then `Start-ScheduledTask -TaskName cuttle` or
+  `cuttle serve`.
+
+### mstsc on this PC
+
+Once per PC, before `mstsc` connects through the RD Gateway:
+
+1. **Hosts entry (administrator).** Open Notepad with "Run as
+   administrator", open `C:\Windows\System32\drivers\etc\hosts` (choose
+   "All files"), and add the gateway name with the address of the
+   forward that this PC uses: the edge's LAN address, or `127.0.0.1`
+   when that forward runs on this PC.
+
+   ```text
+   192.168.1.20 rdg.internal.example
+   ```
+
+   `ping -n 1 rdg.internal.example` then shows the address in brackets.
+2. **Trust.** Copy the certificate file that
+   `cuttle rd-gateway export --out cuttle-rd-gateway.crt` writes on the
+   gateway machine, and in a window of the account that runs `mstsc`,
+   without "Run as administrator":
+
+   ```powershell
+   certutil -user -addstore Root cuttle-rd-gateway.crt
+   ```
+
+   Windows shows a security warning that names the certificate and asks
+   whether to install it; answer Yes. The certificate then sits in your
+   account's Trusted Root Certification Authorities, which `certmgr.msc`
+   shows, and vouches only for the gateway names. Delete it there when
+   you no longer need it.
+3. **Gateway settings.** Set `mstsc` as the
+   [RD Gateway guide](RD_GATEWAY.md#mstsc-on-windows) says.
+
+On a gateway instance, the RD Gateway's certificate and key live in
+`%LOCALAPPDATA%\cuttle\rd-gateway\`, with the private access list of
+the admin password ([Files and privacy](#files-and-privacy)).
+
+> **Unverified.** No checklist step runs a forward or the RD Gateway on
+> Windows; the firewall rule follows the one that
+> [A21](WINDOWS_CHECKLIST.md#a21--gateway-listener-and-the-firewall-optional-admin)
+> checks for the proxy port. Whether `mstsc` accepts the certificate
+> after this trust step, without a revocation or name warning, is the
+> user's check RD2 of
+> [design 0013](design/0013-rd-gateway-relay.md#device-checks).
+
 ## Files and privacy
 
 By default every file lives in `%LOCALAPPDATA%\cuttle`, which does not
@@ -483,6 +573,7 @@ roam with the profile:
 | --- | --- | --- |
 | `config.toml`, and `config.toml.bak` | The configuration, and its version before the last admin UI save | `cuttle init`, the first `cuttle serve`, the admin UI |
 | `admin-password` | The Argon2id hash of the admin password | `cuttle admin passwd`, the admin UI's Account page |
+| `rd-gateway\cert.pem` and `rd-gateway\key.pem` | The RD Gateway's certificate and its private key, only with `[rd_gateway]` | `cuttle serve`, `cuttle rd-gateway renew`, the admin UI's RD Gateway page |
 | `stats.db`, with `stats.db-wal` and `stats.db-shm` | Hourly statistics per host | `cuttle serve` |
 | `cuttle.log`, rotated at 10 MiB to `cuttle.log.1`–`.5` | The log, with one decision line per request | `cuttle serve` |
 | `crash.log` | A panic's trace; empty unless cuttle crashed | `cuttle serve` |
@@ -495,11 +586,12 @@ removing what you would not publish.
 `cuttle paths` prints each path with its source:
 
 ```text
-config    C:\Users\<you>\AppData\Local\cuttle\config.toml      LOCALAPPDATA; XDG_CONFIG_HOME unset
-password  C:\Users\<you>\AppData\Local\cuttle\admin-password   LOCALAPPDATA; XDG_DATA_HOME unset; missing
-stats     C:\Users\<you>\AppData\Local\cuttle\stats.db         LOCALAPPDATA; XDG_STATE_HOME unset
-log       C:\Users\<you>\AppData\Local\cuttle\cuttle.log       LOCALAPPDATA; XDG_STATE_HOME unset
-control   C:\Users\<you>\AppData\Local\cuttle\control.sock     LOCALAPPDATA; XDG_RUNTIME_DIR unset
+config      C:\Users\<you>\AppData\Local\cuttle\config.toml      LOCALAPPDATA; XDG_CONFIG_HOME unset
+password    C:\Users\<you>\AppData\Local\cuttle\admin-password   LOCALAPPDATA; XDG_DATA_HOME unset; missing
+stats       C:\Users\<you>\AppData\Local\cuttle\stats.db         LOCALAPPDATA; XDG_STATE_HOME unset
+log         C:\Users\<you>\AppData\Local\cuttle\cuttle.log       LOCALAPPDATA; XDG_STATE_HOME unset
+control     C:\Users\<you>\AppData\Local\cuttle\control.sock     LOCALAPPDATA; XDG_RUNTIME_DIR unset
+rd-gateway  C:\Users\<you>\AppData\Local\cuttle\rd-gateway       LOCALAPPDATA; XDG_DATA_HOME unset
 ```
 
 **Owner-only access.** Windows has no file modes. In their place, every
@@ -519,6 +611,7 @@ macOS:
 | Configuration | Another account can change it, its owner is another account, or it has no access list | `cuttle check` reports an error, `cuttle serve` does not start, and a reload keeps the running configuration |
 | `config.toml.bak` | As the configuration | The Advanced page does not offer it for restore, and says why |
 | Admin password | As the configuration, or another account can read it | Sign-in stays disabled, with the reason in the log |
+| RD Gateway key, `rd-gateway\key.pem` | As the admin password | The RD Gateway is unavailable, with the reason in `cuttle status` and the log; the proxy and forwards serve on |
 | Control socket folder | As the password, counting entries that new files inherit, or it is a link or junction | `cuttle serve` runs without the control socket, and `cuttle status`, `reload`, and `stop` refuse it |
 | Existing statistics, log, and crash files | Their owner is another account | Statistics become unavailable; a refused log stops `cuttle serve` at start; a refused crash file leaves cuttle without crash output |
 
@@ -541,10 +634,11 @@ list.
 
 **Other locations.** The four XDG variables of macOS override the folders
 on Windows too: `XDG_CONFIG_HOME` for the configuration, `XDG_DATA_HOME`
-for the password, `XDG_STATE_HOME` for statistics, the log, and
-`crash.log`, and `XDG_RUNTIME_DIR` for the control socket, each followed
-by `\cuttle`. A value must be an absolute path; `cuttle paths` shows why
-an empty or relative one is ignored. A variable set in a PowerShell
+for the password and the RD Gateway's certificate and key,
+`XDG_STATE_HOME` for statistics, the log, and `crash.log`, and
+`XDG_RUNTIME_DIR` for the control socket, each followed by `\cuttle`.
+A value must be an absolute path; `cuttle paths` shows why an empty or
+relative one is ignored. A variable set in a PowerShell
 window applies only to that window. For the logon task, set it as a user
 variable and sign out and in again:
 
@@ -701,6 +795,10 @@ Get-ScheduledTaskInfo -TaskName cuttle   # when the logon task last ran, and its
   `admin login disabled until cuttle admin passwd runs` with the reason:
   no password yet, or a password file that is not private. Run
   `cuttle admin passwd`.
+- **`cuttle status` shows `rd-gateway  unavailable: the key file … is
+  not private: …`.** Run the `icacls` command that the message gives,
+  then `cuttle reload`. Other RD Gateway and forward problems are in the
+  [RD Gateway guide](RD_GATEWAY.md#troubleshooting).
 - **`cuttle status` says `cannot reach the running service at <path>`.**
   cuttle is not running, or it runs with other paths: compare
   `cuttle paths` in this window with the `control` path in the log's

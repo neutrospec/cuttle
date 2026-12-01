@@ -28,6 +28,11 @@
   --block-soft: #F9EEEE;
   --warn-soft: #FAF1DF;
   --ok-soft: #EEF4EF;
+  /* The route color of rd-gateway (design 0013 D14): text 6.1:1 on its
+     soft background and 6.4:1 on the paper in light appearance, 5.7:1
+     and 8.0:1 in dark. */
+  --rdgw: #8E3584;
+  --rdgw-soft: #F7EDF5;
   --shadow-1: 0 1px 2px rgba(19, 32, 42, .06), 0 8px 24px rgba(19, 32, 42, .12);
   --shadow-2: 0 24px 64px rgba(19, 32, 42, .24);
   --backdrop: rgba(19, 32, 42, .4);
@@ -55,6 +60,8 @@
     --block-soft: #3E2D2E;
     --warn-soft: #3A3627;
     --ok-soft: #213A30;
+    --rdgw: #E58AD6;
+    --rdgw-soft: #3B2A39;
     --shadow-1: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .4);
     --shadow-2: 0 24px 64px rgba(0, 0, 0, .55);
     --backdrop: rgba(0, 0, 0, .55);
@@ -245,8 +252,7 @@ main:focus { outline: none; }
 .c-direct { --c: var(--direct); }
 .c-upstream { --c: var(--upstream); }
 .c-block { --c: var(--block); }
-/* rd-gateway gets a hue of its own with its pages (design 0013 D14). */
-.c-rd-gateway { --c: var(--muted); }
+.c-rd-gateway { --c: var(--rdgw); }
 
 /* ---------------------------------------------- banners, notices, toasts */
 .banner {
@@ -624,6 +630,9 @@ dialog::backdrop { background: var(--backdrop); }
 .dl .t { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 12px; }
 .dl.add { background: var(--ok-soft); }
 .dl.add .m { color: var(--ok); font-weight: 700; }
+/* Line numbers of changed lines read on their tinted background, 4.5:1 or
+   more in both appearances (OI-0006 BE-R1). */
+.dl.add .ln, .dl.del .ln { color: var(--ink-2); }
 .dl.del { background: var(--block-soft); }
 .dl.del .m { color: var(--block); font-weight: 700; }
 .gap { border-top: 1px dashed var(--line); border-bottom: 1px dashed var(--line); }
@@ -992,4 +1001,121 @@ td.rules a { text-decoration-color: var(--line-strong); }
   table.resp td.act .route-btn { width: auto; padding: 0 12px; border-color: var(--line-strong); }
   .states .kv { grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; }
   .states .kv dd { margin-bottom: 0; }
+}
+
+/* ---------------------------------- Forwards and RD Gateway (0013 D14) */
+.badge.rd-gateway { color: var(--rdgw); background: var(--rdgw-soft); }
+.rule.a-rd-gateway { --c: var(--rdgw); }
+.seg.action input:checked + span.rd-gateway { background: var(--rdgw-soft); color: var(--rdgw); box-shadow: inset 0 0 0 1.5px var(--rdgw); }
+@supports selector(:has(*)) {
+  .rule-form .if-rd-gateway { display: none; }
+  .rule-form:has(input[name="action"][value="rd-gateway"]:checked) .if-rd-gateway { display: grid; }
+}
+.legend-note { margin: 0; font-size: 13px; color: var(--muted); max-width: 72ch; }
+
+/* Kind badges in Live: an outline, so that they never read as a route. */
+.badge.kind { background: transparent; color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.kind-cell { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.kind-cell .k-sub { font: 12px var(--mono); color: var(--muted); }
+.kind-cell a.k-sub { text-decoration-color: var(--line-strong); }
+
+/* Forwards list: the target and its route get the widest column. */
+.ent.fwd, .ent-head.fwd { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr) minmax(0, 1.45fr) minmax(0, 1fr) 96px 32px; }
+.fwd .e-col .lst { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.fwd .via { font-size: 12px; color: var(--ink-2); }
+.fwd .e-col .wrn { margin: 0; font-size: 12px; color: var(--warn); }
+.ent.removed { background: var(--surface-2); }
+.ent.removed .e-name, .ent.removed code { color: var(--ink-2); text-decoration: line-through; text-decoration-color: var(--line-strong); }
+.open-n { font-weight: 500; }
+.toolbar .meta abbr { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.fwd-advice { margin-top: 12px; }
+
+/* The target hint of the forward editor (design 0013 D15). */
+.notice.caution { background: var(--warn-soft); }
+.notice.caution > .ic { color: var(--warn); }
+.route-now { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; color: var(--ink-2); }
+.route-now:empty { display: none; }
+
+/* RD Gateway page */
+.rd-status { display: grid; gap: 14px; padding: 18px 20px 16px; }
+.rd-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.rd-head .rd-state { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.rd-head .rd-state.ok { color: var(--ok); }
+.rd-head .rd-state.bad { color: var(--block); }
+.rd-head .rd-state.off { color: var(--ink-2); }
+.rd-trust { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--ink-2); }
+.rd-trust .ic { margin-top: 2px; color: var(--ink-2); }
+.rd-kv { padding: 0; }
+.rd-tiles { border-radius: 8px; }
+.rd-tiles dt { font-family: var(--sans); font-size: 12px; }
+.cert-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0; }
+.cert-grid > div { min-width: 0; padding: 4px 16px 16px; }
+.cert-grid > div + div { border-left: 1px solid var(--line); }
+.cert-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 16px 16px; }
+.panel-head.flush { padding: 12px 0 8px; }
+.rcards.one { grid-template-columns: minmax(0, 1fr); }
+.fp { font: 12.5px/1.6 var(--mono); letter-spacing: .02em; overflow-wrap: anywhere; }
+.fp span { display: block; }
+.fp-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; }
+.namechips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip.ok { color: var(--ok); background: var(--ok-soft); }
+.chip.miss { color: var(--warn); background: var(--warn-soft); }
+.chip .ic { width: 12px; height: 12px; vertical-align: -2px; margin-right: 3px; }
+.cmds { display: grid; gap: 12px; }
+.cmd { display: grid; gap: 4px; min-width: 0; }
+.cmd > .c-lab { font-size: 13px; font-weight: 500; }
+.cmd > .c-lab span { font-weight: 400; color: var(--muted); }
+.codebox { position: relative; min-width: 0; }
+.codebox pre.code { padding-right: 76px; font-size: 12.5px; }
+.codebox .copy { position: absolute; top: 4px; right: 4px; }
+.renewed { margin: 0 16px 12px; }
+.steps { list-style: none; counter-reset: step; margin: 0; padding: 0; display: grid; gap: 14px; }
+.steps > li { counter-increment: step; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 4px 10px; }
+.steps > li::before {
+  content: counter(step); grid-row: 1 / 3; display: grid; place-items: center; width: 22px; height: 22px; margin-top: 1px;
+  border-radius: 50%; border: 1.5px solid var(--line-strong); font-size: 12px; font-weight: 600; color: var(--ink-2);
+}
+.steps > li > b { font-weight: 600; }
+.steps > li > div { display: grid; gap: 6px; min-width: 0; font-size: 13px; color: var(--ink-2); }
+.steps .ui { font-weight: 600; color: var(--ink); }
+.guide { display: grid; gap: 16px; padding: 4px 16px 16px; }
+.guide-tabs { margin-top: 2px; }
+.g-tab-label { font-size: 13px; font-weight: 600; color: var(--ink); }
+/* The tabs show with the script; without it, or without :has, both
+   clients' steps show, each labelled. */
+@supports selector(:has(*)) {
+  html.js .guide:has(input[value="mstsc"]:checked) .g-mac,
+  html.js .guide:has(input[value="mac"]:checked) .g-win,
+  html.js .guide .g-both { display: none; }
+}
+.g-title { font-size: 14px; font-weight: 600; }
+.panel-sub { padding: 0 16px 10px; color: var(--muted); font-size: 13px; }
+.choice-sub { margin-top: 8px; }
+@supports selector(:has(*)) {
+  .ports-choice:not(:has(input[value="these"]:checked)) .choice-sub { display: none; }
+}
+.rd-off .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.privacy { margin: 0; font-size: 12px; color: var(--muted); padding: 10px 16px 14px; border-top: 1px solid var(--line); }
+dialog.confirm { width: min(560px, calc(100% - 32px)); }
+.confirm ul, .confirm-page ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; color: var(--ink-2); font-size: 13px; }
+.confirm-page { max-width: 640px; }
+.test-kind { order: 10; flex-basis: 100%; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.test-kind input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); }
+.nav .dot { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+.nav .dot.bad { background: var(--block); }
+.nav .dot + .count { margin-left: 8px; }
+
+@media (max-width: 1099px) {
+  .ent.fwd, .ent-head.fwd { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr) 32px; }
+  .ent.fwd .e-use, .ent.fwd .r-traffic { grid-column: 1 / 4; }
+  .ent-head.fwd span:nth-child(4), .ent-head.fwd span:nth-child(5) { display: none; }
+  .cert-grid { grid-template-columns: minmax(0, 1fr); }
+  .cert-grid > div + div { border-left: 0; border-top: 1px solid var(--line); padding-top: 12px; }
+}
+@media (max-width: 759px) {
+  .ent.fwd, .ent-head.fwd { grid-template-columns: minmax(0, 1fr) 32px; }
+  .ent.fwd > * { grid-column: 1; }
+  .ent.fwd .r-menu { grid-column: 2; grid-row: 1; }
+  .rd-status { padding: 16px; }
+  .codebox pre.code { padding-right: 12px; padding-top: 40px; }
 }

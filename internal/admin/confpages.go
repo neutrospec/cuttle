@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/neutrospec/cuttle/internal/authority"
 	"github.com/neutrospec/cuttle/internal/config"
 	"github.com/neutrospec/cuttle/internal/control"
 	"github.com/neutrospec/cuttle/internal/policy"
@@ -221,6 +222,9 @@ func domainsHref(key, value string) string {
 type testView struct {
 	Input  string
 	Remote bool
+	// Channel says that the input was explained as a channel of the RD
+	// Gateway (design 0013 D14).
+	Channel bool
 	// Addrs is the "Resolves to" input: addresses the operator gives, or
 	// that "Look up" found, so that a later test uses them without a
 	// lookup (design 0010 D9).
@@ -289,6 +293,11 @@ type testQuery struct {
 	remote bool
 	addrs  string
 	lookup bool
+	// channel explains the input as a channel of the RD Gateway, and
+	// forward as the target of the named forward while the input is that
+	// target (design 0013 D14).
+	channel bool
+	forward string
 	// ctx bounds the lookup; it is the request's context.
 	ctx context.Context
 	// looked, found, and failure hold the lookup's result once made, so
@@ -303,7 +312,8 @@ type testQuery struct {
 // with ?lookup=1 on the post (design 0010 D9).
 func postedTest(r *http.Request) testQuery {
 	return testQuery{remote: r.PostForm.Get("source") == "remote", addrs: r.PostForm.Get("addrs"),
-		lookup: r.Method == http.MethodPost && r.URL.Query().Get("lookup") == "1", ctx: r.Context()}
+		lookup: r.Method == http.MethodPost && r.URL.Query().Get("lookup") == "1", ctx: r.Context(),
+		channel: r.PostForm.Get("channel") == "1", forward: r.PostForm.Get("forward")}
 }
 
 // maxResolvesTo bounds the addresses of "Resolves to".
@@ -333,6 +343,19 @@ const lookupHint = "; give addresses in Resolves to, or press Look up"
 // "Resolves to" addresses, or one lookup through the instance's Network
 // bounded by proxy.connect_timeout (design 0010 D9).
 func (s *Server) explain(cfg *config.Config, target string, src policy.SourceClass, q *testQuery) (config.Explanation, error) {
+	return s.explainWith(cfg, q, func(addrs []netip.Addr) (config.Explanation, error) {
+		return config.Explain(cfg, target, src, addrs)
+	}, func(ctx context.Context, look func(context.Context, string) ([]netip.Addr, error)) (config.Explanation, error) {
+		return config.ExplainLookup(ctx, cfg, target, src, look)
+	})
+}
+
+// explainWith explains with the query's addresses as explain does,
+// through given, which takes the "Resolves to" addresses, and looked,
+// which makes the one lookup; a forward and a channel explain through
+// their own functions (design 0013 D13, D14).
+func (s *Server) explainWith(cfg *config.Config, q *testQuery, given func([]netip.Addr) (config.Explanation, error),
+	looked func(context.Context, func(context.Context, string) ([]netip.Addr, error)) (config.Explanation, error)) (config.Explanation, error) {
 	if q.lookup {
 		ctx := q.ctx
 		if ctx == nil {
@@ -340,7 +363,7 @@ func (s *Server) explain(cfg *config.Config, target string, src policy.SourceCla
 		}
 		ctx, cancel := context.WithTimeout(ctx, cfg.Proxy.ConnectTimeout)
 		defer cancel()
-		e, err := config.ExplainLookup(ctx, cfg, target, src, func(ctx context.Context, host string) ([]netip.Addr, error) {
+		e, err := looked(ctx, func(ctx context.Context, host string) ([]netip.Addr, error) {
 			addrs, err := s.backend.Lookup(ctx, host)
 			q.looked, q.found, q.failure = true, addrs, err
 			return addrs, err
@@ -349,7 +372,7 @@ func (s *Server) explain(cfg *config.Config, target string, src policy.SourceCla
 		return e, err
 	}
 	if q.looked {
-		return config.ExplainLookup(context.Background(), cfg, target, src, func(context.Context, string) ([]netip.Addr, error) {
+		return looked(context.Background(), func(context.Context, string) ([]netip.Addr, error) {
 			return q.found, q.failure
 		})
 	}
@@ -357,7 +380,37 @@ func (s *Server) explain(cfg *config.Config, target string, src policy.SourceCla
 	if err != nil {
 		return config.Explanation{}, err
 	}
-	return config.Explain(cfg, target, src, addrs)
+	return given(addrs)
+}
+
+// channelPort is the port a channel's bare host means, the Remote
+// Desktop port (design 0013 D14).
+const channelPort = 3389
+
+// msgChannelURL refuses a URL as a channel.
+const msgChannelURL = "A channel names a host and a port, such as pc1.internal.example:3389, not a URL."
+
+// channelInput reads the operator's input of Test a URL as a channel: a
+// host:port as a channel create names it, or a bare host, which is read
+// as port 3389 with a note that says so; a URL is refused.
+func channelInput(in string) (target, note string, err error) {
+	in = strings.TrimSpace(in)
+	if strings.Contains(in, "://") {
+		return "", "", errors.New(msgChannelURL)
+	}
+	if _, perr := authority.ParseConnect(in); perr == nil {
+		return in, "", nil
+	}
+	host := in
+	if a, aerr := netip.ParseAddr(strings.Trim(in, "[]")); aerr == nil && a.Is6() {
+		host = "[" + a.String() + "]"
+	}
+	t := host + ":" + strconv.Itoa(channelPort)
+	if _, perr := authority.ParseConnect(t); perr == nil {
+		return t, "Read as " + t + ", the Remote Desktop port.", nil
+	}
+	_, perr := authority.ParseConnect(in)
+	return "", "", perr
 }
 
 // testInput reads the operator's input of Test a URL: what `cuttle
@@ -386,13 +439,38 @@ func testInput(in string) (target, note string) {
 // explainView explains input against cfg for the page, with the
 // addresses of q.
 func (s *Server) explainView(cfg *config.Config, input string, q testQuery, st control.Status) *testView {
-	tv := &testView{Input: input, Remote: q.remote, Addrs: q.addrs}
+	tv := &testView{Input: input, Remote: q.remote, Addrs: q.addrs, Channel: q.channel && cfg.RDGateway != nil}
 	target, note := testInput(input)
 	src := policy.SourceLocal
 	if q.remote {
 		src = policy.SourceRemote
 	}
-	e, err := s.explain(cfg, target, src, &q)
+	var e config.Explanation
+	var err error
+	fwd, isFwd := cfg.Forward(q.forward)
+	switch {
+	case tv.Channel:
+		target, note, err = channelInput(input)
+		if err == nil {
+			e, err = s.explainWith(cfg, &q, func(addrs []netip.Addr) (config.Explanation, error) {
+				return config.ExplainChannel(cfg, target, src, addrs)
+			}, func(ctx context.Context, look func(context.Context, string) ([]netip.Addr, error)) (config.Explanation, error) {
+				return config.ExplainChannelLookup(ctx, cfg, target, src, look)
+			})
+		}
+	case q.forward != "" && isFwd && sameTarget(input, fwd.Target):
+		// "Test the target" of the Forwards page: the forward's own
+		// decision, with kind forward and no port policy (design 0013
+		// D2).
+		note = ""
+		e, err = s.explainWith(cfg, &q, func(addrs []netip.Addr) (config.Explanation, error) {
+			return config.ExplainForward(cfg, fwd, src, addrs)
+		}, func(ctx context.Context, look func(context.Context, string) ([]netip.Addr, error)) (config.Explanation, error) {
+			return config.ExplainForwardLookup(ctx, cfg, fwd, src, look)
+		})
+	default:
+		e, err = s.explain(cfg, target, src, &q)
+	}
 	tv.in = q
 	if err != nil {
 		tv.Err = err.Error()
@@ -411,8 +489,13 @@ func (s *Server) explainView(cfg *config.Config, input string, q testQuery, st c
 		tv.Addrs = joinAddrList(e.Addresses)
 	}
 	kind := "tunnel"
-	if e.Kind == policy.KindHTTP {
+	switch e.Kind {
+	case policy.KindHTTP:
 		kind = "plain HTTP"
+	case policy.KindForward:
+		kind = "forward " + e.Forward
+	case policy.KindChannel:
+		kind = "channel"
 	}
 	tv.Target, tv.Kind = e.Target.String(), kind+", "+e.Source.String()+" client"
 	tv.Route = routeOf(e.Route().String())
@@ -428,7 +511,11 @@ func (s *Server) explainView(cfg *config.Config, input string, q testQuery, st c
 	case policy.RulePort:
 		tv.Port = true
 		tv.Head = append(rich("`port`: "), plain("port "+strconv.Itoa(int(e.Target.Port))+" is not in ")...)
-		tv.Head = append(tv.Head, rich("`proxy.remote.ports`, so no rule is tried")...)
+		if e.Kind == policy.KindChannel {
+			tv.Head = append(tv.Head, rich("`rd_gateway.ports`, so no rule is tried")...)
+		} else {
+			tv.Head = append(tv.Head, rich("`proxy.remote.ports`, so no rule is tried")...)
+		}
 	case policy.RuleRemoteDirect:
 		tv.Default = e.Matched == 0
 		if e.Matched > 0 {
@@ -489,12 +576,55 @@ func (s *Server) explainView(cfg *config.Config, input string, q testQuery, st c
 	case policy.ActionRDGateway:
 		// What the action does with this kind of request (design 0013
 		// D3).
-		tv.Answer = "200, then this instance's RD Gateway takes the tunnel; nothing is dialed"
-		if e.Kind == policy.KindHTTP {
+		switch e.Kind {
+		case policy.KindHTTP:
 			tv.Answer = "400: the RD Gateway takes only CONNECT tunnels"
+		case policy.KindForward:
+			tv.Answer = "handed to this instance's RD Gateway; nothing is dialed"
+		default:
+			tv.Answer = "200, then this instance's RD Gateway takes the tunnel; nothing is dialed"
+		}
+		if e.Kind != policy.KindHTTP {
+			switch st.RDGateway.State {
+			case control.RDGatewayUnavailable:
+				tv.Answer += "; now 503, because the RD Gateway is unavailable"
+			case control.RDGatewayOff:
+				tv.Answer += "; the running configuration has no RD Gateway yet"
+			}
 		}
 	}
+	if e.Kind == policy.KindChannel {
+		tv.Answer = channelAnswer(e, tv)
+	}
 	return tv
+}
+
+// sameTarget reports whether the input of Test a URL is the forward's
+// target, a host:port.
+func sameTarget(input, target string) bool {
+	a, err := authority.ParseConnect(strings.TrimSpace(input))
+	if err != nil {
+		return false
+	}
+	return a.String() == target
+}
+
+// channelAnswer is the answer line of a channel: the HRESULT that the
+// client gets in the channel response (design 0013 D11, D14).
+func channelAnswer(e config.Explanation, tv *testView) string {
+	switch {
+	case e.Action == policy.ActionRDGateway:
+		return "refused with 0x800759DA: a channel would loop into this RD Gateway"
+	case e.Action == policy.ActionBlock:
+		return "refused with 0x800759DA (access denied); nothing is dialed"
+	case tv.Refused && e.Address != nil && e.Address.LookupFailed:
+		return "0x800759DD (connect failed): the lookup failed"
+	case tv.Refused:
+		return "refused with 0x800759DA (access denied): the address policy refuses every address"
+	case e.Action == policy.ActionUpstream:
+		return "S_OK once the upstream's CONNECT succeeds; a failure answers 0x800759DD"
+	}
+	return "S_OK once the dial connects; a failed dial answers 0x800759DD"
 }
 
 // privateHint is the hint of Test a URL's interfaces line under

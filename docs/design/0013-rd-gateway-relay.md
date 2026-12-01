@@ -1122,6 +1122,61 @@ behavior, this section holds, as for [0009][d9-2]'s prototype.
   install commands list Windows first there, and the client setup opens
   on `mstsc`.
 
+**Decisions of the build** (TASK-0054), where this section or the
+prototype left a behavior open, or where the landed code implied
+another; none changes a contract of another record:
+
+- **Sessions show the class, not the client address.** The status's
+  tunnels carry no client address ([0006 D4][d6-4]), so a session row
+  shows the class; adding the address would change the status contract.
+  A session's age is that of its oldest tunnel. The sessions block
+  updates every 5 s with the script, by itself, since the page also
+  holds the settings form; without the script it is as of the load.
+- **Download and key.** `GET /rd-gateway/certificate.pem` serves the
+  certificate file, as `cuttle rd-gateway export` does; while the file
+  holds another certificate than the one in use, such as after a renewal
+  whose reload was refused, the panel says so. The Key line gives the
+  algorithm and size from that file when it holds the certificate in
+  use, and nothing otherwise; the status has no creation time, so the
+  line does not show one.
+- **Renew.** Without the script, "Renew certificate…" opens the
+  confirmation as a page, `GET /rd-gateway/renew`; the post needs the
+  CSRF token and `confirm=renew`, renews for the names of the file on
+  disk as `cuttle rd-gateway renew` does, and is refused with a toast
+  while the file cannot be read, has errors, or has no `[rd_gateway]`.
+  It returns to the certificate with a toast that gives the start of the
+  new fingerprint, and the panel's notice that every client must install
+  it.
+- **Turn on.** "Turn on the RD Gateway" loads
+  `/rd-gateway?turn=on#settings`, which shows the settings with the box
+  checked and Names focused, so that it works without the script.
+- **Test the target** of a forward passes the forward's name to Test a
+  URL, which explains that forward as `cuttle explain --forward` does
+  while the input is its target; Test a URL as a channel adds an Answer
+  line with the HRESULT, as [0009 D8][d9-8] records.
+- **The editor's live check** runs once Name, Listen, and Target all
+  hold a value, so that a new forward does not show "required" while it
+  is typed. The Target control posts as `dest`, because `target` names
+  the edited entity in every form of the pipeline.
+- **Navigation.** A dot takes the place of an entry's count while it
+  shows.
+- **Overview and Live.** The RD Gateway panel shows while the running
+  instance's RD Gateway is not off. The live counters add
+  `forwards_active` where the instance has forward listeners, and the
+  RD Gateway's sessions, sign-ins, and session errors where it is on.
+  Live's table is "Active connections".
+- **Restart banner.** Besides the overview's links, the shell's
+  restart-required banner offers "Open Forwards" and "Open RD Gateway"
+  for their keys (OI-0006 BA-R2).
+- **The certificate warnings of D12** join the file's warnings and the
+  candidate's in the admin's validator, so the Advanced page, a page's
+  Check, and the review list them (OI-0006 BB-R5).
+- **A forward removed from the file** whose listener still serves,
+  because no reload has applied the file yet, shows "Removed" with "Not
+  in the file; it serves until a reload removes it."
+- **Read-only state.** The running configuration's model holds its
+  forwards and `[rd_gateway]`, with the target ports in force as a list.
+
 ### D15. Security and privacy
 
 The operator who writes the configuration is trusted

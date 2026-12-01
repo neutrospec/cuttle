@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/neutrospec/cuttle/internal/control"
+	"github.com/neutrospec/cuttle/internal/rdgw"
 	"github.com/neutrospec/cuttle/internal/stats"
 )
 
@@ -44,6 +45,9 @@ type routeHero struct {
 	NoBytes []heroReqs
 	// BarLabel reads the bar for a screen reader.
 	BarLabel string
+	// RDGateway says that the route rd-gateway took part, so that the
+	// legend notes that a session counts twice (design 0013 D13, D14).
+	RDGateway bool
 	// Blocked counts the requests of the block route, which moves no
 	// bytes and so has no part of the bar.
 	Blocked int64
@@ -138,6 +142,9 @@ func newRouteHero(w windowView, routes []stats.Total) *routeHero {
 	h := &routeHero{}
 	var moved, noBytes []stats.Total
 	for _, t := range routes {
+		if t.Action == "rd-gateway" {
+			h.RDGateway = true
+		}
 		switch {
 		case t.Action == "block":
 			h.Blocked += t.Requests
@@ -259,8 +266,25 @@ type stateRow struct {
 // keys that wait for a restart.
 type confSummary struct {
 	Rules, Upstreams, Interfaces int
-	Saved                        string
-	Restart                      []keyLink
+	// Forwards counts the file's forwards and Retrying the forward
+	// listeners that retry (design 0013 D14).
+	Forwards, Retrying int
+	Saved              string
+	Restart            []keyLink
+}
+
+// rdSummary is the overview's RD Gateway panel and status lines (design
+// 0013 D14): the state, the open sessions, and the certificate's
+// warnings; the lines as cuttle status prints them.
+type rdSummary struct {
+	State, Error string
+	Sessions     int
+	// CertText is the expiry in words, Warn a warning badge's text, and
+	// Missing says that no certificate is loaded.
+	CertText, Warn string
+	Missing        bool
+	// Line and CertLine are the status section's lines.
+	Line, CertLine string
 }
 
 type keyLink struct{ Key, Href string }
@@ -268,6 +292,11 @@ type keyLink struct{ Key, Href string }
 // keyPage returns the settings page of a key path.
 func keyPage(key string) string {
 	switch {
+	// The restart-only keys of design 0013 D12 (OI-0006 BA-R2).
+	case key == "forward":
+		return "/forwards"
+	case strings.HasPrefix(key, "rd_gateway."):
+		return "/rd-gateway"
 	case strings.HasPrefix(key, "proxy.remote."):
 		return "/remote"
 	case strings.HasPrefix(key, "proxy."):
@@ -287,7 +316,14 @@ func (s *Server) fillStates(d *overview, st control.Status) {
 		d.IfRows = append(d.IfRows, stateRow{Name: i.Name, Href: "/interfaces/" + i.Name, State: i.State, Text: stateText(i, s.now())})
 	}
 	cs := s.confState()
-	d.Conf = confSummary{Rules: len(cs.doc.Rules), Upstreams: len(cs.doc.Upstreams), Interfaces: len(cs.doc.Interfaces)}
+	d.Conf = confSummary{Rules: len(cs.doc.Rules), Upstreams: len(cs.doc.Upstreams), Interfaces: len(cs.doc.Interfaces),
+		Forwards: len(cs.doc.Forwards)}
+	for _, f := range st.Forwards {
+		if f.State == "retrying" {
+			d.Conf.Retrying++
+		}
+	}
+	d.RD = s.rdSummary(st)
 	if fi, err := os.Stat(s.backend.ConfigPath()); err == nil {
 		d.Conf.Saved = savedWhen(fi.ModTime(), s.now(), s.loc)
 	}
@@ -304,4 +340,45 @@ func savedWhen(t, now time.Time, loc *time.Location) string {
 		return "Today at " + t.Format("15:04")
 	}
 	return t.Format("2006-01-02") + " at " + t.Format("15:04")
+}
+
+// rdSummary returns the overview's RD Gateway part, nil while it is off.
+func (s *Server) rdSummary(st control.Status) *rdSummary {
+	g := st.RDGateway
+	if g.State == "" || g.State == control.RDGatewayOff {
+		return nil
+	}
+	v := &rdSummary{State: g.State, Error: g.Error, Sessions: g.SessionsActive}
+	now := s.now()
+	switch g.State {
+	case control.RDGatewayUnavailable:
+		v.Line = "unavailable: " + g.Error
+	default:
+		where := "through rd-gateway rules"
+		if g.Listener.State != "" && g.Listener.State != "none" {
+			where = "on " + g.Listener.Address + " (" + g.Listener.State + ")"
+		}
+		v.Line = g.State + " " + where + ", any credentials, " + plural(g.SessionsActive, "session")
+	}
+	c := g.Certificate
+	if c == nil {
+		v.Missing = true
+		return v
+	}
+	day := c.NotAfter.In(s.loc).Format("2006-01-02")
+	days := int(c.NotAfter.Sub(now).Hours() / 24)
+	v.CertText = "Expires " + day + " (" + plural(days, "day") + ")"
+	switch {
+	case len(c.Uncovered) > 0:
+		v.Warn = "Misses " + strings.Join(c.Uncovered, ", ")
+	case rdgw.ExpiryState(c.NotAfter, now) == "expired":
+		v.Warn = "Expired on " + day
+	case rdgw.ExpiryState(c.NotAfter, now) == "expires soon":
+		v.Warn = "Expires in " + plural(days, "day")
+	}
+	v.CertLine = strings.Join(c.Names, ", ") + ", sha256 " + rdgw.Fingerprint(c.SHA256) + ", expires " + day
+	if len(c.Uncovered) > 0 {
+		v.CertLine += ", does not cover " + strings.Join(c.Uncovered, ", ")
+	}
+	return v
 }

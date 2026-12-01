@@ -63,7 +63,7 @@
 {{/* nav lists the three groups; a page that a later stage builds has no
    path yet and shows as unavailable instead of a link that fails. */}}
 {{define "nav"}}{{range .Nav}}<div class="nav-group"><span>{{.Label}}</span>
-{{range .Items}}{{if .Href}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{template "icon" .Icon}}{{.Label}}{{if .Count}}<span class="count">{{.Count}}</span>{{end}}</a>
+{{range .Items}}{{if .Href}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{template "icon" .Icon}}{{.Label}}{{if .Dot}}<span class="dot{{if eq .Dot "bad"}} bad{{end}}" aria-hidden="true"></span><span class="sr"> ({{.DotText}})</span>{{else if .Count}}<span class="count">{{.Count}}</span>{{end}}</a>
 {{else}}<span class="nav-off">{{template "icon" .Icon}}{{.Label}}<span class="sr"> (not available yet)</span>{{if .Count}}<span class="count">{{.Count}}</span>{{end}}</span>
 {{end}}{{end}}</div>
 {{end}}{{end}}

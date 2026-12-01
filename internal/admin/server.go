@@ -197,7 +197,7 @@ func New(opt Options) *Server {
 		s.hosts = append(s.hosts, own)
 	}
 	s.base = template.Must(template.New("").Funcs(s.funcs()).ParseFS(assets, "templates/layout.html", "templates/icons.html",
-		"templates/pipeline.html", "templates/fields.html"))
+		"templates/pipeline.html", "templates/fields.html", "templates/rdshared.html"))
 	for _, name := range []string{"login", "overview", "domains", "live", "settings", "review", "backup"} {
 		s.pages[name] = template.Must(template.Must(s.base.Clone()).ParseFS(assets, "templates/"+name+".html"))
 	}
@@ -225,6 +225,8 @@ func New(opt Options) *Server {
 	// Task D of design 0009: Interfaces, Proxy, Remote clients, General,
 	// and Account.
 	s.addPagesD(handle)
+	// Design 0013 D14: Forwards and RD Gateway.
+	s.addRDGatewayPages(handle)
 	static, _ := fs.Sub(assets, "static")
 	files := http.StripPrefix("/static/", http.FileServerFS(static))
 	handle("GET /static/", func(w http.ResponseWriter, r *http.Request) {

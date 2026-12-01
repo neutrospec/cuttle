@@ -162,6 +162,8 @@ listen = ""`, fmt.Sprintf("[admin]\nlisten = %q", adminAddr), 1))
 		{"/rules/new", "Add rule", "rule-new"},
 		{"/upstreams", "Upstreams", "upstreams"},
 		{"/interfaces", "Interfaces", "interfaces"},
+		{"/forwards", "Forwards", "forwards"},
+		{"/rd-gateway", "RD Gateway", "rd-gateway"},
 		{"/proxy", "Proxy", "proxy"},
 		{"/remote", "Remote clients", "remote"},
 		{"/general", "General", "general"},

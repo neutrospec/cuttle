@@ -78,6 +78,9 @@ func ValidName(kind, name string) bool {
 		return upstreamNameRe.MatchString(name)
 	case KindInterface:
 		return interfaceNameRe.MatchString(name)
+	case KindForward:
+		// A forward's name follows an upstream's (design 0013 D12).
+		return upstreamNameRe.MatchString(name)
 	}
 	return false
 }

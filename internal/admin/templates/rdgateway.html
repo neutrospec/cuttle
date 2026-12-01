@@ -1,0 +1,132 @@
+{{/* rdgateway is the RD Gateway page of design 0013 D14: the status
+   with what reaches the gateway and its counters, the open sessions, the
+   certificate with its download, install commands, and renewal, the
+   client setup, and the settings of [rd_gateway]; while it is off, what
+   turning it on does. Its Data is a formPage with the rdgateway.save
+   form and an rdView. */}}
+{{define "content"}}{{$f := .Data.Form}}{{with .Data.View}}
+<header class="page-head">
+<div><h1>RD Gateway</h1>
+<p class="lead">A Remote Desktop gateway on {{hostNoun}}: clients sign in to it, and it opens each channel to a target PC through the rules. Each PC still asks for its own login.</p></div>
+{{if .On}}<div class="actions"><a class="btn" href="#clients">Client setup</a></div>
+{{end}}</header>
+{{if .ReadOnly}}{{template "readonly"}}{{end}}
+{{if not .On}}<div class="empty rd-off"><h3>The RD Gateway is off</h3><p>Turn it on to serve <code>mstsc</code> and Windows App on this instance: it runs TLS with a certificate of its own, accepts any credentials, and opens each channel through the rules. On an edge instance, a forward to the gateway's name is usually all you need.</p>
+<div class="actions">{{if and (not .ReadOnly) (not .Show)}}<a class="btn primary" href="/rd-gateway?turn=on#settings" data-turn-on>Turn on the RD Gateway</a>{{end}}<a class="btn" href="/forwards">Open Forwards</a></div></div>
+{{if .Show}}{{template "rd-settings" $}}{{end}}
+{{else}}{{template "rd-status" .}}
+<div id="sessions" class="rd-sessions" data-poll="/rd-gateway">{{template "rd-sessions" $}}</div>
+{{template "rd-certificate" $}}
+{{template "rd-guide" .}}
+{{template "rd-settings" $}}
+{{if not .ReadOnly}}<dialog id="renew-dialog" class="confirm" aria-labelledby="renew-h">{{template "renew-confirm" (renewArgs $.Token .Renew false)}}</dialog>
+{{end}}{{end}}{{template "review-dialog"}}{{end}}{{end}}
+
+{{/* rd-status is the status panel: the state, what reaches the
+   gateway, the listener, the channel ports and keepalive in force, the
+   trust sentence with the sources, and the D13 counters. Its argument
+   is the rdView. */}}
+{{define "rd-status"}}<section class="panel rd-status" aria-labelledby="rds-h"><h2 id="rds-h" class="sr">Status</h2>
+<div class="rd-head">{{if eq .State "unavailable"}}<span class="rd-state bad">Unavailable</span>{{else if eq .State "serving"}}{{if .Unreachable}}<span class="rd-state off">Serving, but unreachable</span>{{else}}<span class="rd-state ok">Serving</span><span class="badge ok">{{template "icon" "check"}}Reachable</span>{{end}}{{else}}<span class="rd-state off">Not running yet</span><span class="hint">The running configuration has no <code>[rd_gateway]</code>; reload to use the file.</span>{{end}}</div>
+{{if eq .State "unavailable"}}<div class="banner error" role="alert">{{template "icon" "alert"}}<div class="b-body"><strong>{{.Error}}</strong><span>Until the certificate pair loads, a tunnel for its names gets 503 and the listener closes each connection. Forwards and the proxy serve on.</span></div></div>
+{{end}}{{if .Unreachable}}<div class="notice warn">{{template "icon" "alert"}}<div class="n-body"><span>The RD Gateway is unreachable: it has no listener and no rule hands tunnels to it.</span><span>{{if and .NewRuleHref (not .ReadOnly)}}<a href="{{.NewRuleHref}}">Add a rule for {{.FirstName}}</a> with the RD Gateway action, or give it a listener below.{{else}}Add a rule with the RD Gateway action, or give it a listener below.{{end}}</span></div></div>
+{{end}}<dl class="kv rd-kv">
+<dt>Reached by</dt><dd>{{range $i, $r := .Reach}}{{if $i}}<br>{{end}}{{if $r.Href}}Rule <a class="name-code" href="{{$r.Href}}">{{$r.Rule}}</a> (#{{$r.Pos}}) hands tunnels for {{range $k, $p := $r.Patterns}}{{if $k}}, {{end}}<code>{{$p}}</code>{{end}}{{with $r.Ports}} on port {{.}}{{end}}{{else}}Its listener <code>{{$r.Listener}}</code>{{end}}{{else}}Nothing yet{{end}}</dd>
+<dt>Listener</dt><dd>{{with .Listener}}{{if .Pending}}<code>{{.Address}}</code> <span class="badge restart">Restart</span> <span class="hint">{{.Text}}</span>{{else if .Address}}<code>{{.Address}}</code> <span class="state {{.State}}">{{.Text}}</span>{{else}}None <span class="hint">{{.Text}}</span>{{end}}{{end}}</dd>
+<dt>Channels</dt><dd>Remote sessions may open {{if eq .Ports "none"}}no port{{else}}port {{.Ports}}{{end}}; the <a href="/rules">rules</a> decide each target PC</dd>
+<dt>Keepalive</dt><dd>{{if eq .Keepalive "0s"}}Off: no server keepalives{{else}}Every {{.Keepalive}} on an idle session{{end}}</dd>
+</dl>
+<div class="rd-trust">{{template "icon" "shield"}}<span>Accepts any credentials; the source allowlist decides who can connect. <a href="/remote">Remote clients</a> allows {{range $i, $s := .Sources}}{{if $i}}, {{end}}<code>{{$s}}</code>{{else}}no sources{{end}}.</span></div>
+<dl class="panel tiles rd-tiles" aria-label="Counters"><div><dt>Open sessions</dt><dd>{{num .SessionsOpen}}</dd></div><div><dt>Sign-ins, ok</dt><dd>{{num .AuthOK}}</dd></div><div><dt>Sign-ins, failed</dt><dd>{{num .AuthFailed}}</dd></div><div><dt>Session errors</dt><dd>{{num .SessionErrors}}</dd></div></dl>
+</section>{{end}}
+
+{{/* rd-sessions is the sessions section, which the script loads again
+   every 5 s: the status's tunnels grouped by gateway session. It never
+   shows a user, domain, workstation, or machine name (design 0013
+   D15). */}}
+{{define "rd-sessions"}}{{with .Data.View}}<section class="section" data-block="rd-sessions" aria-labelledby="sess-h"><div class="section-head"><h2 id="sess-h">Sessions</h2><p>Open gateway sessions and their channels.<span class="js-only"> This list updates every 5 s.</span></p></div>
+{{if .Sessions}}<div class="panel tablewrap"><table class="data resp">
+<thead><tr><th>Target PC</th><th>Session</th><th>Client</th><th>Route</th><th class="n">Age</th><th class="n">Up</th><th class="n">Down</th></tr></thead>
+<tbody>
+{{range .Sessions}}<tr><td class="host lead-cell">{{if .Target}}{{.Target}}{{else}}<span class="muted">No channel yet</span>{{end}}</td><td data-label="Session"><span class="mono">{{.ID}}</span></td><td data-label="Client">{{.Source}}</td><td class="route">{{if .Target}}{{template "route" .Route}}{{if .RuleHref}} <a class="flag" href="{{.RuleHref}}">{{.Rule}}</a>{{else if .Rule}} <span class="flag">{{.Rule}}</span>{{end}}{{end}}</td><td class="n" data-label="Age">{{.Age}}</td><td class="n" data-label="Up">{{bytes .Up}}</td><td class="n" data-label="Down">{{bytes .Down}}</td></tr>
+{{end}}</tbody>
+</table>
+<p class="privacy">Shows the class of the client and target names only. cuttle never records the user, domain, or computer name that a client sends.</p></div>
+{{else}}<div class="empty"><h3>No open sessions</h3><p>A session appears here when a Remote Desktop client signs in through this gateway; its channels to target PCs show their routes and bytes.{{if .SessionsOpen}} {{if eq .SessionsOpen 1}}1 session is{{else}}{{num .SessionsOpen}} sessions are{{end}} open without a channel yet.{{end}}</p></div>
+{{end}}</section>{{end}}{{end}}
+
+{{/* rd-certificate is the certificate in use: the names it covers and
+   the ones it misses, the validity with the days left, the fingerprint
+   with Copy, the key, the warning badges, the download, the install
+   commands of design 0013 D7, and Renew certificate…. */}}
+{{define "rd-certificate"}}{{with .Data.View}}<section class="section" id="certificate" aria-labelledby="cert-h"><div class="section-head"><h2 id="cert-h">Certificate</h2>{{if .Cert}}<p>Self-signed for the gateway names only; each client installs it once.</p>{{end}}</div>
+{{with .Cert}}<div class="panel">
+{{if $.Data.View.Renewed}}<div class="notice warn renewed" role="status">{{template "icon" "alert"}}<span>Renewed. Clients that installed the previous certificate refuse the gateway until they install this one.</span></div>
+{{end}}{{if .Mismatch}}<div class="notice renewed">{{template "icon" "info"}}<span>The certificate file differs from the one in use, so the download holds the new one. It applies at the next successful reload.</span></div>
+{{end}}<div class="cert-grid"><div><div class="panel-head flush"><h3>This certificate</h3><span class="namechips">{{range .Uncovered}}<span class="badge warn">{{template "icon" "alert"}}Does not cover {{.}}</span>{{end}}{{if .Expired}}<span class="badge warn">{{template "icon" "alert"}}Expired</span>{{else if .Soon}}<span class="badge warn">{{template "icon" "alert"}}Expires in {{plural .Days "day"}}</span>{{end}}{{if and (not .Uncovered) (not .Expired) (not .Soon)}}<span class="badge ok">{{template "icon" "check"}}Covers every name</span>{{end}}</span></div>
+<dl class="kv flush">
+<dt>Covers</dt><dd><span class="namechips">{{range .Names}}<span class="chip ok">{{template "icon" "check"}}{{.}}</span>{{end}}{{range .Uncovered}}<span class="chip miss">{{template "icon" "x"}}<span class="sr">Not covered: </span>{{.}}</span>{{end}}</span>{{if .Uncovered}}<span class="hint">names lists {{range $i, $n := .Uncovered}}{{if $i}}, {{end}}<code>{{$n}}</code>{{end}}, which this certificate does not cover. Renew to add {{if gt (len .Uncovered) 1}}them{{else}}it{{end}}.</span>{{end}}</dd>
+<dt>Valid</dt><dd>{{.NotBefore}} to {{.NotAfter}}, {{if .Expired}}<b>expired</b>{{else}}<b class="num">{{plural .Days "day"}}</b> left{{end}}</dd>
+<dt>SHA-256</dt><dd><div class="fp-row"><span class="fp" aria-label="SHA-256 fingerprint">{{range .FP}}<span>{{.}}</span>{{end}}</span><button class="btn sm js-only" type="button" data-copy="{{.FPCopy}}" aria-label="Copy the fingerprint">{{template "icon" "copy"}}Copy</button></div></dd>
+{{with .KeyText}}<dt>Key</dt><dd>{{.}}</dd>{{end}}
+</dl></div>
+<div><div class="panel-head flush"><h3>Install on each client</h3></div>
+<div class="cmds"><p class="hint">Download the certificate, copy it to the client, and run the command there. It trusts the gateway names only.</p>
+{{range $.Data.View.InstallCommands}}<div class="cmd"><span class="c-lab">{{.OS}} <span>{{.Who}}</span></span><div class="codebox"><pre class="code">{{.Command}}</pre><button class="btn sm copy js-only" type="button" data-copy="{{.Command}}" aria-label="Copy the {{.OS}} command">{{template "icon" "copy"}}Copy</button></div></div>
+{{end}}</div></div></div>
+<div class="cert-actions"><a class="btn primary" href="/rd-gateway/certificate.pem" download="cuttle-rd-gateway.crt">{{template "icon" "download"}}Download certificate</a>{{if not $.Data.View.ReadOnly}}<a class="btn" href="/rd-gateway/renew" data-dialog="renew-dialog">{{template "icon" "refresh"}}Renew certificate…</a>{{end}}<span class="hint">Saves <code>cuttle-rd-gateway.crt</code>. On {{hostNoun}}: <code>cuttle rd-gateway export</code>.</span></div>
+</div>
+{{else}}<div class="empty"><h3>The certificate pair did not load</h3><p>{{if .Error}}{{.Error}}. {{end}}Fix the file, then reload; or renew to replace the pair.</p>{{if not .ReadOnly}}<a class="btn" href="/rd-gateway/renew" data-dialog="renew-dialog">{{template "icon" "refresh"}}Renew certificate…</a>{{end}}</div>
+{{end}}</section>{{end}}{{end}}
+
+{{/* rd-guide is the client setup of design 0013 Client configuration:
+   two tabs, Windows App on macOS and mstsc on Windows, which the script
+   switches; without it both clients' steps show. Its argument is the
+   rdView. */}}
+{{define "rd-guide"}}<section class="section" id="clients" aria-labelledby="guide-h"><div class="section-head"><h2 id="guide-h">Client setup</h2><p>Once per client machine, then once per PC in the client.</p></div>
+<div class="panel guide">
+<div class="seg sm guide-tabs js-only" role="radiogroup" aria-label="Client">{{if .Windows}}<label><input type="radio" name="guide-client" value="mstsc" checked><span>mstsc on Windows</span></label><label><input type="radio" name="guide-client" value="mac"><span>Windows App on macOS</span></label>{{else}}<label><input type="radio" name="guide-client" value="mac" checked><span>Windows App on macOS</span></label><label><input type="radio" name="guide-client" value="mstsc"><span>mstsc on Windows</span></label>{{end}}</div>
+<ol class="steps">
+<li><b>Map the gateway name</b><div><span>Add a hosts entry as an administrator, in <code class="g-mac">/etc/hosts</code><span class="g-both"> on macOS or </span><code class="g-win">C:\Windows\System32\drivers\etc\hosts</code><span class="g-both"> on Windows</span>. {{if .HostsEdge}}Clients reach this gateway through an edge instance's forward, so the name points to that edge:{{else}}Clients reach this gateway on its own listener:{{end}}</span>
+{{if .HostsEdge}}<pre class="code"># On the edge machine, whose forward listens on loopback:
+127.0.0.1 {{.FirstName}}
+# On other machines, the address of the edge's LAN forward:
+&lt;forward address&gt; {{.FirstName}}</pre>{{else}}<pre class="code">{{.HostsAddr}} {{.FirstName}}</pre>{{end}}</div></li>
+<li><b>Trust the certificate</b><div><span>Download it above and run <span class="g-mac">the macOS command</span><span class="g-both"> or </span><span class="g-win">the Windows command</span> under <a href="#certificate">Install on each client</a>.</span></div></li>
+<li class="g-mac"><b>Add the gateway in Windows App<span class="g-both"> on macOS</span></b><div><span><span class="ui">Settings › Gateways › +</span>: gateway name <code>{{.FirstName}}</code>, credential <span class="ui">Use PC Credential</span>.</span><span>For each PC: <span class="ui">Edit › General › Gateway</span>: that gateway, and clear <span class="ui">Bypass for local addresses</span>. Name the PC by its fully qualified name, such as <code>pc1.internal.example</code>.</span></div></li>
+<li class="g-win"><b>Set the gateway in mstsc<span class="g-both"> on Windows</span></b><div><span><span class="ui">Show Options › Advanced › Settings</span>: <span class="ui">Use these RD Gateway server settings</span>, server name <code>{{.FirstName}}</code>, logon method <span class="ui">Ask for password (NTLM)</span>.</span><span>Clear <span class="ui">Bypass RD Gateway server for local addresses</span>, and check <span class="ui">Use my RD Gateway credentials for the remote computer</span> for one prompt. Sign in as <code>.\user</code> or <code>PC\user</code>; the gateway accepts any credentials.</span>
+<details class="disclosure"><summary>The same settings in an <code>.rdp</code> file</summary><div class="codebox"><pre class="code">{{.RDPLines}}</pre><button class="btn sm copy js-only" type="button" data-copy="{{.RDPLines}}" aria-label="Copy the .rdp lines">{{template "icon" "copy"}}Copy</button></div></details></div></li>
+<li><b>Connect to a PC</b><div><span>Use the PC's fully qualified name or address. A refused PC reports <code>0x800759DA</code>; check its route with <a href="/rules?channel=1&amp;source=remote">Test a URL as a channel</a>.</span></div></li>
+</ol></div></section>{{end}}
+
+{{/* rd-settings is the form of [rd_gateway]: on or off, the names, the
+   listener, the target ports as three choices, and the keepalive. */}}
+{{define "rd-settings"}}{{$f := .Data.Form}}{{with .Data.View}}<section class="section" id="settings" aria-labelledby="set-h"><div class="section-head"><h2 id="set-h">Settings</h2><p><code>[rd_gateway]</code> in the configuration file.</p></div>
+<div id="form-issues">{{template "form-issues" $}}</div>
+<form id="rd-form" method="post" action="/config/draft" class="settings-form panel panel-pad rd-form" novalidate{{if not .ReadOnly}} data-guard="Unsaved changes to the RD Gateway" data-guard-discard="/rd-gateway"{{if $f.Dirty}} data-guard-dirty{{end}}{{end}}>
+{{if not .ReadOnly}}{{template "default-button"}}{{end}}<input type="hidden" name="csrf" value="{{$.Token}}">
+{{range $f.Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+{{end}}{{$on := $f.Checked "on"}}<fieldset class="fsec"{{if .ReadOnly}} disabled{{end}}><header><h2>On or off</h2><p>Whether this instance serves Remote Desktop clients.</p></header><div class="fields">
+{{with $f.Field "on"}}<div class="field{{if .Invalid}} invalid{{end}}" id="field-on"><label class="check"><input type="checkbox" id="f-on" name="on" value="true"{{if .Checked}} checked{{end}} aria-describedby="f-on-hint f-on-issues" data-rd-on><span>Turn on the RD Gateway</span><span class="hint" id="f-on-hint">Turning it off refuses new sessions at once; open sessions continue. Rules with the RD Gateway action must change first.</span></label>{{template "fissues" .}}</div>
+{{end}}</div></fieldset>
+<fieldset class="fsec rd-on"{{if or .ReadOnly (not $on)}} disabled{{end}}><header><h2>Names</h2><p>Also the certificate's names.</p></header><div class="fields">
+{{template "list-field" ($f.Field "names")}}</div></fieldset>
+<fieldset class="fsec rd-on"{{if or .ReadOnly (not $on)}} disabled{{end}}><header><h2>Listener</h2><p>Optional. Edges reach the gateway through a rule instead.</p></header><div class="fields">
+{{template "text-field" ($f.Field "listen")}}</div></fieldset>
+<fieldset class="fsec rd-on"{{if or .ReadOnly (not $on)}} disabled{{end}}><header><h2>Channels and keepalive</h2><p>Channels are decided by the <a href="/rules">rules</a>, like a <code>CONNECT</code> to the target PC.</p></header><div class="fields">
+{{with $f.Field "ports"}}<div class="field choice ports-choice{{if .Invalid}} invalid{{end}}" id="field-ports"><span class="label" id="f-ports-l">Target ports for remote sessions</span>
+<div class="rcards one" role="radiogroup" id="f-ports" aria-labelledby="f-ports-l"{{with .Described}} aria-describedby="{{.}}"{{end}}>
+<label class="rcard"><input type="radio" name="ports" value="default"{{if eq .Value "default"}} checked{{end}}><b>Default (3389)</b><span class="hint">The Remote Desktop port.</span></label>
+<label class="rcard"><input type="radio" name="ports" value="these"{{if eq .Value "these"}} checked{{end}}><b>These ports</b><span class="hint">Only the ports listed.</span></label>
+<label class="rcard"><input type="radio" name="ports" value="none"{{if eq .Value "none"}} checked{{end}}><b>No ports</b><span class="hint">Writes <code>ports = []</code>: every remote channel is refused; local sessions still connect.</span></label>
+</div>
+{{template "field-msgs" .}}{{end}}<div class="choice-sub">{{template "list-field" ($f.Field "ports_list")}}</div>
+<p class="hint">Local sessions have no port limit, as local clients have none.</p></div>
+{{template "text-field" ($f.Field "keepalive")}}</div></fieldset>
+{{if not .ReadOnly}}<div class="form-foot">
+<button type="submit" class="btn primary" name="intent" value="review" data-primary data-fragment="review" data-alt="form-issues">Review changes</button>
+<button type="submit" class="btn" name="intent" value="check" data-fragment="form-issues">Check</button>
+<span class="spacer"></span>
+<span class="hint">Nothing is written until you apply the review. {{reviewKey}} reviews.</span>
+</div>
+{{end}}</form></section>{{end}}{{end}}

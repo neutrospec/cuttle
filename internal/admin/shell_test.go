@@ -218,11 +218,12 @@ func TestShellNavigation(t *testing.T) {
 	nav = nav[:strings.Index(nav, "</nav>")]
 	text := strings.Join(strings.Fields(tagRE.ReplaceAllString(nav, " ")), " ")
 	want := "Traffic Overview Domains Live Configuration Rules 4 Upstreams 2 " +
-		"Interfaces 2 Proxy Remote clients General Admin Account Advanced"
+		"Interfaces 2 Forwards 0 RD Gateway Proxy Remote clients General Admin Account Advanced"
 	if text != want {
 		t.Errorf("navigation:\n got %q\nwant %q", text, want)
 	}
-	links := []string{"/", "/domains", "/live", "/rules", "/upstreams", "/interfaces", "/proxy", "/remote", "/general", "/account", "/settings"}
+	links := []string{"/", "/domains", "/live", "/rules", "/upstreams", "/interfaces", "/forwards", "/rd-gateway", "/proxy", "/remote",
+		"/general", "/account", "/settings"}
 	for _, href := range links {
 		if !strings.Contains(nav, `<a href="`+href+`"`) {
 			t.Errorf("navigation lacks a link to %s", href)
@@ -479,7 +480,10 @@ func TestShellFormats(t *testing.T) {
 // the stylesheet's light and dark tokens: text tokens 4.5:1 on every
 // surface, each hue 4.5:1 on its soft background and on the surface,
 // the hues and --line-strong 3:1 as UI colors, the primary button's
-// text, and the banner and badge text on the soft backgrounds.
+// text, and the banner and badge text on the soft backgrounds. The hues
+// include rd-gateway's of design 0013 D14. The line numbers of a diff's
+// added and removed lines use --ink-2, which reaches 4.5:1 on those
+// lines' backgrounds (OI-0006 BE-R1).
 func TestContrastTokens(t *testing.T) {
 	css, err := assets.ReadFile("static/admin.css")
 	if err != nil {
@@ -500,10 +504,13 @@ func TestContrastTokens(t *testing.T) {
 	light := tokens(text[:dark])
 	end := strings.Index(text[dark:], "\n}\n")
 	themes := map[string]map[string]string{"light": light, "dark": tokens(text[dark : dark+end])}
-	hues := []string{"direct", "upstream", "block", "warn", "ok"}
+	hues := []string{"direct", "upstream", "block", "warn", "ok", "rdgw"}
+	if !regexp.MustCompile(`\.dl\.add \.ln, \.dl\.del \.ln \{ color: var\(--ink-2\); \}`).MatchString(text) {
+		t.Error("the line numbers of added and removed diff lines do not use --ink-2 (OI-0006 BE-R1)")
+	}
 	for name, tk := range themes {
-		if len(tk) != 19 {
-			t.Fatalf("%s: %d color tokens, want the 19 of design 0009 D11 and --on-ink", name, len(tk))
+		if len(tk) != 21 {
+			t.Fatalf("%s: %d color tokens, want the 19 of design 0009 D11, --on-ink, and the rd-gateway pair of 0013 D14", name, len(tk))
 		}
 		check := func(fg, bg string, min float64) {
 			t.Helper()

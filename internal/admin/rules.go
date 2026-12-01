@@ -298,7 +298,7 @@ func (s *Server) addRuleOps() {
 		},
 		Test: func(s *Server, w http.ResponseWriter, r *http.Request, v session, d *draft) {
 			q := postedTest(r)
-			view := &rulesView{TestInput: r.PostForm.Get("test"), Remote: q.remote, TestAddrs: q.addrs}
+			view := &rulesView{TestInput: r.PostForm.Get("test"), Remote: q.remote, TestAddrs: q.addrs, Channel: q.channel, Forward: q.forward}
 			if d.candCfg != nil && strings.TrimSpace(view.TestInput) != "" {
 				view.Test = s.explainView(d.candCfg, view.TestInput, q, s.backend.Status())
 				view.TestAddrs = view.Test.Addrs
@@ -451,6 +451,12 @@ type rulesView struct {
 	Remote    bool
 	// TestAddrs is the "Resolves to" input (design 0010 D9).
 	TestAddrs string
+	// ChannelOn offers "As an RD Gateway channel" while [rd_gateway] is
+	// configured, Channel is its state, and Forward names the forward
+	// whose target "Test the target" of the Forwards page tests (design
+	// 0013 D14).
+	ChannelOn, Channel bool
+	Forward            string
 }
 
 // ruleRow is one rule of the chain.
@@ -593,7 +599,7 @@ func (s *Server) getRules(w http.ResponseWriter, r *http.Request, _ string, v se
 	// A GET never resolves: "Resolves to" gives the addresses, and only
 	// the "Look up" post makes a lookup (design 0010 D9).
 	input := q.Get("test")
-	tq := testQuery{remote: q.Get("source") == "remote", addrs: q.Get("addrs")}
+	tq := testQuery{remote: q.Get("source") == "remote", addrs: q.Get("addrs"), channel: q.Get("channel") == "1", forward: q.Get("forward")}
 	if r.Method == http.MethodPost {
 		tq = postedTest(r)
 		tq.lookup = true
@@ -605,6 +611,8 @@ func (s *Server) getRules(w http.ResponseWriter, r *http.Request, _ string, v se
 	}
 	view := s.rulesView(r.Context(), st, st.doc, q.Get("q"), tv)
 	view.TestInput, view.Remote, view.TestAddrs = input, tq.remote, tq.addrs
+	view.ChannelOn = st.cfg.RDGateway != nil
+	view.Channel, view.Forward = tq.channel && view.ChannelOn, tq.forward
 	page := pageData{Title: "Rules", Token: v.csrf, Page: "rules", Data: &formPage{Form: fm, View: view}}
 	if wantsFragment(r) {
 		s.renderFragment(w, http.StatusOK, "rules", "rules-test", page)
@@ -749,6 +757,13 @@ func (s *Server) getRule(w http.ResponseWriter, r *http.Request, _ string, v ses
 		vals := map[string]string{"action": "direct", "ifaces": "default", "position": "first",
 			"allow_loopback": "false", "allow_private": "false", "allow_remote_private": "false", "bind_private": "false",
 			"failover_private": "false"}
+		if r.URL.Query().Get("action") == "rd-gateway" && st.doc.RDGateway.Set && len(st.doc.RDGateway.V.Names.V) > 0 {
+			// "Add a rule for <name>" of the RD Gateway page: the first
+			// gateway name on port 443, handed to this instance's RD
+			// Gateway (design 0013 D14).
+			vals["action"], vals["hosts"], vals["ports"] = "rd-gateway", st.doc.RDGateway.V.Names.V[0], "443"
+			vals["name"] = st.doc.FreeRuleName("rdg")
+		}
 		if f := r.URL.Query().Get("from"); config.ValidName(config.KindRule, f) {
 			if dup, err := st.doc.DuplicateRule(f); err == nil {
 				vals = ruleValues(dup)

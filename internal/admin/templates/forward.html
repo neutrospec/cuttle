@@ -1,0 +1,55 @@
+{{/* forward is the forward editor of design 0013 D14 as a page, without
+   the script; with it, the Forwards page loads the forward-editor block
+   into its dialog. Its Data is a formPage with the forward.save form and
+   a forwardEditView. */}}
+{{define "content"}}{{$f := .Data.Form}}{{with .Data.View}}{{if .Missing}}
+<header class="page-head"><div><p class="crumbs"><a href="/forwards">Forwards</a> /</p><h1>Forward not found</h1>
+<p class="lead">There is no forward named <code>{{.Missing}}</code>. It may have been renamed or deleted.</p></div></header>
+<a class="btn" href="/forwards">Back to forwards</a>
+{{else}}<header class="page-head"><div><p class="crumbs"><a href="/forwards">Forwards</a> /</p>
+<h1>{{if .New}}Add forward{{else}}Edit forward <span class="name-code">{{$f.Target}}</span>{{end}}</h1>
+<p class="lead">Each connection to this address goes to the target, routed by the rules as a CONNECT to it. Clients must trust the target, not cuttle.</p></div></header>
+<div class="panel up-page">{{template "forward-editor" $}}</div>
+{{template "review-dialog"}}{{end}}{{end}}{{end}}
+
+{{/* forward-editor is the editor's form: Name and Listen, Target with
+   the route that the draft gets now and the advice of design 0013 D15,
+   and Note. */}}
+{{define "forward-editor"}}{{$f := .Data.Form}}{{with .Data.View}}<div class="up-editor" data-block="forward-editor">
+<form id="forward-form" method="post" action="/config/draft" class="upstream-form forward-form" novalidate{{if not .ReadOnly}} data-fwd-live{{end}}{{if and (not .ReadOnly) (not .Fragment)}} data-guard="{{if .New}}Unsaved new forward{{else}}Unsaved changes to forward {{$f.Target}}{{end}}" data-guard-discard="{{if .New}}/forwards/new{{else}}/forwards/{{$f.Target}}{{end}}"{{end}}>
+{{if not .ReadOnly}}<button type="submit" class="sr default-btn" name="intent" value="review" data-fragment="review" data-alt="forward-issues" tabindex="-1" aria-hidden="true">Review changes</button>
+{{end}}<input type="hidden" name="csrf" value="{{$.Token}}">
+{{range $f.Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+{{end}}{{if .Fragment}}<div class="dlg-head"><div><h2 id="editor-h">{{if .New}}Add forward{{else}}Edit forward <span class="name-code">{{$f.Target}}</span>{{end}}</h2>
+<p>Each connection to this address goes to the target, routed by the rules as a CONNECT to it. Clients must trust the target, not cuttle.</p></div>
+<button class="btn quiet icon-btn" type="button" data-close aria-label="Close">{{template "icon" "x"}}</button></div>
+{{end}}<div class="dlg-body">
+<div id="forward-issues">{{template "forward-issues" $}}</div>
+<fieldset class="fields"{{if .ReadOnly}} disabled{{end}}>
+<div class="row2">
+{{with $f.Field "name"}}<div class="field{{if .Invalid}} invalid{{end}}"><label for="f-name">Name</label><input class="input mono" id="f-name" name="name" value="{{$f.Value "name"}}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="f-name-hint f-name-issues"{{if .Invalid}} aria-invalid="true"{{end}}><div class="hint" id="f-name-hint">Lowercase letters, digits, and hyphens; logs and status name the forward by it.</div>{{template "fissues" .}}</div>
+{{end}}{{with $f.Field "listen"}}<div class="field{{if .Invalid}} invalid{{end}}"><label for="f-listen">Listen <span class="badge restart">Restart</span></label><input class="input mono" id="f-listen" name="listen" value="{{$f.Value "listen"}}" placeholder="127.0.0.1:443" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="f-listen-hint f-listen-issues"{{if .Invalid}} aria-invalid="true"{{end}}><div class="hint" id="f-listen-hint">Applies at the next start. An <code>IP:port</code> of {{hostNoun}}: loopback for clients on {{hostNoun}}, another address for the remote clients that <a href="/remote">proxy.remote.sources</a> allows.</div>{{template "fissues" .}}</div>
+{{end}}</div>
+{{with $f.Field "dest"}}<div class="field{{if .Invalid}} invalid{{end}}"><label for="f-dest">Target</label><input class="input mono" id="f-dest" name="dest" value="{{$f.Value "dest"}}" placeholder="rdg.internal.example:443" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="f-dest-hint f-dest-issues target-route target-advice"{{if .Invalid}} aria-invalid="true"{{end}}><div class="hint" id="f-dest-hint"><code>host:port</code>, decided by the rules for the listener's clients.</div>{{template "fissues" .}}
+<div class="route-now" id="target-route" aria-live="polite">{{with $.Data.View.RouteNow}}<span>Route now:</span>{{template "fwd-route" .}}{{end}}</div>
+<div class="notice caution" id="target-advice">{{template "icon" "alert"}}<span>{{$.Data.View.Advice}}</span></div></div>
+{{end}}{{with $f.Field "note"}}<div class="field{{if .Invalid}} invalid{{end}}"><label for="f-note">Note <span class="hint">optional</span></label><input class="input" id="f-note" name="note" value="{{$f.Value "note"}}" maxlength="120" autocomplete="off" aria-describedby="f-note-hint f-note-issues"{{if .Invalid}} aria-invalid="true"{{end}}><div class="hint" id="f-note-hint">One line, up to 120 characters.</div>{{template "fissues" .}}</div>
+{{end}}</fieldset>
+</div>
+<div class="dlg-foot">{{if not .ReadOnly}}<button class="btn primary" type="submit" name="intent" value="review" data-primary data-fragment="review" data-alt="forward-issues">Review changes</button>
+{{end}}<a class="btn" href="/forwards" data-close>{{if .ReadOnly}}Back to forwards{{else}}Cancel{{end}}</a>
+<span class="spacer"></span>
+{{if .Delete}}<button class="btn danger" type="submit" form="forward-delete" name="intent" value="review" data-fragment="review">{{template "icon" "trash"}}Delete forward</button>
+{{end}}</div>
+</form>
+{{with .Delete}}<form id="forward-delete" method="post" action="/config/draft" class="inline-form">
+<input type="hidden" name="csrf" value="{{$.Token}}">
+{{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+{{end}}</form>
+{{end}}</div>{{end}}{{end}}
+
+{{/* forward-issues is the issue block of the forward editor: the
+   form-issues block, and the route that the draft gets, which the script
+   moves under Target after a live check (design 0013 D14). A check and a
+   refused review answer it to a script request. */}}
+{{define "forward-issues"}}<div class="stack" data-block="forward-issues">{{template "form-issues" .}}{{with .Data.View}}{{if .RouteNow}}<div hidden data-route-now><span>Route now:</span>{{template "fwd-route" .RouteNow}}</div>{{else}}<div hidden data-route-now></div>{{end}}{{end}}</div>{{end}}

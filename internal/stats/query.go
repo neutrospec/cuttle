@@ -275,6 +275,47 @@ func (s *Store) RuleTotals(ctx context.Context, f Filter) ([]Total, error) {
 	return s.totals(ctx, f, "rule", "rule", func(t *Total) []any { return []any{&t.Rule} })
 }
 
+// maxHostTotals bounds the hosts of one HostTotals query.
+const maxHostTotals = 256
+
+// HostTotals sums the filter's rows of each host in hosts over every
+// route, for the target column of the admin's Forwards page: the
+// statistics have no forward key, so a forward's target host counts its
+// forwards and every CONNECT to it (design 0013 D13, D14). A host without
+// rows in the window is absent from the map. At most maxHostTotals hosts
+// are asked at once; the rest are ignored.
+func (s *Store) HostTotals(ctx context.Context, f Filter, hosts []string) (map[string]Total, error) {
+	if err := f.Check(); err != nil {
+		return nil, err
+	}
+	out := map[string]Total{}
+	if len(hosts) == 0 {
+		return out, nil
+	}
+	hosts = hosts[:min(len(hosts), maxHostTotals)]
+	where, args := f.where()
+	marks := strings.TrimSuffix(strings.Repeat("?, ", len(hosts)), ", ")
+	for _, h := range hosts {
+		args = append(args, h)
+	}
+	q := `SELECT host, sum(connects) + sum(http_requests), sum(failures), sum(bytes_up), sum(bytes_down)
+FROM host_hour WHERE ` + where + ` AND host IN (` + marks + `) GROUP BY host`
+	rs, err := s.reader.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	for rs.Next() {
+		var host string
+		t := Total{Hosts: 1}
+		if err := rs.Scan(&host, &t.Requests, &t.Failures, &t.BytesUp, &t.BytesDown); err != nil {
+			return nil, err
+		}
+		out[host] = t
+	}
+	return out, rs.Err()
+}
+
 func (s *Store) totals(ctx context.Context, f Filter, group, order string, keys func(*Total) []any) ([]Total, error) {
 	if err := f.Check(); err != nil {
 		return nil, err
@@ -316,4 +357,9 @@ func (s *Stats) InterfaceTotals(ctx context.Context, f Filter) ([]Total, error) 
 
 func (s *Stats) RuleTotals(ctx context.Context, f Filter) ([]Total, error) {
 	return s.store.RuleTotals(ctx, f)
+}
+
+// HostTotals is Store.HostTotals over the read-only connection.
+func (s *Stats) HostTotals(ctx context.Context, f Filter, hosts []string) (map[string]Total, error) {
+	return s.store.HostTotals(ctx, f, hosts)
 }

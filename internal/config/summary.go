@@ -63,7 +63,9 @@ func Summarize(old, new *Doc, hint Hint) []SummaryLine {
 	s.rules(old, new)
 	s.upstreams(old, new)
 	s.interfaces(old, new)
+	s.forwards(old, new)
 	s.settings(old, new)
+	s.rdGateway(old, new)
 	if l := s.renameLine(); l != nil {
 		return append([]SummaryLine{l}, s.out...)
 	}
@@ -352,6 +354,43 @@ func increasing(names []string, pos map[string]int) map[string]bool {
 
 func (s *summary) upstreams(old, new *Doc) {
 	entities(s, KindUpstream, "Upstream", old.Upstreams, new.Upstreams, func(u DocUpstream) string { return u.Name }, upstreamChanges)
+}
+
+func forwardChanges(_ *summary, a, b DocForward) []string {
+	return []string{
+		hidden("note", diff(a.Note, b.Note)),
+		keyDiff("listen", diff(Some(a.Listen), Some(b.Listen))),
+		keyDiff("target", diff(Some(a.Target), Some(b.Target))),
+	}
+}
+
+func (s *summary) forwards(old, new *Doc) {
+	entities(s, KindForward, "Forward", old.Forwards, new.Forwards, func(f DocForward) string { return f.Name }, forwardChanges)
+}
+
+// rdGateway compares [rd_gateway]: added with its names, removed, or each
+// changed key with its old and new value (design 0013 D12).
+func (s *summary) rdGateway(old, new *Doc) {
+	o, n := old.RDGateway, new.RDGateway
+	switch {
+	case !o.Set && n.Set:
+		s.out = append(s.out, line("", "[rd_gateway]", " added: names "+show(n.V.Names)))
+		return
+	case o.Set && !n.Set:
+		s.out = append(s.out, line("", "[rd_gateway]", " removed: the RD Gateway turns off"))
+		return
+	case !o.Set:
+		return
+	}
+	key := func(path, d string) {
+		if d != "" {
+			s.out = append(s.out, line("", path, ": "+d))
+		}
+	}
+	key("rd_gateway.names", listDiff(o.V.Names, n.V.Names))
+	key("rd_gateway.listen", diff(o.V.Listen, n.V.Listen))
+	key("rd_gateway.ports", listDiff(intStrings(o.V.Ports), intStrings(n.V.Ports)))
+	key("rd_gateway.keepalive", diff(o.V.Keepalive, n.V.Keepalive))
 }
 
 func (s *summary) interfaces(old, new *Doc) {

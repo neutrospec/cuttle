@@ -1,0 +1,36 @@
+{{/* rdshared holds the blocks that the Forwards and RD Gateway pages of
+   design 0013 D14 share with other pages. */}}
+{{/* fwd-route is the route that the rules give a forward's target for
+   its listener's class (design 0013 D14): the route badge, what decided,
+   and the class; its argument is a fwdRoute. */}}
+{{define "fwd-route"}}{{template "route" .Route}}<span class="via">{{if .RuleHref}}rule <a class="name-code" href="{{.RuleHref}}">{{.Rule}}</a> (#{{.Pos}}){{else}}<span class="name-code">{{.Rule}}</span>{{end}}, for {{.Class}} clients{{with .When}}, {{.}}{{end}}</span>{{if .Blocked}}<p class="wrn">Every connection is closed.</p>{{end}}{{end}}
+
+{{/* renew-confirm is the confirmation of "Renew certificate…" (design
+   0013 D7, D14): in the RD Gateway page's dialog with the script, and as
+   a page without it. It says that every client must install the new
+   certificate, that the reload applies config.toml as it is on disk and
+   that a file with errors leaves the current certificate in use, that
+   open sessions continue, and, while the file differs from the running
+   configuration, that this reload applies that change too. Its argument
+   is a renewArgs. */}}
+{{define "renew-confirm"}}<div class="review{{if .Page}} panel review-page confirm-page{{end}}" data-block="renew">
+<form method="post" action="/rd-gateway/renew" data-leave>
+<input type="hidden" name="csrf" value="{{.Token}}">
+<input type="hidden" name="confirm" value="renew">
+<div class="dlg-head"><div>{{if .Page}}<h1 id="renew-h">{{else}}<h2 id="renew-h">{{end}}Renew the certificate?{{if .Page}}</h1>{{else}}</h2>{{end}}
+<p>cuttle creates a new key and certificate for the names below, then reloads.</p></div>
+{{if not .Page}}<button class="btn quiet icon-btn" type="button" data-close aria-label="Close">{{template "icon" "x"}}</button>
+{{end}}</div>
+<div class="dlg-body">
+{{with .R}}{{if .Refused}}<div class="banner error" role="alert">{{template "icon" "alert"}}<div class="b-body"><strong>{{.Refused}}</strong></div></div>
+{{else}}<dl class="kv flush"><dt>Names</dt><dd>{{range $i, $n := .Names}}{{if $i}}, {{end}}<code>{{$n}}</code>{{end}}</dd><dt>Valid</dt><dd>825 days from now</dd></dl>
+<div class="notice warn">{{template "icon" "alert"}}<div class="n-body"><strong>Every client must install the new certificate.</strong><span>Until a client installs it, that client refuses the gateway. Download it here afterwards and run the install command on each Windows PC and Mac.</span></div></div>
+<ul><li>The reload applies <code>config.toml</code> as it is on disk, with any edit saved since the last reload. If the file has errors, the reload is refused and the current certificate stays in use.</li><li>Open sessions continue with the current certificate.</li></ul>
+{{if .Differs}}<div class="notice">{{template "icon" "info"}}<span>The file changed since cuttle loaded it; this reload applies that change too.</span></div>
+{{end}}{{end}}{{end}}</div>
+<div class="dlg-foot">{{if not .R.Refused}}<button type="submit" class="btn danger">{{template "icon" "refresh"}}Renew and reload</button>
+{{end}}<span class="spacer"></span>
+<a class="btn quiet" href="/rd-gateway#certificate" data-close>Cancel</a>
+</div>
+</form>
+</div>{{end}}

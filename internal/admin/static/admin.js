@@ -892,6 +892,22 @@
 
   const input = $("#test-url", testForm);
   const addrs = $("#test-addrs", testForm);
+  // The test's kind: "As an RD Gateway channel", and the forward whose
+  // target "Test the target" of the Forwards page tests (design 0013
+  // D14).
+  const channel = document.getElementById("test-channel");
+  const extra = () => {
+    const kv = [];
+    if (channel && channel.checked) kv.push(["channel", "1"]);
+    const fw = testForm.elements.namedItem("forward");
+    if (fw && fw.value) kv.push(["forward", fw.value]);
+    return kv;
+  };
+  if (channel) {
+    channel.addEventListener("change", () => {
+      input.placeholder = channel.checked ? "Test a channel, such as pc1.internal.example:3389" : "Test a URL, such as https://wiki.internal.example/";
+    });
+  }
   const test = () => {
     if (!input.value.trim()) {
       out.replaceChildren();
@@ -908,9 +924,12 @@
       body.set("test", input.value);
       body.set("source", source);
       body.set("addrs", given);
+      for (const [k, v] of extra()) body.set(k, v);
       req = loadFragment(out, order.getAttribute("action"), { method: "POST", body });
     } else {
-      req = loadFragment(out, "/rules?" + new URLSearchParams({ test: input.value, source, addrs: given }), { method: "GET" });
+      const q = new URLSearchParams({ test: input.value, source, addrs: given });
+      for (const [k, v] of extra()) q.set(k, v);
+      req = loadFragment(out, "/rules?" + q, { method: "GET" });
     }
     req.then((r) => mark(r.root), (err) => {
       if (err.name !== "AbortError") failed(out, test, err);
@@ -934,7 +953,7 @@
   let timer = 0;
   input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(test, 500); });
   if (addrs) addrs.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(test, 500); });
-  testForm.addEventListener("change", (e) => { if (e.target.name === "source") test(); });
+  testForm.addEventListener("change", (e) => { if (e.target.name === "source" || e.target.name === "channel") test(); });
   testForm.addEventListener("submit", (e) => {
     e.preventDefault();
     clearTimeout(timer);
@@ -1241,4 +1260,107 @@
       setTimeout(() => { if (!dlg.open) slot.replaceChildren(); }, 50);
     });
   }
+})();
+
+/* ------------------------------------------------------ Copy buttons */
+// A button with data-copy="<text>" copies the text and says so (design
+// 0013 D14); it shows only with the script.
+(() => {
+  const { icon, announce } = window.cuttle;
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-copy]");
+    if (!b) return;
+    e.preventDefault();
+    let ok = true;
+    try {
+      await navigator.clipboard.writeText(b.dataset.copy);
+    } catch (err) {
+      ok = false;
+    }
+    if (!b.dataset.label) b.dataset.label = b.textContent;
+    b.replaceChildren(icon(ok ? "check" : "alert"), ok ? "Copied" : "Copy failed");
+    announce(ok ? "Copied" : "Copy failed; select the text instead");
+    clearTimeout(Number(b.dataset.timer || 0));
+    b.dataset.timer = String(setTimeout(() => b.replaceChildren(icon("copy"), b.dataset.label), 1500));
+  });
+})();
+
+/* ------------------------------------------------------ Forward editor */
+// The live check of design 0013 D14: 500 ms after the last change, once
+// the name, listener, and target all hold a value, the draft is checked;
+// the answer holds the field issues and the route that the draft gets
+// now, which goes under Target. The dialog drops its form when it closes.
+(() => {
+  const { $, loadFragment, failed } = window.cuttle;
+  const route = (block) => {
+    const now = block && $("[data-route-now]", block);
+    const slot = document.getElementById("target-route");
+    if (now && slot) slot.replaceChildren(...Array.from(now.childNodes, (n) => n.cloneNode(true)));
+  };
+  new MutationObserver((records) => {
+    for (const r of records) {
+      for (const n of r.addedNodes) {
+        if (n.nodeType === 1 && n.matches('[data-block="forward-issues"]')) route(n);
+      }
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+  let timer = 0;
+  document.addEventListener("input", (e) => {
+    const form = e.target.closest && e.target.closest("form[data-fwd-live]");
+    if (!form) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const filled = ["name", "listen", "dest"].every((n) => form.elements[n] && form.elements[n].value.trim());
+      const issues = document.getElementById("forward-issues");
+      if (!filled || !issues) return;
+      const body = new URLSearchParams(new FormData(form));
+      body.set("intent", "check");
+      loadFragment(issues, form.getAttribute("action"), { method: "POST", body }).catch((err) => {
+        if (err.name !== "AbortError") failed(issues, () => form.dispatchEvent(new Event("input", { bubbles: true })), err);
+      });
+    }, 500);
+  });
+  const slot = document.getElementById("forward-editor");
+  const dlg = slot && slot.closest("dialog");
+  if (dlg) {
+    dlg.addEventListener("close", () => {
+      clearTimeout(timer);
+      setTimeout(() => { if (!dlg.open) slot.replaceChildren(); }, 50);
+    });
+  }
+})();
+
+/* ---------------------------------------------------- RD Gateway page */
+// "Turn on the RD Gateway" enables the settings below it, and turning it
+// off disables them, as the page draws them without the script; the
+// sessions update every 5 s, but not while a dialog or menu is open or
+// the page is hidden; after "Turn on" the Names field takes the focus
+// (design 0013 D14).
+(() => {
+  const { $, $$, loadFragment } = window.cuttle;
+  const on = $("input[data-rd-on]");
+  if (on) {
+    on.addEventListener("change", () => {
+      for (const fs of $$("fieldset.rd-on", on.form)) fs.disabled = !on.checked;
+    });
+  }
+  if (new URLSearchParams(location.search).get("turn") === "on") {
+    // After the browser has scrolled to #settings.
+    window.addEventListener("load", () => {
+      const target = document.getElementById("f-names-entry") || document.getElementById("f-names");
+      if (!target) return;
+      target.scrollIntoView({ block: "center" });
+      target.focus();
+    });
+  }
+  const box = $("[data-poll]");
+  if (!box) return;
+  const tick = () => {
+    if (document.hidden || $("dialog[open]") || $("details[open].menu-details")) {
+      setTimeout(tick, 1000);
+      return;
+    }
+    loadFragment(box, box.dataset.poll, { method: "GET" }).then(() => setTimeout(tick, 5000), () => setTimeout(tick, 15000));
+  };
+  setTimeout(tick, 5000);
 })();

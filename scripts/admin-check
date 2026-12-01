@@ -16,7 +16,9 @@
 # Remote clients, General, and Account pages, TestAdminScreensRules for
 # the Rules and Upstreams pages, and TestAdminScreensRoute for the
 # overview, the domains rule filter, Route a host, and the Account error
-# summary; they drive their flows with and without the script. All use a
+# summary, and TestAdminScreensRDGateway for the Forwards and RD Gateway
+# pages of design 0013 D14 and the traffic pages of a gateway instance;
+# they drive their flows with and without the script. All use a
 # throwaway profile and the mock keychain; Chrome opens no window and no
 # debugging port, and its only proxy is a listener that refuses every
 # request.
@@ -43,6 +45,7 @@ CUTTLE_ADMIN_CHROME=1 go test -count=1 -v -run '^TestAdminScreens$' ./internal/a
 CUTTLE_ADMIN_CHROME=1 go test -count=1 -v -run '^TestAdminScreensSettings$' ./internal/admin
 CUTTLE_ADMIN_CHROME=1 go test -count=1 -v -run '^TestAdminScreensRules$' ./internal/admin
 CUTTLE_ADMIN_CHROME=1 go test -count=1 -v -run '^TestAdminScreensRoute$' ./internal/admin
+CUTTLE_ADMIN_CHROME=1 go test -count=1 -v -run '^TestAdminScreensRDGateway$' ./internal/admin
 { set +x; } 2>/dev/null
 # Only this run's processes: anything whose command line names its
 # temporary directory, such as the binary under cuttle-bin-* and Chrome

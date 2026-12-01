@@ -14,14 +14,16 @@
 {{end}}</header>
 <section class="panel panel-pad test-panel" aria-labelledby="test-h"><h2 id="test-h" class="sr">Test a URL</h2>
 <form class="testbar" id="rules-test-form" method="get" action="/rules" role="search">
-<div class="t-input">{{template "icon" "search"}}<input class="input" id="test-url" name="test" value="{{.TestInput}}" aria-label="Test a URL" aria-describedby="test-hint" placeholder="Test a URL, such as https://wiki.internal.example/" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+<div class="t-input">{{template "icon" "search"}}<input class="input" id="test-url" name="test" value="{{.TestInput}}" aria-label="Test a URL" aria-describedby="test-hint" placeholder="{{if .Channel}}Test a channel, such as pc1.internal.example:3389{{else}}Test a URL, such as https://wiki.internal.example/{{end}}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
 <label class="t-addrs"><span>Resolves to</span><input class="input mono" id="test-addrs" name="addrs" value="{{.TestAddrs}}" aria-describedby="test-hint" placeholder="10.20.0.5 2001:db8::5" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
 <div class="seg sm" role="radiogroup" aria-label="Client"><label><input type="radio" name="source" value="local"{{if not .Remote}} checked{{end}}><span>Local</span></label><label><input type="radio" name="source" value="remote"{{if .Remote}} checked{{end}}><span>Remote</span></label></div>
-{{with .Query}}<input type="hidden" name="q" value="{{.}}">
+{{if .ChannelOn}}<label class="test-kind"><input type="checkbox" id="test-channel" name="channel" value="1"{{if .Channel}} checked{{end}}>As an RD Gateway channel</label>
+{{end}}{{with .Forward}}<input type="hidden" name="forward" value="{{.}}">
+{{end}}{{with .Query}}<input type="hidden" name="q" value="{{.}}">
 {{end}}<button class="btn primary" type="submit">Test</button>
 <button class="btn" type="submit" formmethod="post" formaction="/rules/lookup" name="csrf" value="{{$.Token}}" data-lookup>Look up</button>
 </form>
-<p class="hint t-hint" id="test-hint">A URL, a <code>host:port</code>, or a host. Test resolves nothing and connects nowhere; Resolves to gives a name's addresses, and Look up resolves it once through cuttle.</p>
+<p class="hint t-hint" id="test-hint">A URL, a <code>host:port</code>, or a host. Test resolves nothing and connects nowhere; Resolves to gives a name's addresses, and Look up resolves it once through cuttle.{{if .ChannelOn}} As a channel, a <code>host:port</code> is decided as a gateway session's channel, with <code>rd_gateway.ports</code> for a remote session; a bare host means port 3389.{{end}}</p>
 <div id="rules-test" class="test-out">{{template "rules-test" $}}</div>
 </section>
 {{if or .Rules .Query}}<div class="toolbar">

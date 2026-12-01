@@ -1,0 +1,5 @@
+{{/* renew is the confirmation of "Renew certificate…" as a page, for a
+   browser without the script (design 0013 D14). Its Data is a
+   renewView. */}}
+{{define "content"}}<p class="crumbs"><a href="/rd-gateway">RD Gateway</a> /</p>
+{{template "renew-confirm" (renewArgs .Token .Data true)}}{{end}}

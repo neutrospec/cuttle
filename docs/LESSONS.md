@@ -759,3 +759,25 @@ removes entries. Append new entries at the end, oldest first.
   internal/config`; put a helper that needs such a package into a
   sub-package, as `internal/testenv/tsgu` does, and run `go vet ./...`
   after adding it.
+
+### 2026-12-02 — implementer — edit scripts with patterns typed from memory, again
+
+- Task: TASK-0054, editing Go files and their doc comments with
+  `python3 - <<'EOF'` scripts that assert each old text and replace it.
+- Attempts: 2 failures of the same kind, recorded because the
+  2026-11-26 entry on multi-file edit scripts already covers it.
+- What failed: the old text of a doc comment was typed from memory, in
+  `internal/admin/rdgateway.go` ("tunnels by their session: each"
+  wrapped differently) and in `internal/admin/config.go` ("besides the
+  editor paths …"). The first script stopped before writing; the second
+  asserted per file, so it had already written `internal/admin/forms.go`
+  when the `config.go` assertion stopped it, and only `git diff --stat`
+  showed the half-applied state. Separately, the Bash tool's removal
+  safety check refused `rm -rf "$R"` with `R=$(mktemp -d …)`, and once a
+  long heredoc with no removal at all.
+- What to do instead: print the lines with `grep -n -A3` or `sed -n`
+  first and paste the old text from that output; write the script to a
+  file in the scratchpad and run it with `python3 -I script.py ROOT`,
+  checking every pattern of every file before writing any; and give
+  scratch directories literal paths, such as `/tmp/cuttle-ac-<tag>`, so
+  that their removal names a literal path.

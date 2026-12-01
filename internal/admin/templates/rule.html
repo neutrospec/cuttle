@@ -46,7 +46,8 @@
 {{end}}{{template "iflist" .}}{{else}}<input type="hidden" name="ifaces" value="{{$f.Value "ifaces"}}">
 {{end}}{{template "fissues" ($f.Field "ifaces")}}{{template "fissues" ($f.Field "ifaces_list")}}
 </div>
-</div></fieldset>
+{{if $.Data.View.RDGateway}}<div class="field if-rd-gateway"><div class="notice">{{template "icon" "info"}}<span>Nothing is dialed for these names: the RD Gateway runs TLS on the tunnel itself. The target PCs that its sessions open are decided by the rules again, as channels; <a href="/rd-gateway">RD Gateway</a> shows the sessions and the certificate.</span></div></div>
+{{end}}</div></fieldset>
 {{if .New}}<fieldset class="fsec"{{if .ReadOnly}} disabled{{end}}><header><h2>Position</h2><p>First is usual: a new rule is often an exception to the rules below it.</p></header>
 <div class="fields">{{with $f.Field "position"}}<div class="field{{if .Invalid}} invalid{{end}}"><label for="f-position">Place the rule</label><select class="input" id="f-position" name="position" aria-describedby="f-position-issues">{{range $.Data.View.Positions}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>{{template "fissues" .}}</div>{{end}}</div></fieldset>
 {{end}}<div class="form-foot">{{if not .ReadOnly}}<button class="btn primary" type="submit" name="intent" value="review" data-primary data-fragment="review" data-alt="form-issues">Review changes</button>

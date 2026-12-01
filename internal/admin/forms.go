@@ -584,8 +584,8 @@ func (f *form) addIssue(name string, entry int, msg string, warn bool) {
 // issueRef is a validator key path split into its parts (design 0009
 // D7): rule[3].domains[2] is entity rule, index 3, key domains, entry 2.
 type issueRef struct {
-	// Entity is rule, upstream, interface, proxy, proxy.remote, admin,
-	// stats, log, or "" for the top level.
+	// Entity is rule, upstream, interface, forward, proxy, proxy.remote,
+	// admin, stats, log, rd_gateway, or "" for the top level.
 	Entity string
 	// Index is the 1-based index of a rule, upstream, or interface; 0 for
 	// a table or for the whole array.
@@ -598,8 +598,8 @@ type issueRef struct {
 
 var (
 	keyPartRE = regexp.MustCompile(`^(.+?)(?:\[([1-9][0-9]*)\])?$`)
-	arrays    = []string{config.KindRule, config.KindUpstream, config.KindInterface}
-	tables    = []string{"proxy.remote", "proxy", "admin", "stats", "log"}
+	arrays    = []string{config.KindRule, config.KindUpstream, config.KindInterface, config.KindForward}
+	tables    = []string{"proxy.remote", "proxy", "admin", "stats", "log", "rd_gateway"}
 )
 
 // parseIssueKey splits a key path that the validator emits. The key may
@@ -679,7 +679,7 @@ func (r issueRef) path() string {
 // the tables.
 func entityLabel(r issueRef, d *config.Doc) []seg {
 	switch r.Entity {
-	case config.KindRule, config.KindUpstream, config.KindInterface:
+	case config.KindRule, config.KindUpstream, config.KindInterface, config.KindForward:
 		name := entityName(r, d)
 		label := strings.ToUpper(r.Entity[:1]) + r.Entity[1:]
 		if name == "" {
@@ -690,13 +690,15 @@ func entityLabel(r issueRef, d *config.Doc) []seg {
 		return plain("Proxy")
 	case "proxy.remote":
 		return plain("Remote clients")
+	case "rd_gateway":
+		return plain("RD Gateway")
 	}
 	return plain("General")
 }
 
 func entityHref(r issueRef, d *config.Doc) string {
 	switch r.Entity {
-	case config.KindRule, config.KindUpstream, config.KindInterface:
+	case config.KindRule, config.KindUpstream, config.KindInterface, config.KindForward:
 		if name := entityName(r, d); name != "" {
 			return "/" + r.Entity + "s/" + url.PathEscape(name)
 		}
@@ -705,6 +707,8 @@ func entityHref(r issueRef, d *config.Doc) string {
 		return "/proxy"
 	case "proxy.remote":
 		return "/remote"
+	case "rd_gateway":
+		return "/rd-gateway"
 	}
 	return "/general"
 }
@@ -727,6 +731,10 @@ func entityName(r issueRef, d *config.Doc) string {
 		if i < len(d.Interfaces) {
 			return d.Interfaces[i].Name
 		}
+	case config.KindForward:
+		if i < len(d.Forwards) {
+			return d.Forwards[i].Name
+		}
 	}
 	return ""
 }
@@ -742,6 +750,8 @@ func entityIndex(kind, name string, d *config.Doc) int {
 		_, i = d.Upstream(name)
 	case config.KindInterface:
 		_, i = d.Interface(name)
+	case config.KindForward:
+		_, i = d.Forward(name)
 	default:
 		return 0
 	}

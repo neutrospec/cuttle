@@ -1,0 +1,40 @@
+{{/* forwards is the Forwards page of design 0013 D14: each forward with
+   its note; its listener with the state, Bound since, Retrying every
+   30 s, Removed, or a Restart badge while it has no listener yet, and
+   which clients reach it; its target with the route that the rules give
+   it for the listener's class; its open connections; and its target
+   host's last 24 hours. The editor opens in the page's dialog with the
+   script and as a page without it. Its Data is a formPage whose View is
+   a forwardsView. */}}
+{{define "content"}}{{with .Data.View}}
+<header class="page-head">
+<div><h1>Forwards</h1>
+<p class="lead">TCP ports on {{hostNoun}} whose every connection goes to a fixed target, routed by the rules as a <code>CONNECT</code> to it.</p></div>
+{{if not .ReadOnly}}<div class="actions"><a class="btn primary" href="/forwards/new" data-fragment="forward-editor">{{template "icon" "plus"}}Add forward</a></div>
+{{end}}</header>
+{{if .Rows}}<div class="toolbar"><span class="meta">{{plural .Count "forward"}}, {{plural (int .Open) "open connection"}}</span><span class="meta">{{if .Traffic}}Target traffic: last 24 hours, <abbr title="Statistics count each forwarded connection under its target host, together with every CONNECT to that host, so forwards to one target show the same numbers.">all connections to the target</abbr>{{else}}{{.TrafficLine}}{{end}}</span></div>
+<div class="panel"><div class="ent-head fwd" aria-hidden="true"><span>Forward</span><span>Listener</span><span>Target and route</span><span>Open now</span><span>Target, 24 h</span><span></span></div>
+<ul class="ents" aria-label="Forwards">
+{{range $i, $r := .Rows}}<li class="ent fwd{{if $r.Removed}} removed{{end}}">
+<div class="e-col">{{if $r.Removed}}<span class="e-name">{{$r.Name}}</span>{{else}}<a class="e-name" href="/forwards/{{$r.Name}}" data-fragment="forward-editor">{{$r.Name}}</a>{{with $r.Note}}<span class="e-note">{{.}}</span>{{end}}{{end}}{{if $r.Warnings}}<span class="sr">Warnings: {{join $r.Warnings "; "}}</span>{{end}}</div>
+<div class="e-col"><span class="lst"><code>{{$r.Listen}}</code></span>{{if $r.Removed}}<span class="state removed">Removed</span><span class="hint">{{if $r.Running}}Not in the file; it serves until a reload removes it.{{else}}Its listener closes new connections until the next start.{{end}}</span>{{else if $r.Pending}}<span class="badge restart">Restart</span><span class="hint">Starts listening at the next start.</span>{{else if eq $r.State "retrying"}}<span class="state retrying">Retrying every 30 s</span>{{with $r.Error}}<span class="hint">{{.}}</span>{{end}}{{else}}<span class="state {{$r.State}}">{{if eq $r.State "bound"}}Bound{{with $r.Since}} since {{.}}{{end}}{{else}}{{$r.State}}{{end}}</span>{{end}}<span class="hint">{{if $r.Remote}}Remote clients that <a href="/remote">proxy.remote.sources</a> allows{{else}}Clients on {{hostNoun}}{{end}}</span></div>
+<div class="e-col"><code>{{$r.Target}}</code>{{if not $r.Removed}}{{with $r.Route}}{{template "fwd-route" .}}{{end}}{{end}}</div>
+<div class="e-col e-use">{{if $r.Active}}<span class="open-n">{{plural (int $r.Active) "connection"}}</span><span class="hint">{{bytes $r.Up}} up, {{bytes $r.Down}} down</span>{{else}}<span class="muted">None open</span>{{end}}</div>
+<div class="r-traffic">{{if and $.Data.View.Traffic (not $r.Removed)}}<div><span class="ph-lab">Target, 24 h: </span><b>{{num $r.TargetReq}}</b> conn</div><div>{{bytes $r.TargetBytes}}</div>{{end}}</div>
+{{if $r.Removed}}<span class="r-menu"></span>
+{{else}}<details class="r-menu menu-details"><summary class="btn quiet icon-btn" aria-label="Actions for forward {{$r.Name}}">{{template "icon" "more"}}</summary>
+<div class="menu" role="menu">
+<a role="menuitem" href="/forwards/{{$r.Name}}" data-fragment="forward-editor">{{template "icon" "edit"}}{{if $.Data.View.ReadOnly}}View{{else}}Edit{{end}}</a>
+{{with $r.TestHref}}<a role="menuitem" href="{{.}}">{{template "icon" "search"}}Test the target</a>
+{{end}}{{if $r.Delete}}<hr><button type="submit" role="menuitem" class="danger" form="fwddel-{{$i}}" name="intent" value="review" data-fragment="review">{{template "icon" "trash"}}Delete…</button>
+{{end}}</div></details>
+{{end}}</li>
+{{end}}</ul></div>
+{{range $i, $r := .Rows}}{{with $r.Delete}}<form id="fwddel-{{$i}}" method="post" action="/config/draft" class="inline-form">
+<input type="hidden" name="csrf" value="{{$.Token}}">
+{{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+{{end}}</form>
+{{end}}{{end}}<p class="hint fwd-advice">Forward only to services that use TLS for their own name or authenticate their clients: any web page on a client machine can send to a forward's port.</p>
+{{else}}<div class="empty"><h3>No forwards</h3><p>Add one to pass a TCP port, such as an RD Gateway's, through the chain.</p>{{if not .ReadOnly}}<a class="btn primary" href="/forwards/new" data-fragment="forward-editor">{{template "icon" "plus"}}Add forward</a>{{end}}</div>
+{{end}}<dialog id="editor-dialog" class="editor-dialog" aria-labelledby="editor-h"><div id="forward-editor" class="editor-slot"></div></dialog>
+{{template "review-dialog"}}{{end}}{{end}}

@@ -69,6 +69,10 @@ type fakeBackend struct {
 	// net is the instance's Network, which answers Lookup and records
 	// each lookup (design 0010 D9).
 	net *testenv.Net
+	// onReload, when set, runs with mu held after a reload that applied
+	// the file, as the RD Gateway loads its certificate pair at every
+	// reload (design 0013 D7).
+	onReload func(b *fakeBackend)
 }
 
 func newFakeBackend(t *testing.T) *fakeBackend {
@@ -154,6 +158,9 @@ func (b *fakeBackend) Reload() (control.ReloadResult, bool) {
 	}
 	res.RestartRequired = config.RestartRequired(b.start, cfg)
 	b.cfg, b.loadedAt, b.lastErr, b.restart = cfg, time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC), "", res.RestartRequired
+	if b.onReload != nil {
+		b.onReload(b)
+	}
 	return res, true
 }
 

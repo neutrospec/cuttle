@@ -17,9 +17,12 @@ homebrew/core already ships a `squid` formula.
 7. [Compatibility matrix](COMPATIBILITY.md) tracks outcomes on actual clients.
 8. [Windows guide](WINDOWS.md) gives the steps to install, run, upgrade,
    and remove cuttle on Windows, and its limits there.
-9. [Windows checklist](WINDOWS_CHECKLIST.md) gives the outside tester's
-   steps and expected results on Windows.
-10. [Tasks](TASKS.md) holds the current status and next action of each change.
-11. [Open issues](OPEN_ISSUES.md) tracks significant carry-over work.
-12. [Changelog](../CHANGELOG.md) lists the changes and upgrade steps of each
+9. [RD Gateway guide](RD_GATEWAY.md) gives the setup of Remote Desktop
+   through cuttle: the forward, the RD Gateway, its certificate, the
+   client steps, and troubleshooting.
+10. [Windows checklist](WINDOWS_CHECKLIST.md) gives the outside tester's
+    steps and expected results on Windows.
+11. [Tasks](TASKS.md) holds the current status and next action of each change.
+12. [Open issues](OPEN_ISSUES.md) tracks significant carry-over work.
+13. [Changelog](../CHANGELOG.md) lists the changes and upgrade steps of each
     release.

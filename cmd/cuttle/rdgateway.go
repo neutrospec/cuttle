@@ -2,13 +2,9 @@ package main
 
 import (
 	"context"
-	"crypto/x509"
 	"encoding/json"
-	"encoding/pem"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"strings"
 	"text/tabwriter"
@@ -47,33 +43,6 @@ func cmdRDGateway(p sysx.Platform, args []string, lookup env, stdout, stderr io.
 	return exitUsage
 }
 
-// readLeaf reads the certificate file of the store in dir and returns its
-// first certificate, the leaf.
-func readLeaf(dir string) (*x509.Certificate, error) {
-	s := &rdgw.CertStore{Dir: dir}
-	data, err := os.ReadFile(s.CertPath())
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("no RD Gateway certificate in %s; cuttle serve creates one when [rd_gateway] is configured, or run cuttle rd-gateway renew", dir)
-	}
-	if err != nil {
-		return nil, err
-	}
-	for {
-		var b *pem.Block
-		b, data = pem.Decode(data)
-		if b == nil {
-			return nil, fmt.Errorf("%s holds no certificate", s.CertPath())
-		}
-		if b.Type == "CERTIFICATE" {
-			leaf, err := x509.ParseCertificate(b.Bytes)
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", s.CertPath(), err)
-			}
-			return leaf, nil
-		}
-	}
-}
-
 // configuredNames returns rd_gateway.names of the configuration at path,
 // or nil when it cannot be read or has no [rd_gateway].
 func configuredNames(p sysx.Platform, path string) []string {
@@ -105,7 +74,7 @@ func cmdRDGatewayCert(p sysx.Platform, args []string, lookup env, stdout, stderr
 		fmt.Fprintln(stderr, "cuttle:", err)
 		return exitFailure
 	}
-	leaf, err := readLeaf(pp.RDGateway.Path)
+	leaf, err := rdgw.ReadLeaf(pp.RDGateway.Path)
 	if err != nil {
 		fmt.Fprintln(stderr, "cuttle:", err)
 		return exitFailure
@@ -164,7 +133,7 @@ func cmdRDGatewayExport(args []string, lookup env, stdout, stderr io.Writer) int
 		fmt.Fprintln(stderr, "cuttle:", err)
 		return exitFailure
 	}
-	leaf, err := readLeaf(pp.RDGateway.Path)
+	leaf, err := rdgw.ReadLeaf(pp.RDGateway.Path)
 	if err != nil {
 		fmt.Fprintln(stderr, "cuttle:", err)
 		return exitFailure
@@ -231,7 +200,7 @@ func cmdRDGatewayRenew(p sysx.Platform, args []string, lookup env, stdout, stder
 		fmt.Fprintln(stderr, "cuttle: renew:", err)
 		return exitFailure
 	}
-	leaf, err := readLeaf(pp.RDGateway.Path)
+	leaf, err := rdgw.ReadLeaf(pp.RDGateway.Path)
 	if err != nil {
 		fmt.Fprintln(stderr, "cuttle:", err)
 		return exitFailure
@@ -269,36 +238,4 @@ func cmdRDGatewayRenew(p sysx.Platform, args []string, lookup env, stdout, stder
 	fmt.Fprintf(stderr, "cuttle: no running instance reloaded (%v); the new certificate applies at the next start or reload\n", err)
 	fmt.Fprintf(stdout, "export it with cuttle rd-gateway export --out %s\n", exportName)
 	return exitOK
-}
-
-// certificateWarnings reports, from the files of design 0013 D7, a
-// certificate that does not cover rd_gateway.names, expires within 30
-// days, or has expired, for cuttle check (D12). A missing certificate is
-// no warning: cuttle serve creates one.
-func certificateWarnings(cfg *config.Config, cfgPath string, dir string, now time.Time) []config.Issue {
-	if cfg.RDGateway == nil {
-		return nil
-	}
-	leaf, err := readLeaf(dir)
-	if err != nil {
-		if _, statErr := os.Stat((&rdgw.CertStore{Dir: dir}).CertPath()); errors.Is(statErr, fs.ErrNotExist) {
-			return nil
-		}
-		return []config.Issue{{File: cfgPath, Key: "rd_gateway", Msg: "the RD Gateway certificate cannot be read: " + err.Error()}}
-	}
-	const fix = "; run cuttle rd-gateway renew, then install the new certificate on every client"
-	var out []config.Issue
-	if missing := rdgw.Uncovered(leaf, cfg.RDGateway.Names); len(missing) > 0 {
-		out = append(out, config.Issue{File: cfgPath, Key: "rd_gateway.names",
-			Msg: "the RD Gateway certificate does not cover " + strings.Join(missing, ", ") + fix})
-	}
-	switch rdgw.ExpiryState(leaf.NotAfter, now) {
-	case "expired":
-		out = append(out, config.Issue{File: cfgPath, Key: "rd_gateway",
-			Msg: "the RD Gateway certificate expired on " + leaf.NotAfter.UTC().Format(time.RFC3339) + fix})
-	case "expires soon":
-		out = append(out, config.Issue{File: cfgPath, Key: "rd_gateway",
-			Msg: "the RD Gateway certificate expires on " + leaf.NotAfter.UTC().Format(time.RFC3339) + fix})
-	}
-	return out
 }

@@ -325,7 +325,7 @@ func TestAdminPages(t *testing.T) {
 
 	res, body, _ = adminGet(t, c, base+"/live")
 	if res.StatusCode != 200 || !hasRow(body, "bulk.cuttle.test:80", "connect", "direct", "local") ||
-		!strings.Contains(body, `<meta http-equiv="refresh" content="5">`) || !strings.Contains(body, "Active tunnels (1)") {
+		!strings.Contains(body, `<meta http-equiv="refresh" content="5">`) || !strings.Contains(body, "Active connections (1)") {
 		t.Errorf("/live:\n%s", body)
 	}
 	open.Close()
