@@ -44,11 +44,11 @@ A closed task becomes one line under Closed:
 ### TASK-0056 — Windows CI failures after the M6 push
 
 - Milestone: M6 (design 0013)
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: implementer on its own branch
+- Workers: implementer on `t3/fix-windows-ci-tests`; fresh reviewer
 - Base: `7561184` and this entry
-- Candidate: none
+- Candidate: `4a10737`, tree `08a1e27`
 - Evidence: `windows-test` run 46725401397 on `7561184` failed on both
   runners: `TestConfigRDGatewayAction` skips the sample
   `interfaces.toml` by a suffix with `/`, which a Windows path does not
@@ -56,8 +56,7 @@ A closed task becomes one line under Closed:
   where it expects at least three, a timer-resolution flake of a test
   unchanged since TASK-0039
 - Findings: none
-- Next action: implementer — fix both tests and show them failing
-  before the fix on the Windows code path where possible
+- Next action: reviewer — review the two test fixes
 
 ### TASK-0048 — Publish v0.4.0
 
