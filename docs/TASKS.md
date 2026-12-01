@@ -45,9 +45,10 @@ A closed task becomes one line under Closed:
 
 - Milestone: none (new scope; design 0013 proposes its place in the
   roadmap)
-- Status: review
-- Iteration: 1/3
-- Workers: researcher and designer (done); fresh reviewer
+- Status: design (review fix round)
+- Iteration: 2/3
+- Workers: designer on `t3/design-rd-gateway-relay`; a fresh reviewer
+  re-checks the fixes
 - Base: `6ccfe1a` and this entry
 - Candidate: research 0005 `fcb09f0` (tree `b4fd5cb`), applied to
   `main` as `588929d`; design 0013 `4ffd212` (tree `a0a176f`) on
@@ -55,7 +56,11 @@ A closed task becomes one line under Closed:
   M6 roadmap section
 - Evidence: docs only; the designer's link and anchor check passed and
   the scan patterns match only the author line
-- Findings: none
+- Findings: the iteration 1 review returned the change for one fix
+  round: F1 (medium, security: a general loopback forward is reachable
+  by web content) and F2 (medium, security: no criterion or mutation
+  proof for the new listeners' source checks); F3 and F4 (medium), F5–F11
+  (minor), and N1–N8 are folded into the same round
 - Context: on 2026-12-01 the user asked for cuttle to relay Remote
   Desktop as an RD Gateway, besides the HTTPS proxy, and chose research
   first. The clients are Windows `mstsc` and Windows App on macOS. Both
@@ -73,8 +78,8 @@ A closed task becomes one line under Closed:
   follow the functional stages after a prototype (Q5); the user runs the
   `mstsc` check on a Windows PC (Q6); M6 goes ahead of M3.2 and M3.3,
   whose checks and guide run alongside (Q7)
-- Next action: reviewer — review research 0005 and design 0013; the
-  designer then folds in the findings and the user's decisions
+- Next action: designer — address F1–F11 and N1–N8 and record the
+  user's decisions in 0013
 
 ### TASK-0048 — Publish v0.4.0
 
