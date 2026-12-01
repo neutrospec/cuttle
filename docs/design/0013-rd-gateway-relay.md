@@ -3,8 +3,8 @@
 **Status** — Accepted (TASK-0050, 2026-12-01, after two review
 iterations and the user's answers to the seven
 [questions](#questions-for-the-user), recorded in
-[Decisions of the user](#decisions-of-the-user)); stage M6.1 (TASK-0051)
-landed.
+[Decisions of the user](#decisions-of-the-user)); stages M6.1 (TASK-0051)
+and M6.2 (TASK-0052) landed.
 
 **Review history** — Iteration 1 was proposed on 2026-12-01; its review
 findings F1–F11 and N1–N8 are addressed in iteration 2, together with
