@@ -44,16 +44,18 @@ A closed task becomes one line under Closed:
 ### TASK-0053 — M6.3 `rd-gateway` handoff
 
 - Milestone: M6.3 (design 0013)
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: implementer on its own branch
+- Workers: implementer on `t3/rd-gateway-rule-handoff`; fresh reviewer
 - Base: `5c67116` and this entry
-- Candidate: none
-- Evidence: none
+- Candidate: `7edbbab` and `4ca1d99` (records of 0002, 0003, 0004,
+  0005, 0006, and 0009), tree `10e334a`
+- Evidence: `scripts/gate t0`, `scripts/gate t1`, and
+  `scripts/admin-check` pass on `10e334a` with go1.27.4 and Chrome
+  158.0.8127.37; eight mutation proofs each fail their target test
 - Findings: none
-- Next action: implementer — build the `rd-gateway` action and the
-  handoff per the M6.3 row of 0013's implementation split, with RH1–RH6
-  and T0, T1, and T2, settling BB-R1–BB-R4 and BB-R6
+- Next action: reviewer — review the candidate against 0013 M6.3 and
+  RH1–RH6
 
 ### TASK-0048 — Publish v0.4.0
 
