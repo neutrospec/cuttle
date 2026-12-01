@@ -1,0 +1,13 @@
+# want: 9 proxy.remote.default: "rd-gateway" applies only to rules
+name = "cuttle-gateway"
+
+[proxy]
+default = "direct"
+
+[proxy.remote]
+sources = ["10.8.0.2/32"]
+default = "rd-gateway"
+
+[rd_gateway]
+names = ["rdg.internal.example"]
+listen = "127.0.0.1:18443"

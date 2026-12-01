@@ -12,6 +12,7 @@ import (
 	"github.com/neutrospec/cuttle/internal/config"
 	"github.com/neutrospec/cuttle/internal/netx"
 	"github.com/neutrospec/cuttle/internal/policy"
+	"github.com/neutrospec/cuttle/internal/rdgw"
 	"github.com/neutrospec/cuttle/internal/stats"
 )
 
@@ -138,14 +139,24 @@ func (p *Proxy) acceptForwards(f *forwardListener, l net.Listener) {
 // relayed first. A refused decision or a failed dial closes the client
 // connection without a byte; its decision line records the outcome and
 // status that a CONNECT would have received.
+//
+// A connection decided rd-gateway is handed to the RD Gateway without a
+// byte written, and stays open, counted as active, until the RD Gateway
+// closes it (design 0013 D3).
 func (p *Proxy) serveForward(f *forwardListener, c *trackedConn, fwd config.Forward, snap *snapshot) {
-	defer p.handlers.leave()
-	defer c.Close()
 	f.active.Add(1)
 	p.live.Add(1, stats.ForwardsActive)
-	defer func() {
+	end := func() {
 		f.active.Add(-1)
 		p.live.Add(-1, stats.ForwardsActive)
+		c.Close()
+		p.handlers.leave()
+	}
+	handed := false
+	defer func() {
+		if !handed {
+			end()
+		}
 	}()
 	ex := &exchange{
 		id:      newID(),
@@ -187,6 +198,14 @@ func (p *Proxy) serveForward(f *forwardListener, c *trackedConn, fwd config.Forw
 		}
 		p.useConn(ex, server, info, true)
 		established(server, nil)
+	case policy.ActionRDGateway:
+		if !p.gw.Available() {
+			p.replyGatewayUnavailable(w, ex)
+			return
+		}
+		ex.status = http.StatusOK
+		handed = true
+		p.handoff(ex, c, nil, rdgw.ConnMeta{Source: c.source, Client: remoteAddr(c.Conn)}, "", end)
 	default:
 		u := ex.snap.upstreams[ex.d.Upstream]
 		p.tunnelUpstream(ctx, w, ex, u, syntheticHead(ex.target, ex.snap.cfg.Name, u.cfg.Disclosure), established)

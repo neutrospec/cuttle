@@ -1193,35 +1193,50 @@ Move resolved items to Closed with their resolving commit or evidence.
     FreeRDP sends its legs without a body, and a cheap fix does not
     exist. Add the request's body framing (`none`, `length`, `chunked`)
     to the debug `rd gateway request` line so that RD1 and RD2 record
-    it, including the framing of the resent IN.
+    it, including the framing of the resent IN. Settled in TASK-0053:
+    the line has `body` (`none`, `length`, `chunked`), the resent IN
+    logs its own line with `resent=true` and `body`, 0013 D13 says so,
+    and `TestRDGatewayRequestFraming` checks each form.
   - BB-R2 (from the TASK-0052 review, minor, test): two behaviors have
     no test that fails when they break: server keepalives written off
     the timer goroutine (`internal/rdgw/session.go`), so that a client
     that stops reading OUT cannot hold its session past the idle limit,
     and the per-request source re-check (`admitted` in
-    `internal/rdgw/gateway.go`). Add a test for each.
+    `internal/rdgw/gateway.go`). Add a test for each. Settled in
+    TASK-0053: `TestRDGatewayBlockedOut` (a client that stops reading
+    OUT while the target sends 64 MiB) and `TestRDGatewayRequestSources`
+    (a reload that removes the source closes the kept-alive connection
+    at its next request), each proven by mutation.
   - BB-R3 (from the TASK-0052 review, nit, docs): the status fields
     `certificate.uncovered` and `listener.since` appear neither in 0013
-    D13's JSON example nor in 0006 D4's field list.
+    D13's JSON example nor in 0006 D4's field list. Settled in
+    TASK-0053: 0013 D13 has a second example with both, and 0006 D4
+    lists them.
   - BB-R4 (from the TASK-0052 review, nit now, M6.3): `channelOpener.Open`
     (`internal/proxy/rdgateway.go`) treats every action other than
     `block` and `direct` as an upstream; once M6.3 adds the `rd-gateway`
     action, a channel decided by it would dereference a nil upstream in
     the IN goroutine and end the process. Refuse it with `0x800759DA`
-    as D10 requires, with a test.
+    as D10 requires, with a test. Settled in TASK-0053: the opener
+    refuses `rd-gateway` with outcome `blocked`, status `403`, and
+    `0x800759DA`, answers any other unknown route as an internal error,
+    and `TestRDGatewayHandoff` checks the refusal (proven by mutation).
   - BB-R5 (from the TASK-0052 review, nit, M6.4): D12 says the admin
     settings validator shows the certificate warnings, but
     `certificateWarnings` lives in `cmd/cuttle` and only `cuttle check`
     uses it; move it to a shared package when the admin page needs it.
   - BB-R6 (from the TASK-0052 review, nit, logging): the `listener bound`
     line of the RD Gateway listener after a retry carries the
-    `listener` key twice (`internal/proxy/proxy.go`).
+    `listener` key twice (`internal/proxy/proxy.go`). Settled in
+    TASK-0053: the line carries `listener=rd_gateway` once, checked by
+    `TestRDGatewayListenerRetry` (proven by mutation).
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
-  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BA-R2, and BB-R1–BB-R6) in the
+  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BA-R2, and BB-R5) in the
   briefs of the stages they affect; the producer closes each item with
-  the commit that settles it. TASK-0052 settled AZ-R2–AZ-R4 and BA-R1;
+  the commit that settles it. TASK-0053 settled BB-R1–BB-R4 and BB-R6;
+  TASK-0052 settled AZ-R2–AZ-R4 and BA-R1;
   TASK-0049 settled AY-R1; TASK-0046 settled
   AV-R1, AV-R2, and AV-R5;
   TASK-0045 settled V12, AJ-R4, AL-R1,

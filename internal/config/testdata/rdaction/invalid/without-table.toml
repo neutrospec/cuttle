@@ -1,0 +1,11 @@
+# want: 11 rule[1].action: "rd-gateway" needs [rd_gateway] on this instance
+name = "cuttle-gateway"
+
+[proxy]
+default = "direct"
+
+[[rule]]
+name = "rdg"
+hosts = ["rdg.internal.example"]
+ports = [443]
+action = "rd-gateway"

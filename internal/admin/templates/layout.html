@@ -109,6 +109,6 @@
 
 {{/* route draws the badge of a route in its color (design 0009 D11);
    its argument has Action and Upstream. */}}
-{{define "route"}}{{if eq .Action "direct"}}<span class="badge direct"><span class="sw"></span>direct</span>{{else if eq .Action "block"}}<span class="badge block"><span class="sw"></span>block</span>{{else}}<span class="badge upstream"><span class="sw"></span>upstream <b>{{.Upstream}}</b></span>{{end}}{{end}}
+{{define "route"}}{{if eq .Action "direct"}}<span class="badge direct"><span class="sw"></span>direct</span>{{else if eq .Action "block"}}<span class="badge block"><span class="sw"></span>block</span>{{else if eq .Action "rd-gateway"}}<span class="badge rd-gateway"><span class="sw"></span>rd-gateway</span>{{else}}<span class="badge upstream"><span class="sw"></span>upstream <b>{{.Upstream}}</b></span>{{end}}{{end}}
 
-{{define "routename"}}{{if eq .Action "direct"}}direct{{else if eq .Action "block"}}block{{else}}upstream:{{.Upstream}}{{end}}{{end}}
+{{define "routename"}}{{if eq .Action "direct"}}direct{{else if eq .Action "block"}}block{{else if eq .Action "rd-gateway"}}rd-gateway{{else}}upstream:{{.Upstream}}{{end}}{{end}}

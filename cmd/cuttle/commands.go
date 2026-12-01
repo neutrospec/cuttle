@@ -11,6 +11,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/neutrospec/cuttle/internal/authority"
 	"github.com/neutrospec/cuttle/internal/config"
 	"github.com/neutrospec/cuttle/internal/netx"
 	"github.com/neutrospec/cuttle/internal/paths"
@@ -111,18 +112,21 @@ func (a *addrFlags) Set(s string) error {
 }
 
 const explainUsage = "usage: cuttle explain [--config PATH] [--remote] [--address IP]... [--resolve] TARGET\n" +
-	"       cuttle explain [--config PATH] [--remote] [--address IP]... [--resolve] --forward NAME"
+	"       cuttle explain [--config PATH] [--remote] [--address IP]... [--resolve] --forward NAME\n" +
+	"       cuttle explain [--config PATH] [--remote] [--address IP]... [--resolve] --channel HOST:PORT"
 
 // explainNetwork is the Network of cuttle explain --resolve: the system
 // resolver, which cuttle serve uses too. Tests replace it, so that they
 // use no real DNS (design 0007 D3).
 var explainNetwork netx.Network = netx.System{}
 
-// cmdExplain prints how the configuration routes a target, or with
-// --forward the target of a forward for its listener's class, which
-// --remote overrides (design 0013 D13). Where p has no interface
-// selection, no list can be in force, so its interfaces line is always
-// system routing (design 0011 D9).
+// cmdExplain prints how the configuration routes a target, with --forward
+// the target of a forward for its listener's class, which --remote
+// overrides, or with --channel a host:port as a channel of the RD
+// Gateway, with rd_gateway.ports for --remote (design 0013 D13). Where p
+// has no interface selection, no list can be in force, so its interfaces
+// line is always system routing (design 0011 D9). A route that dials
+// nothing, rd-gateway, has no interfaces line.
 func cmdExplain(p sysx.Platform, args []string, lookup env, stdout, stderr io.Writer) int {
 	fl := newFlags("explain", stderr)
 	cfgFlag := fl.String("config", "", "configuration file `PATH`")
@@ -131,7 +135,8 @@ func cmdExplain(p sysx.Platform, args []string, lookup env, stdout, stderr io.Wr
 	fl.Var(&addrs, "address", "an address of the target, `IP`, given without DNS; repeatable")
 	resolve := fl.Bool("resolve", false, "look the target up once through the system resolver; never connects")
 	forward := fl.String("forward", "", "explain the target of the forward named `NAME`")
-	if fl.Parse(args) != nil || (*forward == "") != (fl.NArg() == 1) || fl.NArg() > 1 {
+	channel := fl.Bool("channel", false, "explain HOST:PORT as a channel of the RD Gateway")
+	if fl.Parse(args) != nil || (*forward == "") != (fl.NArg() == 1) || fl.NArg() > 1 || (*channel && *forward != "") {
 		fmt.Fprintln(stderr, explainUsage)
 		return exitUsage
 	}
@@ -140,7 +145,20 @@ func cmdExplain(p sysx.Platform, args []string, lookup env, stdout, stderr io.Wr
 		return exitUsage
 	}
 	if *forward == "" {
-		t, _, err := config.ParseTarget(fl.Arg(0))
+		parse := func(s string) (authority.Authority, error) {
+			t, _, err := config.ParseTarget(s)
+			return t, err
+		}
+		if *channel {
+			// A channel names a host and a port, as a channel create does.
+			parse = func(s string) (authority.Authority, error) {
+				if strings.Contains(s, "://") {
+					return authority.Authority{}, errors.New("--channel takes HOST:PORT, not a URL")
+				}
+				return authority.ParseConnect(s)
+			}
+		}
+		t, err := parse(fl.Arg(0))
 		if err != nil {
 			fmt.Fprintf(stderr, "cuttle: %v\n", err)
 			return exitUsage
@@ -171,6 +189,10 @@ func cmdExplain(p sysx.Platform, args []string, lookup env, stdout, stderr io.Wr
 	if *remote {
 		src = policy.SourceRemote
 	}
+	if *channel && cfg.RDGateway == nil {
+		fmt.Fprintf(stderr, "cuttle: %s has no [rd_gateway], so it has no channels\n", path)
+		return exitFailure
+	}
 	var fwd config.Forward
 	if *forward != "" {
 		var ok bool
@@ -197,6 +219,12 @@ func cmdExplain(p sysx.Platform, args []string, lookup env, stdout, stderr io.Wr
 		e, err = config.ExplainForwardLookup(ctx, cfg, fwd, src, explainNetwork.LookupNetIP)
 	case *forward != "":
 		e, err = config.ExplainForward(cfg, fwd, src, addrs)
+	case *channel && *resolve:
+		ctx, cancel := context.WithTimeout(context.Background(), cfg.Proxy.ConnectTimeout)
+		defer cancel()
+		e, err = config.ExplainChannelLookup(ctx, cfg, fl.Arg(0), src, explainNetwork.LookupNetIP)
+	case *channel:
+		e, err = config.ExplainChannel(cfg, fl.Arg(0), src, addrs)
 	case *resolve:
 		ctx, cancel := context.WithTimeout(context.Background(), cfg.Proxy.ConnectTimeout)
 		defer cancel()
@@ -208,7 +236,9 @@ func cmdExplain(p sysx.Platform, args []string, lookup env, stdout, stderr io.Wr
 		fmt.Fprintf(stderr, "cuttle: %v\n", err)
 		return exitUsage
 	}
-	w := tabwriter.NewWriter(stdout, 0, 8, 2, ' ', 0)
+	// The first column is as wide as "interfaces", also where that line
+	// is left out (design 0013 D13).
+	w := tabwriter.NewWriter(stdout, len("interfaces")+2, 8, 2, ' ', 0)
 	fmt.Fprintf(w, "target\t%s\n", e.TargetText())
 	if l := e.LookupText(); l != "" {
 		if e.NoMatch {
@@ -218,7 +248,9 @@ func cmdExplain(p sysx.Platform, args []string, lookup env, stdout, stderr io.Wr
 	}
 	fmt.Fprintf(w, "rule\t%s\n", e.RuleText())
 	fmt.Fprintf(w, "action\t%s\n", e.ActionText())
-	fmt.Fprintf(w, "interfaces\t%s\n", e.InterfacesText())
+	if e.Dials() {
+		fmt.Fprintf(w, "interfaces\t%s\n", e.InterfacesText())
+	}
 	if a := e.AddressText(); a != "" {
 		fmt.Fprintf(w, "address\t%s\n", a)
 	}

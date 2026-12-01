@@ -78,6 +78,10 @@ commands:
                                             show how the configuration routes the
                                             target of forward NAME for its
                                             listener's clients
+  explain [--config PATH] [--remote] [--address IP]... [--resolve] --channel HOST:PORT
+                                            show how the configuration routes
+                                            HOST:PORT as a channel of the RD
+                                            Gateway
   paths [--json]                            print resolved paths
   status [--json]                           show the running service's listeners,
                                             upstreams, interfaces, counters, and

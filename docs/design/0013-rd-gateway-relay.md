@@ -841,8 +841,14 @@ OUT connection's peer.
   state data`.
 - `debug` `rd gateway request` per transport request with `client`,
   `method`, `upgrade` (`websocket` or empty), `auth` (`none`,
-  `negotiate`, `authenticate`, `spnego`, `other`), `scheme`, and the
-  NEGOTIATE `flags`; and `debug` `rd gateway packet` per control packet,
+  `negotiate`, `authenticate`, `spnego`, `other`), `scheme`, the
+  NEGOTIATE `flags`, and `body`, the request's body framing (`none`,
+  `length` for a `Content-Length` above 0, or `chunked`); the request
+  that a client resends on IN after its `200` gets its own line with
+  `client`, `method`, `resent=true`, and `body`. A client whose
+  unauthenticated requests declare a body that it never sends cannot
+  complete NTLM, so the device checks record the framing (OI-0006
+  BB-R1). And `debug` `rd gateway packet` per control packet,
   keepalives in both directions included, with `session`, the type, the
   connection it travelled on (`in` or `out`), and for a channel create
   the number of resource names and alternatives. These record what the
@@ -888,6 +894,23 @@ and starts another, as two hops would.
                "sessions_active": 1}
 ```
 
+With its own listener and a certificate that misses a name of `names`,
+`listener` has `since` and `certificate` has `uncovered`; each field is
+present only when it applies:
+
+```json
+"rd_gateway": {"state": "serving", "error": "",
+               "listener": {"address": "127.0.0.1:18443", "state": "bound",
+                            "since": "2026-12-01T00:00:00Z"},
+               "names": ["rdg.internal.example", "rdg.office.example"],
+               "certificate": {"sha256": "3f9a...", "names": ["rdg.internal.example"],
+                               "not_before": "2026-11-30T23:00:00Z",
+                               "not_after": "2029-03-04T23:00:00Z",
+                               "covers_names": false,
+                               "uncovered": ["rdg.office.example"]},
+               "sessions_active": 0}
+```
+
 Each entry of `forwards` is a listener the instance started with, under
 the name and target of the entry in effect for its address; its `state`
 is that of a proxy listener, or `removed` once a reload removed its
@@ -924,10 +947,20 @@ action      rd-gateway (this instance's RD Gateway; nothing is dialed)
 $ cuttle explain --channel --remote pc1.internal.example:3389
 target      pc1.internal.example:3389 (channel, remote client)
 rule        work-pcs (#2)
-action      direct (allow_private, allow_remote_private)
+action      direct (allow_remote_private)
 interfaces  system routing
-address     checked after resolution; allows public addresses, and private addresses outside proxy.remote.sources
+address     checked after resolution; allows public and private addresses
 ```
+
+The action line names the flags in force for the client's class, as
+for any `--remote` explanation ([0010 D9][d10-9]); the address policy
+still keeps the private addresses of `proxy.remote.sources` out of
+reach of remote sessions (D10). The `rd-gateway` action has no
+interfaces line, because nothing is dialed; for a plain-HTTP target its
+action line says `400`, and for a channel that the RD Gateway refuses
+`0x800759DA` (D3, D10). A remote channel refused by its port gets rule
+`port (port N is not in rd_gateway.ports)`, and `--channel` exits 1 on a
+configuration without `[rd_gateway]`.
 
 ### D14. Admin UI
 
@@ -1409,6 +1442,12 @@ func (g *Gateway) Serve(l net.Listener) error // the listener, source-checked by
 // connection, with the bytes already read; it returns at once and calls
 // done with the session id, if any, when c is closed.
 func (g *Gateway) Handoff(c net.Conn, buffered []byte, meta ConnMeta, done func(session string))
+// Available reports whether a handoff is taken now: the proxy answers 503,
+// or closes a forward's connection, otherwise (D7).
+func (g *Gateway) Available() bool
+// SessionJoiner, when the handed-over connection implements it, learns
+// the session that the connection joins, for status (D13).
+type SessionJoiner interface{ JoinSession(id string) }
 func (g *Gateway) Reload(cfg *config.Config) error
 func (g *Gateway) Shutdown(ctx context.Context) error
 func (g *Gateway) Status() Status
@@ -1975,6 +2014,7 @@ Answers to the questions of iteration 1:
 [d9-31]: 0009-web-configuration.md#d31-overview
 [d9-34]: 0009-web-configuration.md#d34-rule-editor
 [d10-7]: 0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private
+[d10-9]: 0010-resolved-address-rules-and-remote-private-reach.md#d9-explain-and-test-a-url
 [d10-13]: 0010-resolved-address-rules-and-remote-private-reach.md#d13-writing-a-pac-as-rules-and-example-configurations
 [d11-1]: 0011-windows-platform.md#d1-scope-and-targets
 [d11-5]: 0011-windows-platform.md#d5-private-files-and-directories

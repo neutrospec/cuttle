@@ -1,0 +1,18 @@
+# want: 18 rule[1].interfaces: applies only to rules whose action is "direct"
+name = "cuttle-gateway"
+
+[proxy]
+default = "direct"
+
+[rd_gateway]
+names = ["rdg.internal.example"]
+
+[[interface]]
+name = "wifi"
+device = "en0"
+
+[[rule]]
+name = "rdg"
+hosts = ["rdg.internal.example"]
+action = "rd-gateway"
+interfaces = ["wifi"]

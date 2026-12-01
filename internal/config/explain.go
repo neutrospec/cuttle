@@ -199,6 +199,33 @@ func ExplainForwardLookup(ctx context.Context, cfg *Config, f Forward, source po
 	return e, nil
 }
 
+// ExplainChannel explains target, a host:port, as a channel of the RD
+// Gateway for a session of class source: a CONNECT to it with kind
+// channel, whose port policy for remote sessions is rd_gateway.ports
+// (design 0013 D10, D13). addrs are as for Explain.
+func ExplainChannel(cfg *Config, target string, source policy.SourceClass, addrs []netip.Addr) (Explanation, error) {
+	t, err := authority.ParseConnect(target)
+	if err != nil {
+		return Explanation{}, err
+	}
+	in := explainInput{}
+	if len(addrs) > 0 && !t.IsIP() {
+		in = explainInput{addrs: addrs, given: true}
+	}
+	return explain(cfg, t, policy.KindChannel, source, in), nil
+}
+
+// ExplainChannelLookup is ExplainChannel with the addresses of one lookup
+// of a name target through lookup, as ExplainLookup.
+func ExplainChannelLookup(ctx context.Context, cfg *Config, target string, source policy.SourceClass,
+	lookup func(ctx context.Context, host string) ([]netip.Addr, error)) (Explanation, error) {
+	t, err := authority.ParseConnect(target)
+	if err != nil {
+		return Explanation{}, err
+	}
+	return explain(cfg, t, policy.KindChannel, source, lookupInput(ctx, t, lookup)), nil
+}
+
 // lookupInput looks a name target up once through lookup; an IP literal
 // is not looked up.
 func lookupInput(ctx context.Context, t authority.Authority, lookup func(ctx context.Context, host string) ([]netip.Addr, error)) explainInput {
@@ -307,6 +334,9 @@ func (e Explanation) RuleText() string {
 	case policy.RuleRemoteDefault:
 		return e.Rule + " (proxy.remote.default)" + e.matchText()
 	case policy.RulePort:
+		if e.Kind == policy.KindChannel {
+			return e.Rule + fmt.Sprintf(" (port %d is not in rd_gateway.ports)", e.Target.Port)
+		}
 		return e.Rule + fmt.Sprintf(" (port %d is not in proxy.remote.ports)", e.Target.Port)
 	case policy.RuleRemoteDirect:
 		return e.Rule + " (direct needs proxy.remote.allow_direct)" + e.matchText()
@@ -356,7 +386,9 @@ func joinAddrs(list []netip.Addr) string {
 }
 
 // ActionText is the action line: the route, with the upstream's address
-// and disclosure, the direct flags, or the block status.
+// and disclosure, the direct flags, the block status, or what the
+// rd-gateway action does with a request of this kind (design 0013 D3,
+// D10, D13).
 func (e Explanation) ActionText() string {
 	action := e.Route().String()
 	switch e.Action {
@@ -386,9 +418,23 @@ func (e Explanation) ActionText() string {
 		}
 	case policy.ActionBlock:
 		action += " (403)"
+	case policy.ActionRDGateway:
+		switch e.Kind {
+		case policy.KindHTTP:
+			action += " (400: the RD Gateway takes only CONNECT tunnels)"
+		case policy.KindChannel:
+			action += " (refused with 0x800759DA: a channel would loop into this RD Gateway)"
+		default:
+			action += " (this instance's RD Gateway; nothing is dialed)"
+		}
 	}
 	return action
 }
+
+// Dials reports whether the route dials anything, so that an interfaces
+// line applies: every route but rd-gateway, which hands the connection
+// to this instance's RD Gateway or refuses it (design 0013 D3, D13).
+func (e Explanation) Dials() bool { return e.Action != policy.ActionRDGateway }
 
 // InterfacesText is the interfaces line: the list in force and its source,
 // or system routing (design 0008 D15). Under a rule or an upstream with

@@ -434,6 +434,19 @@ func (v *validator) route(m map[string]any, base, key string, upstreams map[stri
 	return r, true
 }
 
+// defaultRoute reads proxy.default or proxy.remote.default under base:
+// a route other than rd-gateway, which only rules take, because the RD
+// Gateway serves only the names that a rule hands to it (design 0013 D3,
+// D12).
+func (v *validator) defaultRoute(m map[string]any, base string, upstreams map[string]bool) (policy.Route, bool) {
+	r, ok := v.route(m, base, "default", upstreams)
+	if ok && r.Action == policy.ActionRDGateway {
+		v.errf(sub(base, "default"), "\"rd-gateway\" applies only to rules: a rule names the gateway names that are handed to the RD Gateway")
+		return policy.Route{}, false
+	}
+	return r, ok
+}
+
 // prefixElem is one accepted CIDR with its index in the file.
 type prefixElem struct {
 	i int
@@ -644,7 +657,7 @@ func (v *validator) proxy(raw map[string]any, c *Config, upstreams map[string]bo
 			}
 		}
 	}
-	if r, ok := v.route(pm, "proxy", "default", upstreams); ok {
+	if r, ok := v.defaultRoute(pm, "proxy", upstreams); ok {
 		p.Default = r
 	} else if _, present := pm["default"]; !present {
 		v.errf("proxy.default", "required: \"direct\", \"block\", or \"upstream:<name>\"")
@@ -680,7 +693,7 @@ func (v *validator) proxy(raw map[string]any, c *Config, upstreams map[string]bo
 		if ports, ok := v.ports(rm, base, "ports"); ok {
 			p.Remote.Ports = ports
 		}
-		if r, ok := v.route(rm, base, "default", upstreams); ok {
+		if r, ok := v.defaultRoute(rm, base, upstreams); ok {
 			p.Remote.Default = r
 		}
 		if b, ok := v.boolean(rm, base, "allow_direct"); ok {
@@ -786,6 +799,11 @@ func (v *validator) rules(raw map[string]any, c *Config, upstreams map[string]bo
 		}
 		if rt, ok := v.route(rm, base, "action", upstreams); ok {
 			r.Route = rt
+			// The handoff needs the RD Gateway of this instance (design
+			// 0013 D3, D12).
+			if _, gateway := raw["rd_gateway"]; rt.Action == policy.ActionRDGateway && !gateway {
+				v.errf(sub(base, "action"), "\"rd-gateway\" needs [rd_gateway] on this instance; add it with the names clients use for the gateway")
+			}
 		} else if _, present := rm["action"]; !present {
 			v.errf(sub(base, "action"), "required: \"direct\", \"block\", or \"upstream:<name>\"")
 		}
@@ -1713,15 +1731,17 @@ func (v *validator) gatewayListen(c *Config, s, path string) netip.AddrPort {
 	return netip.AddrPort{}
 }
 
-// rdGatewayWarnings reports an RD Gateway that nothing reaches, and an
-// idle limit that the server keepalives cannot keep a session's OUT
-// connection inside (design 0013 D9, D12).
+// rdGatewayWarnings reports an RD Gateway that nothing reaches, neither a
+// listener nor an rd-gateway rule, and an idle limit that the server
+// keepalives cannot keep a session's OUT connection inside (design 0013
+// D9, D12).
 func (v *validator) rdGatewayWarnings(c *Config) {
 	g := c.RDGateway
 	if g == nil {
 		return
 	}
-	if !g.Listen.IsValid() {
+	handoff := slices.ContainsFunc(c.Rules, func(r policy.Rule) bool { return r.Route.Action == policy.ActionRDGateway })
+	if !g.Listen.IsValid() && !handoff {
 		v.warnf("rd_gateway", "the RD Gateway is unreachable: it has no listener and no rule hands tunnels to it")
 	}
 	if idle := c.Proxy.IdleTimeout; idle > 0 && g.Keepalive > 0 && idle <= g.Keepalive {

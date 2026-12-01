@@ -43,6 +43,9 @@ var ruleFormFields = []formField{
 		{Value: "direct", Fields: []string{"allow_loopback", "allow_private", "allow_remote_private"}},
 		{Value: "upstream", Fields: []string{"upstream"}},
 		{Value: "block"},
+		// Shown while [rd_gateway] is configured or the rule has it
+		// (design 0013 D14).
+		{Value: "rd-gateway"},
 	}},
 	{Name: "upstream", Key: "action", Label: "Upstream", Kind: fieldText, Under: "action"},
 	{Name: "allow_loopback", Key: "allow_loopback", Label: "Allow loopback", Kind: fieldCheck, Under: "action"},
@@ -150,6 +153,8 @@ func editRuleForm(r config.DocRule, f *form, d *config.Doc) config.DocRule {
 			r.Action = "upstream:" + strings.TrimSpace(f.Value("upstream"))
 		case "block":
 			r.Action = "block"
+		case "rd-gateway":
+			r.Action = "rd-gateway"
 		}
 	}
 	if r.Action != "direct" {
@@ -635,6 +640,9 @@ type ruleEditView struct {
 	// Action and Ifaces are the chosen options, so that the page shows
 	// only the groups they use.
 	Action, Ifaces string
+	// RDGateway offers the action rd-gateway: while [rd_gateway] is
+	// configured, or when the rule has it (design 0013 D14).
+	RDGateway bool
 }
 
 type upOption struct {
@@ -661,6 +669,10 @@ func (s *Server) ruleEditView(ctx context.Context, d *config.Doc, f *form) *rule
 		v.From = from
 	}
 	cur := st.doc
+	v.RDGateway = cur.RDGateway.Set || v.Action == "rd-gateway"
+	if r, i := cur.Rule(f.Target); !f.New && i >= 0 && r.Action == "rd-gateway" {
+		v.RDGateway = true
+	}
 	status := s.backend.Status()
 	states := s.upstreamStates(status)
 	for _, u := range cur.Upstreams {

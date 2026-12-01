@@ -486,6 +486,13 @@ func (s *Server) explainView(cfg *config.Config, input string, q testQuery, st c
 			// 0010 D2).
 			tv.Answer = "403 after one lookup, and no connection"
 		}
+	case policy.ActionRDGateway:
+		// What the action does with this kind of request (design 0013
+		// D3).
+		tv.Answer = "200, then this instance's RD Gateway takes the tunnel; nothing is dialed"
+		if e.Kind == policy.KindHTTP {
+			tv.Answer = "400: the RD Gateway takes only CONNECT tunnels"
+		}
 	}
 	return tv
 }

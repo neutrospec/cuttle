@@ -245,6 +245,8 @@ main:focus { outline: none; }
 .c-direct { --c: var(--direct); }
 .c-upstream { --c: var(--upstream); }
 .c-block { --c: var(--block); }
+/* rd-gateway gets a hue of its own with its pages (design 0013 D14). */
+.c-rd-gateway { --c: var(--muted); }
 
 /* ---------------------------------------------- banners, notices, toasts */
 .banner {
@@ -904,7 +906,8 @@ a.badge.warn { text-decoration: none; }
   .rule-form:has(input[name="action"][value="upstream"]:checked) .if-upstream-off,
   .rule-form:has(input[name="action"][value="direct"]:checked) .h-direct,
   .rule-form:has(input[name="action"][value="upstream"]:checked) .h-upstream,
-  .rule-form:has(input[name="action"][value="block"]:checked) .h-block { display: inline; }
+  .rule-form:has(input[name="action"][value="block"]:checked) .h-block,
+  .rule-form:has(input[name="action"][value="rd-gateway"]:checked) .h-rd-gateway { display: inline; }
   form:has(input[name="ifaces"][value="only"]:checked) .if-only { display: grid; }
 }
 .f-issues { display: grid; gap: 4px; }

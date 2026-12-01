@@ -109,8 +109,10 @@ type Client struct {
 	readDone  chan struct{}
 	answerKA  atomic.Bool
 	keepalive atomic.Int64 // server keepalives received
-	stopKA    chan struct{}
-	stopOnce  sync.Once
+	// outGate is held while OUT is paused (PauseOut).
+	outGate  sync.Mutex
+	stopKA   chan struct{}
+	stopOnce sync.Once
 }
 
 // NewGUID returns a random GUID in braces, as RDG-Connection-Id carries
@@ -343,6 +345,9 @@ func Authenticate(conn net.Conn, br *bufio.Reader, method string, o *Options, fi
 func (c *Client) readOut() {
 	defer close(c.readDone)
 	for {
+		// The gate only waits while PauseOut holds it.
+		c.outGate.Lock()
+		c.outGate.Unlock()
 		p, err := rdgw.ReadPacket(c.outBR)
 		if err != nil {
 			c.readErr.Store(&err)
@@ -394,6 +399,14 @@ func (c *Client) NextControl(timeout time.Duration) (rdgw.Packet, error) {
 		}
 	}
 }
+
+// PauseOut stops reading OUT after the packet being read, as a client
+// that stops reading would, so that the gateway's writes on OUT block
+// once the socket buffers are full; ResumeOut reads again.
+func (c *Client) PauseOut() { c.outGate.Lock() }
+
+// ResumeOut reads OUT again after PauseOut.
+func (c *Client) ResumeOut() { c.outGate.Unlock() }
 
 // Keepalives returns how many server keepalives arrived.
 func (c *Client) Keepalives() int64 { return c.keepalive.Load() }

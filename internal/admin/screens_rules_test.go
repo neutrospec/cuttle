@@ -227,7 +227,8 @@ func (s *screens) write(text string) {
 // and 390 px in light and dark appearance without sideways scrolling or
 // console errors (the rules list with a URL test, the rule editor with
 // inline errors and a live test, reordering, the upstreams list, the add
-// upstream dialog, and the empty states), and the flows with the script
+// upstream dialog, the rd-gateway option of design 0013 D14 with its
+// hint and badge, and the empty states), and the flows with the script
 // (Test a URL as you type, the filter, reordering by keyboard and by the
 // row menu with one review, adding a rule with the live check and test,
 // adding an upstream in the dialog, a rename that updates its users, the
@@ -341,6 +342,31 @@ func TestAdminScreensRules(t *testing.T) {
 				s.click("#savebar-discard")
 				s.p.WaitLoad()
 			}
+
+			// The rd-gateway action (design 0013 D14): with [rd_gateway]
+			// the editor offers it, its hint shows and the direct and
+			// upstream groups hide when it is chosen, the control wraps
+			// on a phone, and the chain shows the action's badge.
+			before := readFile(t, s.f.be.path)
+			s.write(before + rdGatewayTable + "\n[[rule]]\nname = \"rdg\"\nhosts = [\"rdg.internal.example\"]\nports = [443]\naction = \"rd-gateway\"\n")
+			s.p.Navigate(s.base + "/rules/new")
+			s.click(`input[name="action"][value="rd-gateway"]`)
+			s.wait("the rd-gateway hint", `getComputedStyle(document.querySelector(".h-rd-gateway")).display !== "none" &&
+				getComputedStyle(document.querySelector(".h-block")).display === "none" &&
+				getComputedStyle(document.querySelector(".if-direct")).display === "none" &&
+				getComputedStyle(document.querySelector(".if-upstream")).display === "none"`)
+			var segWide bool
+			s.eval(`(() => { const g = document.getElementById("f-action"); return g.scrollWidth > g.clientWidth || g.getBoundingClientRect().right > document.documentElement.clientWidth; })()`, &segWide)
+			if segWide {
+				t.Errorf("the action control%s overflows with the rd-gateway option", sfx)
+			}
+			s.check("rule-rdgateway"+sfx, "Add rule")
+			s.click("#savebar-discard")
+			s.p.WaitLoad()
+			s.p.Navigate(s.base + "/rules")
+			s.wait("the rd-gateway badge", `document.querySelector('.rule[data-name="rdg"] .badge.rd-gateway')`)
+			s.check("rules-rdgateway"+sfx, "Rules")
+			s.write(before)
 
 			// The empty states.
 			file := readFile(t, s.f.be.path)

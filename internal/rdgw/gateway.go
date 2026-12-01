@@ -8,6 +8,7 @@
 package rdgw
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
@@ -168,6 +169,12 @@ type Gateway struct {
 
 	tunnelSeq atomic.Uint32
 	wg        sync.WaitGroup
+
+	// handoffs feeds the connections that the proxy hands over to the
+	// server, which serves them once the first one arrives (design 0013
+	// D3).
+	handoffs     *handoffListener
+	serveHandoff sync.Once
 }
 
 // New builds the gateway for cfg; without [rd_gateway] it is off until a
@@ -193,7 +200,7 @@ func New(cfg *config.Config, deps Deps) (*Gateway, error) {
 	if deps.Tick <= 0 {
 		deps.Tick = defaultTick
 	}
-	g := &Gateway{deps: deps, log: deps.Log, live: deps.Live, sessions: map[string]*Session{}}
+	g := &Gateway{deps: deps, log: deps.Log, live: deps.Live, sessions: map[string]*Session{}, handoffs: newHandoffListener()}
 	g.tlsCfg = &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		NextProtos: []string{"http/1.1"},
@@ -370,12 +377,146 @@ func (g *Gateway) refuse() bool {
 	return false
 }
 
+// Available reports whether the gateway takes a new connection now, for
+// the proxy's handoffs: a CONNECT decided rd-gateway gets 503 and a
+// forward's connection is closed while it is off, unavailable, or
+// shutting down. Unavailable is warned about at most once a minute, with
+// the refusals of the listener (design 0013 D7).
+func (g *Gateway) Available() bool {
+	g.mu.Lock()
+	state, errText, closing := g.state, g.err, g.closing
+	due := false
+	if state == StateUnavailable && !closing {
+		if now := g.deps.Clock(); g.lastWarn.IsZero() || now.Sub(g.lastWarn) >= warnEvery {
+			g.lastWarn, due = now, true
+		}
+	}
+	g.mu.Unlock()
+	if due {
+		g.log.Warn("rd gateway unavailable", "error", errText)
+	}
+	return state == StateServing && !closing
+}
+
+// SessionJoiner is implemented by a handed-over connection that wants to
+// know the gateway session it joins as OUT or IN, as soon as it does, for
+// status displays (design 0013 D13).
+type SessionJoiner interface {
+	JoinSession(id string)
+}
+
+// Handoff serves c, a CONNECT tunnel after its 200 or a forward's
+// connection, as a connection of the gateway's own listener with the
+// admission metadata meta; buffered are the bytes the proxy already read
+// from it, which are served first (design 0013 D3). It returns at once,
+// and calls done once, when the gateway closes c, with the id of the
+// session that c joined, or "" when it joined none. While the gateway is
+// off, unavailable, or shutting down, c is closed at once.
+func (g *Gateway) Handoff(c net.Conn, buffered []byte, meta ConnMeta, done func(session string)) {
+	hc := &handoffConn{Conn: c, pre: bytes.Clone(buffered), meta: meta, done: done}
+	g.serveHandoff.Do(func() {
+		g.wg.Add(1)
+		go func() {
+			defer g.wg.Done()
+			g.srv.Serve(&gatewayListener{Listener: g.handoffs, g: g})
+		}()
+	})
+	select {
+	case g.handoffs.ch <- hc:
+	case <-g.handoffs.closed:
+		hc.Close()
+	}
+}
+
+// handoffListener is the listener of the handed-over connections.
+type handoffListener struct {
+	ch     chan net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func newHandoffListener() *handoffListener {
+	return &handoffListener{ch: make(chan net.Conn), closed: make(chan struct{})}
+}
+
+func (l *handoffListener) Accept() (net.Conn, error) {
+	select {
+	case c := <-l.ch:
+		return c, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *handoffListener) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return nil
+}
+
+func (l *handoffListener) Addr() net.Addr { return handoffAddr{} }
+
+type handoffAddr struct{}
+
+func (handoffAddr) Network() string { return "handoff" }
+func (handoffAddr) String() string  { return "handoff" }
+
+// handoffConn is a handed-over connection: the bytes the proxy read come
+// first, Meta reports what the proxy's listener knew of it, and its first
+// Close calls done with the session it joined.
+type handoffConn struct {
+	net.Conn
+	pre  []byte
+	meta ConnMeta
+	done func(session string)
+
+	mu      sync.Mutex
+	session string
+	once    sync.Once
+}
+
+func (c *handoffConn) Read(b []byte) (int, error) {
+	if len(c.pre) > 0 {
+		n := copy(b, c.pre)
+		c.pre = c.pre[n:]
+		return n, nil
+	}
+	return c.Conn.Read(b)
+}
+
+func (c *handoffConn) Meta() ConnMeta { return c.meta }
+
+func (c *handoffConn) Close() error {
+	err := c.Conn.Close()
+	c.once.Do(func() {
+		if c.done != nil {
+			c.mu.Lock()
+			id := c.session
+			c.mu.Unlock()
+			c.done(id)
+		}
+	})
+	return err
+}
+
+// join records the session that the connection joined.
+func (c *handoffConn) join(id string) {
+	c.mu.Lock()
+	c.session = id
+	c.mu.Unlock()
+	if j, ok := c.Conn.(SessionJoiner); ok {
+		j.JoinSession(id)
+	}
+}
+
 // connInfo is the state of one HTTP connection: its admission metadata
 // and the NTLM challenge it holds, since NTLM over HTTP authenticates the
 // connection (design 0013 D6).
 type connInfo struct {
 	meta ConnMeta
 	ok   bool // meta came from the listener wrapper
+	// handoff is the handed-over connection, nil for one of the
+	// listener.
+	handoff *handoffConn
 
 	mu        sync.Mutex
 	challenge *ntlm.Challenge
@@ -392,7 +533,15 @@ func (g *Gateway) connContext(ctx context.Context, c net.Conn) context.Context {
 	if mc, ok := c.(MetaConn); ok {
 		ci.meta, ci.ok = mc.Meta(), true
 	}
+	ci.handoff, _ = c.(*handoffConn)
 	return context.WithValue(ctx, connKey{}, ci)
+}
+
+// joined records on a handed-over connection the session it joined.
+func (ci *connInfo) joined(id string) {
+	if ci.handoff != nil {
+		ci.handoff.join(id)
+	}
 }
 
 func (ci *connInfo) hold(c *ntlm.Challenge, scheme string) {
@@ -520,7 +669,7 @@ func (g *Gateway) authenticate(w http.ResponseWriter, r *http.Request, ci *connI
 		upgrade = "websocket"
 	}
 	g.log.Debug("rd gateway request", "client", ci.meta.Client.String(), "method", r.Method, "upgrade", upgrade,
-		"auth", kind, "scheme", scheme, "flags", flags)
+		"auth", kind, "scheme", scheme, "flags", flags, "body", bodyFraming(r.ContentLength, r.TransferEncoding))
 	switch kind {
 	case authNone, authOther:
 		ci.take("")
@@ -674,6 +823,7 @@ func (g *Gateway) serveOut(w http.ResponseWriter, r *http.Request, ci *connInfo,
 		g.reply(w, http.StatusServiceUnavailable, "the RD Gateway is not serving", true)
 		return
 	}
+	ci.joined(s.ID)
 	c, brw, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		s.end(endClosed, "")
@@ -704,6 +854,7 @@ func (g *Gateway) serveIn(w http.ResponseWriter, r *http.Request, ci *connInfo) 
 		g.pairingError(w, ci, s.ID, "IN for a session that has one")
 		return
 	}
+	ci.joined(s.ID)
 	c, brw, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		s.end(endClosed, "")
@@ -723,7 +874,7 @@ func (g *Gateway) serveIn(w http.ResponseWriter, r *http.Request, ci *connInfo) 
 	g.wg.Add(1)
 	go func() {
 		defer g.wg.Done()
-		s.runIn(c, brw.Reader, body)
+		s.runIn(c, brw.Reader, body, ci.meta.Client.String())
 	}()
 }
 
@@ -771,6 +922,7 @@ func (g *Gateway) Shutdown(ctx context.Context) error {
 		list = append(list, s)
 	}
 	g.mu.Unlock()
+	g.handoffs.Close()
 	g.srv.Close()
 	for _, s := range list {
 		s.end(endShutdown, "")

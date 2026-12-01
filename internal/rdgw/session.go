@@ -167,8 +167,10 @@ func (s *Session) reserveIn() bool {
 
 // runIn reads the client's packets from the IN connection's resent
 // request, or from body when the authenticated request carried it, until
-// the session ends (design 0013 D5).
-func (s *Session) runIn(c net.Conn, br *bufio.Reader, body io.Reader) {
+// the session ends (design 0013 D5). client is the IN connection's peer,
+// for the debug line of the resent request, which names its body framing
+// (design 0013 D13).
+func (s *Session) runIn(c net.Conn, br *bufio.Reader, body io.Reader, client string) {
 	s.mu.Lock()
 	s.in = c
 	ended := s.ended
@@ -179,7 +181,11 @@ func (s *Session) runIn(c net.Conn, br *bufio.Reader, body io.Reader) {
 	}
 	if body == nil {
 		var err error
-		body, err = readResent(br)
+		var framing string
+		body, framing, err = readResent(br)
+		if framing != "" {
+			s.g.log.Debug("rd gateway request", "client", client, "method", MethodIn, "resent", true, "body", framing)
+		}
 		if err != nil {
 			if errors.Is(err, errNotIn) {
 				s.end(endProtocol, "resent request is not "+MethodIn)
@@ -541,20 +547,20 @@ var errNotIn = errors.New("resent request is not " + MethodIn)
 // readResent reads the head of the request that the client resends on IN
 // after its 200, with the size limit of the server's heads, and returns
 // its body: chunked as FreeRDP sends it, or delimited by Content-Length
-// (design 0013 D5).
-func readResent(br *bufio.Reader) (io.Reader, error) {
+// (design 0013 D5); and the body's framing, once a head was read.
+func readResent(br *bufio.Reader) (io.Reader, string, error) {
 	var head []byte
 	for {
 		line, err := br.ReadSlice('\n')
 		head = append(head, line...)
 		if len(head) > maxHeaderBytes {
-			return nil, errNotIn
+			return nil, "", errNotIn
 		}
 		if errors.Is(err, bufio.ErrBufferFull) {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if l := len(line); l <= 2 && strings.TrimRight(string(line), "\r\n") == "" {
 			if len(head) == l {
@@ -566,10 +572,35 @@ func readResent(br *bufio.Reader) (io.Reader, error) {
 		}
 	}
 	req, err := http.ReadRequest(bufio.NewReader(bytes.NewReader(head)))
-	if err != nil || req.Method != MethodIn {
-		return nil, errNotIn
+	if err != nil {
+		return nil, "", errNotIn
 	}
-	return bodyReader(br, req.ContentLength, req.TransferEncoding), nil
+	framing := bodyFraming(req.ContentLength, req.TransferEncoding)
+	if req.Method != MethodIn {
+		return nil, framing, errNotIn
+	}
+	return bodyReader(br, req.ContentLength, req.TransferEncoding), framing, nil
+}
+
+// Body framings of the debug request line (design 0013 D13).
+const (
+	framingNone    = "none"
+	framingLength  = "length"
+	framingChunked = "chunked"
+)
+
+// bodyFraming names how a request delimits its body: chunked, by a
+// Content-Length above 0, or none. A client whose unauthenticated
+// requests declare a body that it never sends cannot complete NTLM, so
+// the device checks record it (OI-0006 BB-R1).
+func bodyFraming(length int64, te []string) string {
+	switch {
+	case isChunked(te):
+		return framingChunked
+	case length > 0:
+		return framingLength
+	}
+	return framingNone
 }
 
 // requestHasBody reports a request that declares a body.

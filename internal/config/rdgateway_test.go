@@ -185,3 +185,94 @@ func TestConfigRDGateway(t *testing.T) {
 		t.Errorf("added table without a listener: restart_required %v", got)
 	}
 }
+
+// TestConfigRDGatewayAction checks the configuration part of RH1 of
+// design 0013: action = "rd-gateway" without [rd_gateway], in either
+// default, and with a key that requires direct each fail with their key
+// path and line and no other error; the unreachable warning appears with
+// neither a listener nor an rd-gateway rule, and an rd-gateway rule
+// silences it; the valid sample decides the gateway name rd-gateway for
+// local and remote clients, and the canonical writer keeps the action;
+// the samples without interfaces give the same report on the Windows
+// platform.
+func TestConfigRDGatewayAction(t *testing.T) {
+	invalid, _ := filepath.Glob("testdata/rdaction/invalid/*.toml")
+	if len(invalid) < 6 {
+		t.Fatalf("only %d invalid samples", len(invalid))
+	}
+	for _, path := range invalid {
+		want, data := readExpectations(t, path)
+		cfg, r := ParseFor(data, path, sysx.Darwin)
+		if cfg != nil || len(r.Errors) == 0 {
+			t.Errorf("%s: accepted", path)
+			continue
+		}
+		checkExpectations(t, path, want, r)
+		if len(r.Errors) != len(want) {
+			t.Errorf("%s: %d errors, %d documented:\n%s", path, len(r.Errors), len(want), issues(r.Errors))
+		}
+	}
+	warn, _ := filepath.Glob("testdata/rdaction/warn/*.toml")
+	if len(warn) < 1 {
+		t.Fatal("no warning sample")
+	}
+	for _, path := range warn {
+		want, data := readExpectations(t, path)
+		cfg, r := ParseFor(data, path, sysx.Darwin)
+		if cfg == nil {
+			t.Errorf("%s: rejected:\n%s", path, issues(r.Errors))
+			continue
+		}
+		checkExpectations(t, path, want, r)
+		if len(r.Warnings) != len(want) {
+			t.Errorf("%s: %d warnings, %d documented:\n%s", path, len(r.Warnings), len(want), issues(r.Warnings))
+		}
+	}
+
+	path := "testdata/rdaction/valid/handoff.toml"
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, r := ParseFor(data, path, sysx.Darwin)
+	if cfg == nil {
+		t.Fatalf("%s: rejected:\n%s", path, issues(r.Errors))
+	}
+	if len(r.Warnings) > 0 {
+		t.Errorf("%s: warnings without a listener but with an rd-gateway rule:\n%s", path, issues(r.Warnings))
+	}
+	if got := cfg.Rules[0].Route; got != (policy.Route{Action: policy.ActionRDGateway}) || got.String() != "rd-gateway" {
+		t.Errorf("rule rdg: route %+v", got)
+	}
+	p := policy.New(cfg.PolicySettings())
+	rdg, err := authority.ParseConnect("rdg.internal.example:443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, src := range []policy.SourceClass{policy.SourceLocal, policy.SourceRemote} {
+		if d := p.Decide(rdg, policy.KindConnect, src, nil); d.Rule != "rdg" || d.Action != policy.ActionRDGateway || d.AllowPrivate {
+			t.Errorf("%s CONNECT: rule %q, action %s", src, d.Rule, d.Action)
+		}
+	}
+	checkCanonical(t, path, data)
+	doc, _, _ := DocOfFor(data, path, sysx.Darwin)
+	if enc := string(doc.Encode()); !strings.Contains(enc, "ports = [443]\naction = \"rd-gateway\"\n") {
+		t.Errorf("the canonical form lost the action:\n%s", enc)
+	}
+
+	all, _ := filepath.Glob("testdata/rdaction/*/*.toml")
+	for _, path := range all {
+		if strings.HasSuffix(path, "/interfaces.toml") {
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, wr := ParseFor(data, path, sysx.Windows)
+		_, dr := ParseFor(data, path, sysx.Darwin)
+		if !reflect.DeepEqual(wr, dr) {
+			t.Errorf("%s: Windows %+v, darwin %+v", path, wr, dr)
+		}
+	}
+}

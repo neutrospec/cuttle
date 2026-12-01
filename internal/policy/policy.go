@@ -64,6 +64,9 @@ const (
 	ActionDirect Action = iota
 	ActionBlock
 	ActionUpstream
+	// ActionRDGateway hands a CONNECT tunnel or a forward's connection to
+	// this instance's RD Gateway (design 0013 D3). Only rules take it.
+	ActionRDGateway
 )
 
 func (a Action) String() string {
@@ -72,6 +75,8 @@ func (a Action) String() string {
 		return "block"
 	case ActionUpstream:
 		return "upstream"
+	case ActionRDGateway:
+		return "rd-gateway"
 	default:
 		return "direct"
 	}
@@ -90,18 +95,22 @@ func (r Route) String() string {
 	return r.Action.String()
 }
 
-// ParseRoute parses "direct", "block", or "upstream:<name>". It does not
-// check that the upstream exists.
+// ParseRoute parses "direct", "block", "upstream:<name>", or
+// "rd-gateway". It does not check that the upstream exists, nor that the
+// route is allowed where it is used: only rules take rd-gateway (design
+// 0013 D3, D12).
 func ParseRoute(s string) (Route, error) {
 	switch {
 	case s == "direct":
 		return Route{Action: ActionDirect}, nil
 	case s == "block":
 		return Route{Action: ActionBlock}, nil
+	case s == "rd-gateway":
+		return Route{Action: ActionRDGateway}, nil
 	case strings.HasPrefix(s, "upstream:") && len(s) > len("upstream:"):
 		return Route{Action: ActionUpstream, Upstream: s[len("upstream:"):]}, nil
 	}
-	return Route{}, fmt.Errorf("invalid action %q; use direct, block, or upstream:<name>", s)
+	return Route{}, fmt.Errorf("invalid action %q; use direct, block, upstream:<name>, or rd-gateway", s)
 }
 
 // Rule names reserved for decisions that no rule made.

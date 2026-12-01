@@ -96,6 +96,9 @@ type envOptions struct {
 	gatewayClock func() time.Time
 	gatewayTick  time.Duration
 	certDir      string
+	// gatewayRetry leaves rd_gateway.listen unbound at start, so that the
+	// proxy retries it with bind (design 0003 D9, 0013 D4).
+	gatewayRetry bool
 }
 
 // env is one in-process cuttle instance with mock origins behind the test
@@ -233,7 +236,9 @@ func (e *env) start(cfgText string, opt envOptions) {
 	if gateway.Tick == 0 {
 		gateway.Tick = 5 * time.Millisecond
 	}
-	if g := cfg.RDGateway; g != nil && g.Listen.IsValid() {
+	if g := cfg.RDGateway; g != nil && g.Listen.IsValid() && opt.gatewayRetry {
+		gateway.Listen, gateway.Err = g.Listen, errors.New("listen tcp: bind: can't assign requested address")
+	} else if g != nil && g.Listen.IsValid() {
 		gl, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)

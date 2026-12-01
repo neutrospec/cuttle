@@ -1,0 +1,42 @@
+# The gateway instance of design 0013's configuration examples: the
+# rd-gateway rule hands the gateway name to the RD Gateway, which has no
+# listener of its own.
+name = "cuttle-gateway"
+
+[proxy]
+listen = ["127.0.0.1:3128", "10.8.0.6:3128"]
+default = "upstream:egress"
+
+[proxy.remote]
+sources = ["10.8.0.2/32"]
+default = "block"
+allow_direct = true
+
+[rd_gateway]
+names = ["rdg.internal.example"]
+
+[[upstream]]
+name = "egress"
+address = "proxy.internal.example:8080"
+disclosure = "none"
+
+[[rule]]
+name = "rdg"
+note = "the gateway name, handed to the RD Gateway"
+hosts = ["rdg.internal.example"]
+ports = [443]
+action = "rd-gateway"
+
+[[rule]]
+name = "work-pcs"
+hosts = ["pc1.internal.example", "pc2.internal.example"]
+cidrs = ["10.20.0.0/16"]
+ports = [3389]
+action = "direct"
+allow_private = true
+allow_remote_private = true
+
+[[rule]]
+name = "restricted"
+domains = ["internal.example"]
+action = "upstream:egress"

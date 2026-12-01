@@ -39,6 +39,9 @@ func TestPolicyTable(t *testing.T) {
 			{Name: "v6doc", CIDRs: []netip.Prefix{netip.MustParsePrefix("2001:db8::/32")}, Route: Route{Action: ActionBlock}},
 			{Name: "port-8081", Ports: []uint16{8081}, Route: Route{Action: ActionBlock}},
 			{Name: "public-direct", Hosts: []string{"public.example"}, Route: Route{Action: ActionDirect}},
+			// The gateway name of design 0013 D3: an rd-gateway rule takes
+			// no direct flags, and remote-direct leaves it alone.
+			{Name: "rdg", Hosts: []string{"rdg.example"}, Ports: []uint16{443}, Route: Route{Action: ActionRDGateway}},
 		},
 		Default:       Route{Action: ActionDirect},
 		RemoteDefault: Route{Action: ActionBlock},
@@ -76,6 +79,8 @@ func TestPolicyTable(t *testing.T) {
 		{"[2001:db8::1]:443", SourceLocal, "v6doc", 9, "block", false, false},
 		{"anything.example:8081", SourceLocal, "port-8081", 10, "block", false, false},
 		{"192.0.2.1:8081", SourceLocal, "port-8081", 10, "block", false, false},
+		{"rdg.example:443", SourceLocal, "rdg", 12, "rd-gateway", false, false},
+		{"rdg.example:8443", SourceLocal, "default", 0, "direct", false, false},
 
 		// Remote clients: port policy first, then rules, then the remote
 		// default; direct needs allow_direct; flags never apply.
@@ -85,6 +90,10 @@ func TestPolicyTable(t *testing.T) {
 		{"public.example:443", SourceRemote, "remote-direct", 0, "block", false, false},
 		{"localhost:80", SourceRemote, "remote-direct", 0, "block", false, false},
 		{"ads.example.net:80", SourceRemote, "ads", 2, "block", false, false},
+		// The port policy and the rest of the evaluation apply to the
+		// action as to any CONNECT (design 0013 D3).
+		{"rdg.example:443", SourceRemote, "rdg", 12, "rd-gateway", false, false},
+		{"rdg.example:22", SourceRemote, "port", 0, "block", false, false},
 	}
 	for _, c := range cases {
 		d := p.Decide(mustConnect(t, c.target), KindConnect, c.src, nil)
@@ -197,6 +206,8 @@ func TestParseRoute(t *testing.T) {
 		{"direct", "direct", true},
 		{"block", "block", true},
 		{"upstream:gateway", "upstream:gateway", true},
+		{"rd-gateway", "rd-gateway", true},
+		{"rd_gateway", "", false},
 		{"upstream:", "", false},
 		{"Direct", "", false},
 		{"deny", "", false},

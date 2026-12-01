@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -15,12 +16,15 @@ import (
 	"github.com/neutrospec/cuttle/internal/netx"
 	"github.com/neutrospec/cuttle/internal/policy"
 	"github.com/neutrospec/cuttle/internal/rdgw"
+	"github.com/neutrospec/cuttle/internal/stats"
 )
 
 // This file connects the RD Gateway of design 0013 to the proxy: its
-// listener, whose connections pass the proxy's admission, and the opener
-// that decides and dials each channel with the exchange, decision line,
-// accounting, and shutdown tracking that tunnels use (D4, D10, D11, D17).
+// listener, whose connections pass the proxy's admission; the handoff of
+// CONNECT tunnels and forward connections that a rule decided rd-gateway;
+// and the opener that decides and dials each channel with the exchange,
+// decision line, accounting, and shutdown tracking that tunnels use (D3,
+// D4, D10, D11, D17).
 
 // GatewayDeps are the RD Gateway's dependencies (design 0013 D4, D7).
 type GatewayDeps struct {
@@ -132,6 +136,147 @@ func (p *Proxy) RDGateway() RDGatewayStatus {
 	return st
 }
 
+// connectRDGateway hands a CONNECT tunnel decided rd-gateway to this
+// instance's RD Gateway (design 0013 D3): after the loop check, the exact
+// 200, then the client connection with any bytes it pipelined, on which
+// the RD Gateway runs the TLS handshake. Nothing is dialed. While the RD
+// Gateway is unavailable the CONNECT gets 503 destination_unavailable
+// with outcome unavailable (design 0013 D7).
+func (p *Proxy) connectRDGateway(w http.ResponseWriter, r *http.Request, ex *exchange) {
+	if !p.gw.Available() {
+		p.replyGatewayUnavailable(w, ex)
+		return
+	}
+	// ServeHTTP has refused a request without a classified connection.
+	tc := r.Context().Value(connKey{}).(*trackedConn)
+	client, brw, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		p.reply(w, ex, http.StatusInternalServerError, "proxy_internal_error", "hijack failed", "internal error", OutcomeInternal)
+		return
+	}
+	var pipelined []byte
+	if n := brw.Reader.Buffered(); n > 0 {
+		b, _ := brw.Reader.Peek(n)
+		pipelined = bytes.Clone(b)
+	}
+	if _, err := io.WriteString(client, connectEstablished); err != nil {
+		client.Close()
+		ex.outcome = OutcomeClientClosed
+		p.finish(ex)
+		return
+	}
+	ex.status = http.StatusOK
+	p.handoff(ex, client, pipelined, rdgw.ConnMeta{Source: tc.source, Client: remoteAddr(tc.Conn)}, stats.TunnelsActive, nil)
+}
+
+// replyGatewayUnavailable answers a decision of rd-gateway while the RD
+// Gateway takes no connection: 503 destination_unavailable, outcome
+// unavailable (design 0013 D7, Failure behavior). A forward's connection
+// gets nothing; its status stays on the decision line.
+func (p *Proxy) replyGatewayUnavailable(w http.ResponseWriter, ex *exchange) {
+	p.reply(w, ex, http.StatusServiceUnavailable, netx.ErrUnavailable, "RD Gateway unavailable",
+		"RD Gateway unavailable ("+ex.target+")", OutcomeUnavailable)
+}
+
+// handoff passes client, a CONNECT tunnel after its 200 or a forward's
+// connection, to the RD Gateway with the bytes already read from it, and
+// tracks it for status and shutdown like a tunnel. The decision line is
+// written when the RD Gateway closes the connection, with the bytes of
+// the TLS stream, route rd-gateway, and the session that the connection
+// joined (design 0013 D3, D13). active is the gauge that counts the
+// connection meanwhile, or "" for none; after, when set, runs once the
+// line is written.
+func (p *Proxy) handoff(ex *exchange, client net.Conn, buffered []byte, meta rdgw.ConnMeta, active string, after func()) {
+	h := &handoffTunnel{client: client, ex: ex}
+	if !p.track(h) {
+		client.Close()
+		ex.outcome = OutcomeShutdown
+		p.finish(ex)
+		if after != nil {
+			after()
+		}
+		return
+	}
+	if active != "" {
+		p.live.Add(1, active)
+	}
+	p.rec.Open(ex)
+	// Shutdown waits for the line, as for a handler's.
+	p.handlers.enter()
+	// The bytes already read are part of the TLS stream.
+	p.addBytes(ex, "up", len(buffered))
+	p.gw.Handoff(&handoffConn{Conn: client, h: h, p: p}, buffered, meta, func(session string) {
+		if active != "" {
+			p.live.Add(-1, active)
+		}
+		p.untrack(h)
+		ex.session = session
+		ex.outcome = OutcomeOK
+		if h.wasShutdown.Load() {
+			ex.outcome = OutcomeShutdown
+		}
+		p.finish(ex)
+		if after != nil {
+			after()
+		}
+		p.handlers.leave()
+	})
+}
+
+// handoffTunnel is a connection handed to the RD Gateway, tracked for
+// status and shutdown (design 0013 D3, Failure behavior).
+type handoffTunnel struct {
+	client      net.Conn
+	ex          *exchange
+	session     atomic.Pointer[string]
+	wasShutdown atomic.Bool
+}
+
+// status lists the connection with its kind, connect or forward, route
+// rd-gateway, and the session it joined, once it joined one.
+func (h *handoffTunnel) status() TunnelStatus {
+	st := trackedStatus(h.ex, h.ex.kind.String())
+	if s := h.session.Load(); s != nil {
+		st.Session = *s
+	}
+	return st
+}
+
+// shutdown closes the connection, which ends its gateway session; the
+// RD Gateway then closes it in turn, which writes its line with outcome
+// shutdown.
+func (h *handoffTunnel) shutdown() {
+	h.wasShutdown.Store(true)
+	h.client.Close()
+}
+
+func (h *handoffTunnel) markShutdown() { h.wasShutdown.Store(true) }
+
+// handoffConn is the handed-over connection as the RD Gateway sees it: it
+// counts the bytes of the TLS stream, read up and written down, as each
+// read or write completes (design 0002 D7), and learns the session the
+// connection joins (rdgw.SessionJoiner).
+type handoffConn struct {
+	net.Conn
+	h *handoffTunnel
+	p *Proxy
+}
+
+func (c *handoffConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	c.p.addBytes(c.h.ex, "up", n)
+	return n, err
+}
+
+func (c *handoffConn) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	c.p.addBytes(c.h.ex, "down", n)
+	return n, err
+}
+
+// JoinSession records the session that the connection joined.
+func (c *handoffConn) JoinSession(id string) { c.h.session.Store(&id) }
+
 // channelOpener decides and dials channels for the RD Gateway (design
 // 0013 D10, D11, D17).
 type channelOpener struct{ p *Proxy }
@@ -182,10 +327,17 @@ func (o channelOpener) Open(ctx context.Context, s *rdgw.Session, host string, p
 		}
 		p.useConn(ex, server, info, true)
 		ch = p.newChannel(ex, server, nil)
-	default:
+	case policy.ActionUpstream:
 		u := ex.snap.upstreams[ex.d.Upstream]
 		p.tunnelUpstream(ctx, w, ex, u, syntheticHead(ex.target, ex.snap.cfg.Name, u.cfg.Disclosure),
 			func(server net.Conn, early []byte) { ch = p.newChannel(ex, server, early) })
+	case policy.ActionRDGateway:
+		// It would loop into this endpoint: refused, outcome blocked,
+		// 0x800759DA (design 0013 D10, D11, OI-0006 BB-R4).
+		p.reply(w, ex, http.StatusForbidden, "http_request_denied", "rd-gateway is not a route for a channel",
+			"a channel cannot be handed to the RD Gateway ("+ex.target+")", OutcomeBlocked)
+	default:
+		p.reply(w, ex, http.StatusInternalServerError, "proxy_internal_error", "unknown route", "internal error", OutcomeInternal)
 	}
 	if ch == nil {
 		return nil, ex.hresult
@@ -271,6 +423,8 @@ func (c *channel) shutdown() {
 	c.wasShutdown.Store(true)
 	c.Close()
 }
+
+func (c *channel) markShutdown() { c.wasShutdown.Store(true) }
 
 // status lists the channel with kind channel and its session.
 func (c *channel) status() TunnelStatus { return trackedStatus(c.ex, c.ex.kind.String()) }

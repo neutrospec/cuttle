@@ -277,6 +277,8 @@ func (p *Proxy) serveConnect(w http.ResponseWriter, r *http.Request, ex *exchang
 		p.block(w, ex)
 	case policy.ActionDirect:
 		p.connectDirect(w, r, ex)
+	case policy.ActionRDGateway:
+		p.connectRDGateway(w, r, ex)
 	default:
 		p.connectUpstream(w, r, ex, ex.snap.upstreams[ex.d.Upstream])
 	}
@@ -297,6 +299,10 @@ func (p *Proxy) serveHTTP(w http.ResponseWriter, r *http.Request, ex *exchange) 
 		p.block(w, ex)
 	case policy.ActionDirect:
 		p.forward(w, r, ex, ex.snap.directFor(p, ex.d).rp[ex.source])
+	case policy.ActionRDGateway:
+		// The RD Gateway serves TLS on a tunnel (design 0013 D3).
+		p.reply(w, ex, http.StatusBadRequest, "http_request_error", "",
+			"the RD Gateway takes only CONNECT tunnels ("+ex.target+")", OutcomeBadRequest)
 	default:
 		u := ex.snap.upstreams[ex.d.Upstream]
 		// The hold is checked here, as for CONNECT, so a held upstream

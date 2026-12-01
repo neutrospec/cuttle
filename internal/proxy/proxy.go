@@ -865,7 +865,15 @@ func (p *Proxy) retry(st *listenerState, serve func(net.Listener), attrs ...any)
 		st.state, st.err, st.since, st.ln = ListenerBound, "", time.Now(), l
 		serve(l)
 		p.lmu.Unlock()
-		p.log.Info("listener bound", append([]any{"address", st.addr, "listener", l.Addr().String()}, attrs...)...)
+		// attrs may name the listener themselves, as the RD Gateway's
+		// does, so that the key appears once (OI-0006 BB-R6).
+		bound := []any{"address", st.addr, "listener", l.Addr().String()}
+		for i := 0; i < len(attrs); i += 2 {
+			if attrs[i] == "listener" {
+				bound = bound[:2]
+			}
+		}
+		p.log.Info("listener bound", append(bound, attrs...)...)
 		return
 	}
 }
@@ -905,6 +913,15 @@ func (p *Proxy) ShutdownWithin(ctx context.Context, handlers time.Duration) erro
 		ts = append(ts, t)
 	}
 	p.mu.Unlock()
+	// Every connection is marked first: closing a handed-over connection
+	// ends its gateway session, which closes the session's other
+	// connection and its channel before the loop reaches them, and their
+	// lines must say shutdown too (design 0013 Failure behavior).
+	for _, t := range ts {
+		if m, ok := t.(shutdownMarker); ok {
+			m.markShutdown()
+		}
+	}
 	for _, t := range ts {
 		t.shutdown()
 	}
@@ -920,6 +937,13 @@ func (p *Proxy) ShutdownWithin(ctx context.Context, handlers time.Duration) erro
 	return err
 }
 
+// shutdownMarker is a tracked connection whose line can be written by
+// another connection's close: it learns that shutdown started before any
+// connection closes.
+type shutdownMarker interface {
+	markShutdown()
+}
+
 // MaxTunnelList bounds the tunnels listed in status (design 0002 D7).
 const MaxTunnelList = 500
 
@@ -932,7 +956,7 @@ type TunnelStatus struct {
 	Forward string
 	// Session is the gateway session of kind channel (design 0013 D13).
 	Session  string
-	Action   string // direct or upstream
+	Action   string // direct, upstream, or rd-gateway for a handoff (design 0013 D3)
 	Upstream string
 	Source   string // local or remote
 	// Interface is the decision-log value of design 0008 D15: a configured
