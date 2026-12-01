@@ -142,6 +142,7 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
 | `cuttle init [--config PATH]` | Write the starter configuration if none exists ([0004 D5][d4-5]) and print its path |
 | `cuttle check [--config PATH]` | Validate the configuration and print errors and warnings |
 | `cuttle explain [--config PATH] [--remote] [--address IP]... [--resolve] TARGET` | Show how the configuration routes `TARGET`; `--address` gives a name's addresses, `--resolve` looks it up once ([0010 D9][d10-9]) |
+| `cuttle explain [--config PATH] [--remote] [--address IP]... [--resolve] --forward NAME` | Show how the configuration routes the target of forward `NAME` for a client of its listener's class, which `--remote` overrides; an unknown name exits 1 ([0013 D13][d13-13]) |
 | `cuttle reload` | Ask the running service to reload ([0004 D6][d4-6]) |
 | `cuttle stop [--timeout DURATION]` | Ask the running service to stop with the drain of D6 and wait for it to exit ([0011 D8][d11-8]) |
 | `cuttle status [--json]` | Show the running service's listeners, upstreams, interfaces, counters, tunnels, and paths |
@@ -263,7 +264,7 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
 
 | Method | Path | Response |
 | --- | --- | --- |
-| `GET` | `/v1/status` | Version, PID, start time, name, paths, listeners with state, the admin listener with state, upstreams with state, interfaces with state ([0008 D15][d8-15]), configuration state, counters ([0002 D7][d2-7]), up to 500 active tunnels, statistics state with the last failed write, log state with the rotation failure count, open-file limit |
+| `GET` | `/v1/status` | Version, PID, start time, name, paths, listeners with state, the admin listener with state, upstreams with state, interfaces with state ([0008 D15][d8-15]), forward listeners with state ([0013 D13][d13-13]), configuration state, counters ([0002 D7][d2-7]), up to 500 active tunnels, statistics state with the last failed write, log state with the rotation failure count, open-file limit |
 | `POST` | `/v1/reload` | `200` with `restart_required` and warnings, or `422` with errors |
 | `POST` | `/v1/stop` | `202` with `{"pid": <pid>, "stopping": true}`, then the shutdown of D6 with the full budget; a repeated request changes nothing ([0011 D8][d11-8]) |
 
@@ -311,11 +312,19 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
 - An upstream's `down_s` is the time since the first failure of the
   current outage while it is `down` or `probing`, and 0 when it is `up`;
   `failed_fast` counts the requests answered at once during the current
-  or last outage ([0003 D8][d3-8]). A tunnel's `kind` is `connect`, or
-  `upgrade` for a connection upgraded after a `101`, and `upstream` names
-  the upstream of an upstream route. A tunnel's `interface` is the
-  decision-log value of [0008 D15][d8-15]: a configured interface name,
-  `other`, or empty. `interfaces` lists the `[[interface]]` definitions in
+  or last outage ([0003 D8][d3-8]). A tunnel's `kind` is `connect`,
+  `forward` for a forward's connection with the forward's name in
+  `forward`, or `upgrade` for a connection upgraded after a `101`, and
+  `upstream` names the upstream of an upstream route. `forwards` lists
+  the forward listeners the instance started with, each with the `name`
+  and `target` of the entry in effect for its address, its `listen`,
+  `state` (`bound`, `retrying` with `error`, or `removed` once a reload
+  removed its entry), `since`, and `active` connections; the text form
+  shows one line per forward, such as `forwards    rdg 127.0.0.1:443 ->
+  rdg.internal.example:443 bound, 1 active` ([0013 D13][d13-13]). A
+  tunnel's `interface` is the decision-log value of [0008 D15][d8-15]: a
+  configured interface name, `other`, or empty. `interfaces` lists the
+  `[[interface]]` definitions in
   configuration order with their state, and is empty without
   definitions; it never contains a MAC address. A demoted interface's
   `since` is the start of its demotion, `recheck_at` when it is or was
@@ -390,11 +399,13 @@ captures the crash output (D7), and no `crash.log` is created.
 On `SIGTERM`, `SIGINT`, or a stop request (`POST /v1/stop`, D4, which
 `cuttle stop` sends):
 
-1. Close the proxy, admin, and control listeners.
+1. Close the proxy, forward ([0013 D2][d13-2]), admin, and control
+   listeners.
 2. Close idle client connections and stop reading new requests.
 3. Wait up to 5 s for in-flight plain-HTTP exchanges, and stop retrying
    listeners that have not bound ([0003 D9][d3-9]).
-4. Close every tunnel, every connection upgraded after a `101`
+4. Close every tunnel, every forward's connection, also one still
+   deciding or dialing, every connection upgraded after a `101`
    ([0002 D5][d2-5]), and every remaining connection with outcome
    `shutdown`. An exchange still in flight when the drain ends also logs
    `shutdown`. Then wait, for at most 1 s, until every request handler
@@ -465,7 +476,10 @@ shutdown, and Task Scheduler's End terminate cuttle without a drain.
   with `result`, `reason`, `next_in`, and the triggering decision's
   `id`, [0012 D10](0012-private-route-failover-and-rechecks.md#d10-observability));
   `warn` has rejected sources and connection limits, retrying
-  listeners, statistics write errors, interfaces going offline or demoted,
+  listeners, with `forward=<name>` for a forward's, the listener of a
+  forward that a reload removed (`forward removed; restart to close its
+  listener`, at most once a minute, [0013 D12][d13-12]), statistics
+  write errors, interfaces going offline or demoted,
   and the interface identity warnings ([0008 D3][d8-3]);
   `error` has failures that stop a component. Rejected-source and limit
   warnings come at most once per source per minute and at most 60 per
@@ -978,6 +992,9 @@ outside the workflow.
 [d2-5]: 0002-proxy-core-and-routing.md#d5-actions-and-forwarding
 [d2-7]: 0002-proxy-core-and-routing.md#d7-byte-accounting-and-live-counters
 [d2-8]: 0002-proxy-core-and-routing.md#d8-decision-log
+[d13-2]: 0013-rd-gateway-relay.md#d2-the-forward
+[d13-12]: 0013-rd-gateway-relay.md#d12-configuration-validation-and-reload
+[d13-13]: 0013-rd-gateway-relay.md#d13-observability
 [d3-8]: 0003-upstream-chaining-and-exposure.md#d8-unreachable-upstream-hold
 [d3-9]: 0003-upstream-chaining-and-exposure.md#d9-listeners
 [d3-11]: 0003-upstream-chaining-and-exposure.md#d11-destination-address-policy-for-direct-routes

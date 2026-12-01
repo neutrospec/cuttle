@@ -176,6 +176,11 @@ name.
    this instance gets `502` ([0003 D2][d3-2]).
 7. Execute the action.
 
+A forward's connection ([0013 D2][d13-2]) is decided as a `CONNECT` to
+the forward's target with kind `forward`, from the class of its client,
+through the same steps except two: step 3, because the operator named
+the port, and step 6, because no `Via` arrives with it.
+
 A rule matches when its destination condition and its port condition both
 hold.
 
@@ -225,6 +230,15 @@ never lets a request bypass an earlier rule. `cuttle explain`
   ([0010 D3][d10-3], [D4][d10-4]).
 - **`upstream:<name>`, `CONNECT`** — cuttle writes the upstream request head
   itself ([0003 D3][d3-3]).
+- **A forward's connection** ([0013 D2][d13-2]) — routed as a `CONNECT`
+  to the forward's target, without the `200`: cuttle reads nothing from
+  the client until the route is established, then relays as a tunnel,
+  starting with the bytes the client sent meanwhile. A refused decision
+  or a failed dial closes the connection without a byte. Toward an
+  upstream the head is synthetic: the request line and `Host` with the
+  normalized target and, on a `via` upstream, cuttle's `Via` entry,
+  nothing else. Each accepted connection gets its own outbound
+  connection, never pooled or shared.
 - **Plain HTTP, any route** — `httputil.ReverseProxy` with a `Rewrite`
   function and the route's `http.Transport`. `Rewrite` keeps the client's
   `Host`, restores the client's raw target (below), and applies the
@@ -409,10 +423,10 @@ overview and live pages ([0005 D9][d5-9]).
 
 | Counter | Labels |
 | --- | --- |
-| `connections_active`, `tunnels_active`, `http_requests_active` | — |
+| `connections_active`, `tunnels_active`, `http_requests_active`, `forwards_active` | — |
 | `connections_total` | — |
 | `connections_rejected_total` | `reason` = `source`, `limit` |
-| `decisions_total` | `kind` = `connect`, `http`; `action`, or `none` for a refused target (D3) and for a request on a connection without a source class (Failure behavior) |
+| `decisions_total` | `kind` = `connect`, `http`, `forward` ([0013 D13][d13-13]); `action`, or `none` for a refused target (D3) and for a request on a connection without a source class (Failure behavior) |
 | `decision_lookups_total` | `result` = `ok`, `not_found`, `no_address`, `timeout`, `error`, `canceled`; decision lookups only ([0010 D10][d10-10]) |
 | `outcomes_total` | `outcome` (D6, including `no_interface`, plus `ok`, `client_closed`, `shutdown`) |
 | `bytes_total` | `action`, `direction` = `up`, `down` |
@@ -433,11 +447,15 @@ label takes only configured interface names and `other`. Without any
 `[[interface]]` definition the `interface_*` counters do not exist.
 Per-host data lives in the log and in statistics
 ([0005](0005-statistics-and-admin.md)). The status response also lists
-active tunnels and upgraded connections with authority, kind (`connect`
-or `upgrade`), route, source, interface (D8), age, and bytes, capped at
-500 entries, oldest first. `tunnels_active` counts `CONNECT` tunnels
-only; an upgraded connection stays in `http_requests_active` until it
-ends.
+active tunnels and upgraded connections with authority, kind (`connect`,
+`forward` with the forward's name, or `upgrade`), route, source,
+interface (D8), age, and bytes, capped at 500 entries, oldest first.
+`tunnels_active` counts `CONNECT` tunnels only; an upgraded connection
+stays in `http_requests_active` until it ends, and `forwards_active`
+counts the open connections of forward listeners, from accept to close
+([0013 D13][d13-13]). Forward connections count in
+`connections_total` and `connections_active` like any accepted
+connection, and their relayed bytes count as a tunnel's.
 
 ### D8. Decision log
 
@@ -452,7 +470,9 @@ upstream=egress interface= outcome=ok status=200 up=5321 down=88410
 dur=12.402s
 ```
 
-The line is wrapped here for width; it is one line in the log. The
+The line is wrapped here for width; it is one line in the log. A
+forward's line has kind `forward` and `forward=<name>` after `kind`
+([0013 D13][d13-13]). The
 `interface` field follows `upstream` on every line and names the
 interface that carried the outbound connection, `other`, or nothing;
 `skipped` follows it when the plan passed over interfaces of the list in
@@ -499,7 +519,7 @@ type Network interface {
 
 type Decision struct {
     Target        authority.Authority // normalized host and port
-    Kind          Kind                // Connect or HTTP
+    Kind          Kind                // Connect, HTTP, or Forward (0013 D2)
     Source        SourceClass         // Local or Remote
     Rule          string              // rule name, "default", "remote-default",
                                       // "port", or "remote-direct"
@@ -535,7 +555,8 @@ type Lookup func() ([]netip.Addr, error)
 
 // Decide performs no I/O itself: it calls lookup only when a name reaches
 // an address condition. A nil lookup behaves as one that returns
-// ErrNotResolved.
+// ErrNotResolved. proxy.remote.ports applies to remote KindConnect and
+// KindHTTP decisions; KindForward has no port policy (0013 D2).
 func (p *Policy) Decide(t authority.Authority, k Kind, s SourceClass, lookup Lookup) Decision
 ```
 
@@ -644,6 +665,8 @@ All checks are T1 tests run with the mocks in
 [d10-fail]: 0010-resolved-address-rules-and-remote-private-reach.md#failure-behavior
 [d12-3]: 0012-private-route-failover-and-rechecks.md#d3-placing-private-addresses-by-their-route-failover_private
 [d12-10]: 0012-private-route-failover-and-rechecks.md#d10-observability
+[d13-2]: 0013-rd-gateway-relay.md#d2-the-forward
+[d13-13]: 0013-rd-gateway-relay.md#d13-observability
 [d3-2]: 0003-upstream-chaining-and-exposure.md#d2-via-entries-and-loop-detection
 [d3-3]: 0003-upstream-chaining-and-exposure.md#d3-connect-through-an-upstream
 [d3-5]: 0003-upstream-chaining-and-exposure.md#d5-non-disclosure-toward-an-egress-proxy

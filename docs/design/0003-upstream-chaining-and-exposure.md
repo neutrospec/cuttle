@@ -110,7 +110,10 @@ deployment in D13 uses `cuttle-edge` and `cuttle-gateway`.
      fields; for `disclosure = "via"`, cuttle's `Via` entry added (D2).
 
    Nothing else is written. `http.Header.Write` writes the fields in sorted
-   order.
+   order. A forward's connection has no client request to copy from, so
+   its head is synthetic: the request line and `Host` with the
+   normalized target and, for `disclosure = "via"`, cuttle's `Via`
+   entry, and nothing else ([0013 D2][d13-2]).
 3. Read the response head with `http.ReadResponse` within the upstream's
    `response_timeout`.
 4. On any 2xx, ignore `Content-Length` and `Transfer-Encoding`, never read a
@@ -393,6 +396,9 @@ plain HTTP, the edge relays the gateway's `503` unchanged (D6).
   non-loopback starts with every listener retrying.
   `cuttle status` shows the listener as `retrying` with the error, in the
   order of `proxy.listen`.
+- Forward listeners follow these rules ([0013 D2][d13-2]), and so do
+  their connections: classified, limited, and admitted on accept as on
+  the proxy port (D10, D12).
 - Listener changes take effect at the next start
   ([0004 D6][d4-6]).
 - On Windows, remote clients reach a non-loopback listener only through
@@ -422,7 +428,8 @@ plain HTTP, the edge relays the gateway's `503` unchanged (D6).
 - Remote clients may use only the ports in `proxy.remote.ports` (default
   `[80, 443]`); RFC 9110 asks for `CONNECT` port limits, and only a remote
   instance is exposed ([research 0002 §7][r2-7]). Other ports get `403`
-  with rule `port`.
+  with rule `port`. A forward's connection has no port policy: its client
+  chooses nothing, and the operator named the port ([0013 D2][d13-2]).
 - Rules apply to remote clients as to local ones. When no rule matches,
   `proxy.remote.default` applies; its default is `block`.
 - A remote client whose action is `direct` gets `403` with rule
@@ -639,6 +646,10 @@ internal service on `8443`, need those ports in the gateway's
 `proxy.remote.ports`, because the gateway answers a remote client's
 request for any other port with `403` and rule `port` (D10).
 
+A TCP service behind the gateway, such as an RD Gateway, reaches clients
+of the edge through a forward on the edge instance whose target the
+same rules route to the gateway ([0013 configuration examples][d13-ex]).
+
 cuttle classifies a client only by its peer address (D10). Any relay on
 the gateway machine that connects to a listener from loopback therefore
 turns every client behind it into a local client, with a local client's
@@ -840,6 +851,8 @@ deployment of D13 ([OI-0001][oi]).
 [d12-5]: 0012-private-route-failover-and-rechecks.md#d5-upstream-hold-pools-and-reload
 [d4-3]: 0004-configuration-and-reload.md#d3-schema
 [d4-6]: 0004-configuration-and-reload.md#d6-reload
+[d13-2]: 0013-rd-gateway-relay.md#d2-the-forward
+[d13-ex]: 0013-rd-gateway-relay.md#configuration-examples
 [d5-1]: 0005-statistics-and-admin.md#d1-recorded-data
 [d6-4]: 0006-packaging-paths-and-lifecycle.md#d4-control-socket
 [d6-6]: 0006-packaging-paths-and-lifecycle.md#d6-signals-and-shutdown

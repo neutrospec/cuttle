@@ -105,6 +105,26 @@ commits and the research notes use older wording; the
   rule, action, upstream, outcome, and byte counts, and never paths,
   queries, header values, or bodies ([0002 D8][d2-8]).
 
+## Forwards and the RD Gateway
+
+- **Forward.** A `[[forward]]` entry: a listener whose every accepted
+  connection becomes one byte stream to a fixed target, decided as a
+  `CONNECT` to that target with kind `forward`, without a port policy,
+  and relayed with its own outbound connection ([0013 D2][d13-2]).
+- **RD Gateway.** The MS-TSGU server role; in cuttle, the
+  `[rd_gateway]` endpoint of one instance ([0013 D4][d13-4]).
+- **Handoff.** Passing a `CONNECT` tunnel, or a forward's connection,
+  to this instance's RD Gateway in process, decided by a rule with the
+  action `rd-gateway` ([0013 D3][d13-3]).
+- **Gateway session.** What MS-TSGU calls a tunnel: the OUT and IN
+  connections of one client, paired by `RDG-Connection-Id`, with their
+  authentication result and packet state. "Tunnel" keeps its cuttle
+  meaning, a `CONNECT` relay ([0013 D5][d13-5]).
+- **Channel.** The MS-TSGU channel of a gateway session: the byte
+  stream to the target PC that a channel create names, decided like a
+  `CONNECT` ([0013 D10][d13-10]).
+- **Target PC.** The computer that an RDP session is for.
+
 ## Interfaces
 
 - **System interface.** A network interface as macOS reports it, with a
@@ -255,6 +275,11 @@ notes, which keep their original wording.
 [d12-7]: design/0012-private-route-failover-and-rechecks.md#d7-demotion-without-expiry-revises-0008-d9
 [d12-8]: design/0012-private-route-failover-and-rechecks.md#d8-the-recheck
 [d12-9]: design/0012-private-route-failover-and-rechecks.md#d9-the-recheck-interval
+[d13-2]: design/0013-rd-gateway-relay.md#d2-the-forward
+[d13-3]: design/0013-rd-gateway-relay.md#d3-the-rd-gateway-action
+[d13-4]: design/0013-rd-gateway-relay.md#d4-the-rd-gateway-endpoint
+[d13-5]: design/0013-rd-gateway-relay.md#d5-transport-the-two-connection-form
+[d13-10]: design/0013-rd-gateway-relay.md#d10-channels-routing-the-target
 [d2-4]: design/0002-proxy-core-and-routing.md#d4-rules-and-evaluation-order
 [d2-8]: design/0002-proxy-core-and-routing.md#d8-decision-log
 [d3-1]: design/0003-upstream-chaining-and-exposure.md#d1-upstreams-and-disclosure-modes

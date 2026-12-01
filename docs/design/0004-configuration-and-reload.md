@@ -140,6 +140,20 @@ Local clients have no port policy.
 
 All rule keys apply on reload.
 
+`[[forward]]`, zero or more ([0013 D2][d13-2], [D12][d13-12]):
+
+| Key | Type | Default | Applies | Meaning |
+| --- | --- | --- | --- | --- |
+| `name` | string | required | reload | `^[a-z][a-z0-9-]{0,31}$`, unique; `new` is reserved |
+| `listen` | `IP:port` | required | restart | The forward's listener ([0003 D9][d3-9]) |
+| `target` | `host:port` | required | reload | The destination, decided as a `CONNECT` to it with kind `forward` |
+| `note` | string | none | reload | One line for the operator, at most 120 characters ([0009 D6][d9-6]) |
+
+The canonical form writes the `[[forward]]` tables after the upstreams
+and before the rules. `[[forward]]` (added by TASK-0051) is refused as
+an unknown key by every binary released before it, so the release notes
+of the first version with it say so for operators who downgrade.
+
 `resolved_cidrs` (added by TASK-0029), `allow_remote_private` (added by
 TASK-0031), and `bind_private` (added by TASK-0034) are refused as
 unknown keys by every binary released before them, so the release notes
@@ -231,6 +245,13 @@ Errors:
 - An upstream address equal to a listener ([0003 D1][d3-1]).
 - An `admin.listen` that is not a loopback literal, or whose effective
   value, the default `127.0.0.1:3129` included, equals a proxy listener.
+- The forward errors of [0013 D12][d13-12]: a `[[forward]]` without
+  `name`, `listen`, or `target`; a duplicate or reserved name; a `listen`
+  that is a host name, a wildcard, without a port, or equal to a proxy,
+  admin, or other forward listener; a non-loopback `listen` without
+  `proxy.remote.sources`; a `target` that is not `host:port` in the
+  [0002 D3][d2-3] syntax; and a `target` whose IP literal, or
+  `localhost`, and port equal a forward listener, which would loop.
 - The interface errors of [0008 D6][d8-6]: an `[[interface]]` without
   `mac` and `device`, an invalid `mac`, `device`, or `kind`, a duplicate
   definition name, `mac`, or `device`, the name `other`, a list naming an
@@ -288,6 +309,9 @@ Warnings, printed by `cuttle check` and the settings page:
   that overlaps `proxy.remote.sources`, compared in the forms that
   classification reads ([0010 D7][d10-7], [D11][d10-11]).
 - An upstream that no action uses.
+- A forward whose target the rules and default send to `block` for its
+  listener's class, local for a loopback listener and remote otherwise,
+  decided without a lookup ([0013 D12][d13-12]).
 - The interface warnings of [0008 D6][d8-6]: a definition with `device`
   and neither `mac` nor `kind`; a rule with `interfaces` and
   `allow_loopback` or `allow_private`, or whose `cidrs` are all loopback or
@@ -421,9 +445,12 @@ delivers it, so there `cuttle reload` and the settings page reload
 4. Swap the snapshot pointer atomically. Apply `log.level` and `[stats]`
    settings.
 5. Record which restart-only keys, `proxy.listen` and `admin.listen`,
-   differ from the values the instance started with. `cuttle status`,
-   `cuttle reload`, and the settings page list them as
-   `restart_required`.
+   differ from the values the instance started with, and `forward` when
+   the set of forward listeners differs ([0013 D12][d13-12]). `cuttle
+   status`, `cuttle reload`, and the settings page list them as
+   `restart_required`. A forward listener whose entry the reload removed
+   closes each new connection at accept until the next start; a
+   forward's `name` and `target` apply to its next connection.
 
 In-flight work:
 
@@ -533,4 +560,6 @@ target's DACL was, as they are 0600 whatever its mode was on macOS.
 [d8-11]: 0008-interface-selection.md#d11-upstreams
 [d8-14]: 0008-interface-selection.md#d14-reload
 [d9-6]: 0009-web-configuration.md#d6-configuration-model-and-canonical-writer
+[d13-2]: 0013-rd-gateway-relay.md#d2-the-forward
+[d13-12]: 0013-rd-gateway-relay.md#d12-configuration-validation-and-reload
 [d9-7]: 0009-web-configuration.md#d7-edit-and-save-pipeline
