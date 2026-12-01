@@ -14,3 +14,4 @@ and state what evidence would confirm them.
 | [0002](0002-proxy-chaining-and-interception.md) | CONNECT and HTTP forwarding through chained and TLS-inspecting proxies, client behavior, exposure risks. |
 | [0003](0003-interface-selection.md) | Binding connections to one network interface on macOS, interface state and naming, DNS scope, VPN and local network privacy interactions. |
 | [0004](0004-windows-platform.md) | Windows equivalents of every macOS-specific part: interfaces and bound dials, name resolution, paths and ACLs, control socket, signals, background operation, distribution and signing, firewall, clients, tests and CI. |
+| [0005](0005-rd-gateway-relay.md) | RD Gateway relay: MS-TSGU HTTP and WebSocket transports, NTLM and PAA authentication, certificates and configuration for `mstsc` and Windows App on macOS, routing of the target, an edge forward to an uplink gateway, and an upstream Microsoft gateway. |
