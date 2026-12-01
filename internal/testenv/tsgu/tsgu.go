@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,8 +32,11 @@ import (
 // option to resend RDG_OUT_DATA on OUT after its 200, every packet,
 // keepalives on a timer and, as an option, an answer to each server
 // keepalive, and both closes, with hooks to send malformed or out-of-state
-// packets. It shares design 0013's reading of the specification, so it is
-// no independent client; check H1 is (design 0013 Device checks).
+// packets; and the WebSocket form on one connection (design 0013 D5),
+// with packets split into frames or coalesced, control frames on demand or
+// between fragments, and raw frames for malformed cases (websocket.go). It
+// shares design 0013's reading of the specification, so it is no
+// independent client; check H1 is (design 0013 Device checks).
 
 // IN body forms of Options.
 const (
@@ -70,9 +74,28 @@ type Options struct {
 	// ResendOut resends RDG_OUT_DATA on OUT after its 200, as MS-TSGU
 	// describes (design 0013 D5).
 	ResendOut bool
-	// Upgrade asks for the WebSocket upgrade on OUT, which the gateway
-	// ignores (design 0013 D5).
-	Upgrade bool
+	// UpgradeFields are further fields of the OUT requests of the
+	// two-connection form, such as an opening handshake that the gateway
+	// declines (design 0013 D5).
+	UpgradeFields string
+	// INFields are further fields of the IN requests before the resend.
+	INFields string
+	// WebSocket asks for the upgrade on OUT with a complete opening
+	// handshake and runs the session on that one connection (design 0013
+	// D5); WSKey is its Sec-WebSocket-Key, RFC 6455's sample nonce by
+	// default, and WSFields are further fields of the upgrade requests,
+	// such as Sec-WebSocket-Protocol.
+	WebSocket bool
+	WSKey     string
+	WSFields  string
+	// WSFrameSize, above 0, splits what Send and SendRaw write into a
+	// binary frame and continuations of at most that many bytes.
+	WSFrameSize int
+	// IDInQuery sends the connection id as the ConId query parameter
+	// instead of RDG-Connection-Id, and Query adds parameters to the
+	// request target, such as "CorId=x&UsrId=y".
+	IDInQuery bool
+	Query     string
 	// AnswerKeepalives answers each server keepalive with one on IN, as
 	// FreeRDP does.
 	AnswerKeepalives bool
@@ -96,10 +119,14 @@ type Client struct {
 	OutSteps []AuthStep
 	InSteps  []AuthStep
 	// OutHead and Seed are the OUT 200's head as received and the bytes
-	// that followed it; InHead is the IN 200's head.
+	// that followed it, or the 101's head and no seed in the WebSocket
+	// form; InHead is the IN 200's head.
 	OutHead string
 	Seed    []byte
 	InHead  string
+
+	// ws is the WebSocket form's state (websocket.go).
+	ws *wsState
 
 	wmu     sync.Mutex
 	inFrame string // INChunked or INLength framing of the IN body
@@ -140,14 +167,20 @@ func (o *Options) defaults() {
 	if o.NextProtos == nil {
 		o.NextProtos = []string{"http/1.1"}
 	}
+	if o.WSKey == "" {
+		o.WSKey = "dGhlIHNhbXBsZSBub25jZQ=="
+	}
 }
 
-// Dial opens OUT and then IN, authenticated, and starts reading server
-// packets.
+// Dial opens OUT and then IN, authenticated, or in the WebSocket form only
+// the upgraded OUT, and starts reading server packets.
 func Dial(opt Options) (*Client, error) {
 	c, err := OpenOut(opt)
 	if err != nil {
 		return nil, err
+	}
+	if opt.WebSocket {
+		return c, nil
 	}
 	if err := c.OpenIn(); err != nil {
 		c.Close()
@@ -169,9 +202,9 @@ func OpenOut(opt Options) (*Client, error) {
 	}
 	c.Out = conn
 	c.outBR = bufio.NewReader(conn)
-	extra := ""
-	if opt.Upgrade {
-		extra = "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+	extra := opt.UpgradeFields
+	if opt.WebSocket {
+		extra = UpgradeFields(opt.WSKey) + opt.WSFields
 	}
 	steps, head, err := Authenticate(conn, c.outBR, rdgw.MethodOut, &opt, extra, "")
 	c.OutSteps = steps
@@ -180,6 +213,12 @@ func OpenOut(opt Options) (*Client, error) {
 		return c, err
 	}
 	c.OutHead = head
+	if opt.WebSocket {
+		c.ws = newWSState()
+		conn.SetDeadline(time.Time{})
+		go c.readWS()
+		return c, nil
+	}
 	c.Seed = make([]byte, 10)
 	if _, err := io.ReadFull(c.outBR, c.Seed); err != nil {
 		conn.Close()
@@ -208,7 +247,10 @@ func (c *Client) OpenIn() error {
 	if c.opt.INBody == INInline {
 		last = "Transfer-Encoding: chunked\r\n"
 	}
-	steps, head, err := Authenticate(conn, c.inBR, rdgw.MethodIn, &c.opt, "Content-Length: 0\r\n", last)
+	if last != "" {
+		last += c.opt.INFields
+	}
+	steps, head, err := Authenticate(conn, c.inBR, rdgw.MethodIn, &c.opt, "Content-Length: 0\r\n"+c.opt.INFields, last)
 	conn.SetDeadline(time.Time{})
 	c.InSteps = steps
 	if err != nil {
@@ -245,12 +287,29 @@ func (c *Client) tlsDial() (*tls.Conn, error) {
 }
 
 // requestHead writes a transport request head with the session's fields.
+// Fields that repeat Connection replace the default Keep-Alive.
 func requestHead(method string, o *Options, fields, auth string) string {
 	var b strings.Builder
-	b.WriteString(method + " " + rdgw.Path + " HTTP/1.1\r\n")
+	target := rdgw.Path
+	var query []string
+	if o.IDInQuery {
+		query = append(query, "ConId="+url.QueryEscape(o.ConnID))
+	}
+	if o.Query != "" {
+		query = append(query, o.Query)
+	}
+	if len(query) > 0 {
+		target += "?" + strings.Join(query, "&")
+	}
+	b.WriteString(method + " " + target + " HTTP/1.1\r\n")
 	b.WriteString("Host: " + o.ServerName + "\r\n")
-	b.WriteString("Accept: */*\r\nCache-Control: no-cache\r\nPragma: no-cache\r\nConnection: Keep-Alive\r\n")
-	b.WriteString("RDG-Connection-Id: " + o.ConnID + "\r\n")
+	b.WriteString("Accept: */*\r\nCache-Control: no-cache\r\nPragma: no-cache\r\n")
+	if !strings.Contains(strings.ToLower(fields), "connection:") {
+		b.WriteString("Connection: Keep-Alive\r\n")
+	}
+	if !o.IDInQuery {
+		b.WriteString("RDG-Connection-Id: " + o.ConnID + "\r\n")
+	}
 	for k, v := range o.Headers {
 		b.WriteString(k + ": " + v + "\r\n")
 	}
@@ -266,9 +325,13 @@ func requestHead(method string, o *Options, fields, auth string) string {
 // request without Authorization, then the NEGOTIATE, then the
 // AUTHENTICATE, each with fields, except that a non-empty lastFields
 // replaces them on the last one. It returns each 401 step and the final
-// head, which must be a 200.
+// head, which must be a 200, or a 101 for the OUT of the WebSocket form.
 func Authenticate(conn net.Conn, br *bufio.Reader, method string, o *Options, fields, lastFields string) ([]AuthStep, string, error) {
 	o.defaults()
+	want := 200
+	if o.WebSocket && method == rdgw.MethodOut {
+		want = 101
+	}
 	var steps []AuthStep
 	step := func(auth, flds string) (AuthStep, string, error) {
 		if _, err := io.WriteString(conn, requestHead(method, o, flds, auth)); err != nil {
@@ -334,7 +397,7 @@ func Authenticate(conn net.Conn, br *bufio.Reader, method string, o *Options, fi
 	if err != nil {
 		return steps, "", err
 	}
-	if s.Status != 200 {
+	if s.Status != want {
 		steps = append(steps, s)
 		return steps, head, fmt.Errorf("AUTHENTICATE: %d", s.Status)
 	}
@@ -434,8 +497,16 @@ func (c *Client) Send(p rdgw.Packet) error {
 }
 
 // SendRaw writes bytes on IN as they are, framed as one chunk when the
-// body is chunked, so that a test can send malformed packets.
+// body is chunked, so that a test can send malformed packets; in the
+// WebSocket form it writes them as one binary frame, or as fragments of
+// Options.WSFrameSize.
 func (c *Client) SendRaw(b []byte) error {
+	if c.ws != nil {
+		if c.opt.WSFrameSize > 0 {
+			return c.WriteFrames(Fragment(b, c.opt.WSFrameSize)...)
+		}
+		return c.WriteFrames(Frame{Op: rdgw.OpBinary, Fin: true, Payload: b})
+	}
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
 	if c.In == nil {
@@ -555,7 +626,7 @@ func (c *Client) ReadData(n int, timeout time.Duration) ([]byte, []int, error) {
 	return got, sizes, nil
 }
 
-// Close closes both connections.
+// Close closes both connections, without a WebSocket close.
 func (c *Client) Close() {
 	c.stopOnce.Do(func() { close(c.stopKA) })
 	if c.Out != nil {

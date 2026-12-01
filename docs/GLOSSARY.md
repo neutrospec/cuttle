@@ -117,8 +117,9 @@ commits and the research notes use older wording; the
   to this instance's RD Gateway in process, decided by a rule with the
   action `rd-gateway` ([0013 D3][d13-3]).
 - **Gateway session.** What MS-TSGU calls a tunnel: the OUT and IN
-  connections of one client, paired by `RDG-Connection-Id`, with their
-  authentication result and packet state. "Tunnel" keeps its cuttle
+  connections of one client, paired by `RDG-Connection-Id`, or its one
+  WebSocket connection, with their authentication result and packet
+  state. "Tunnel" keeps its cuttle
   meaning, a `CONNECT` relay ([0013 D5][d13-5]).
 - **Channel.** The MS-TSGU channel of a gateway session: the byte
   stream to the target PC that a channel create names, decided like a
@@ -278,7 +279,7 @@ notes, which keep their original wording.
 [d13-2]: design/0013-rd-gateway-relay.md#d2-the-forward
 [d13-3]: design/0013-rd-gateway-relay.md#d3-the-rd-gateway-action
 [d13-4]: design/0013-rd-gateway-relay.md#d4-the-rd-gateway-endpoint
-[d13-5]: design/0013-rd-gateway-relay.md#d5-transport-the-two-connection-form
+[d13-5]: design/0013-rd-gateway-relay.md#d5-transport-the-two-connection-and-websocket-forms
 [d13-10]: design/0013-rd-gateway-relay.md#d10-channels-routing-the-target
 [d2-4]: design/0002-proxy-core-and-routing.md#d4-rules-and-evaluation-order
 [d2-8]: design/0002-proxy-core-and-routing.md#d8-decision-log

@@ -1,10 +1,12 @@
 // Package rdgw is cuttle's RD Gateway (design 0013 D4-D11, D17): the
-// server role of MS-TSGU over its two-connection HTTP transport. It
-// terminates TLS with its own certificate, authenticates each HTTP
-// connection with NTLM while accepting any credentials, pairs the OUT and
-// IN connections of a client into a gateway session, runs the packet state
-// machine, and asks an Opener, which decides and dials, for each channel.
-// It never serves CONNECT or plain HTTP.
+// server role of MS-TSGU over its HTTP transport, in the two-connection
+// and the WebSocket form. It terminates TLS with its own certificate,
+// authenticates each HTTP connection with NTLM while accepting any
+// credentials, pairs the OUT and IN connections of a client into a gateway
+// session or upgrades its OUT to a WebSocket that carries the whole
+// session, runs the packet state machine, and asks an Opener, which
+// decides and dials, for each channel. It never serves CONNECT or plain
+// HTTP.
 package rdgw
 
 import (
@@ -665,7 +667,7 @@ func (g *Gateway) authenticate(w http.ResponseWriter, r *http.Request, ci *connI
 		flags = fmt.Sprintf("0x%08x", neg.Flags)
 	}
 	upgrade := ""
-	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+	if hasToken(r.Header, "Upgrade", "websocket") {
 		upgrade = "websocket"
 	}
 	g.log.Debug("rd gateway request", "client", ci.meta.Client.String(), "method", r.Method, "upgrade", upgrade,
@@ -774,6 +776,16 @@ func dnsName(name string) string {
 	return name
 }
 
+// connID returns a request's connection id: RDG-Connection-Id, or, when
+// that field is absent, the ConId query parameter, which MS-TSGU 2.2.3.3
+// lets a client send instead (design 0013 D5). It is never logged.
+func connID(r *http.Request) string {
+	if v := r.Header.Values("RDG-Connection-Id"); len(v) > 0 {
+		return v[0]
+	}
+	return r.URL.Query().Get("ConId")
+}
+
 // validConnID reports a usable RDG-Connection-Id: present, at most 128
 // bytes, printable ASCII (design 0013 D5).
 func validConnID(id string) bool {
@@ -803,9 +815,11 @@ func (g *Gateway) sessionError(session string, m ConnMeta, reason, detail string
 		"reason", reason, "detail", detail)
 }
 
-// serveOut starts the OUT connection of a new session (design 0013 D5).
+// serveOut starts the OUT connection of a new session (design 0013 D5):
+// the WebSocket form for a valid opening handshake, the two-connection
+// form otherwise.
 func (g *Gateway) serveOut(w http.ResponseWriter, r *http.Request, ci *connInfo, cfg *config.Config, auth Auth) {
-	id := r.Header.Get("RDG-Connection-Id")
+	id := connID(r)
 	if !validConnID(id) {
 		detail := "invalid connection id"
 		if id == "" {
@@ -814,7 +828,9 @@ func (g *Gateway) serveOut(w http.ResponseWriter, r *http.Request, ci *connInfo,
 		g.pairingError(w, ci, "", detail)
 		return
 	}
-	s, err := g.newSession(id, ci.meta, cfg, auth)
+	asked, key, declined := upgradeRequest(r.Header)
+	websocket := asked && declined == ""
+	s, err := g.newSession(id, ci.meta, cfg, auth, websocket)
 	if err != nil {
 		if errors.Is(err, errLiveID) {
 			g.pairingError(w, ci, "", "connection id of a live session")
@@ -824,9 +840,24 @@ func (g *Gateway) serveOut(w http.ResponseWriter, r *http.Request, ci *connInfo,
 		return
 	}
 	ci.joined(s.ID)
+	// The transport form of each session, for the device checks; the line
+	// carries no field value (design 0013 D13, D15).
+	attrs := []any{"session", s.ID, "client", ci.meta.Client.String(), "form", transportTwoConnection, "upgrade", upgradeNone}
+	switch {
+	case websocket:
+		attrs[5], attrs[7] = transportWebSocket, upgradeAccepted
+	case asked:
+		attrs[7] = upgradeDeclined
+		attrs = append(attrs, "detail", declined)
+	}
+	g.log.Debug("rd gateway transport", attrs...)
 	c, brw, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		s.end(endClosed, "")
+		return
+	}
+	if websocket {
+		s.attachWebSocket(c, brw.Reader, upgradeHead(key))
 		return
 	}
 	seed := make([]byte, seedSize)
@@ -838,7 +869,7 @@ func (g *Gateway) serveOut(w http.ResponseWriter, r *http.Request, ci *connInfo,
 // serveIn attaches the IN connection to the session that waits for it,
 // from the same source address as its OUT (design 0013 D5).
 func (g *Gateway) serveIn(w http.ResponseWriter, r *http.Request, ci *connInfo) {
-	id := r.Header.Get("RDG-Connection-Id")
+	id := connID(r)
 	g.mu.Lock()
 	s := g.sessions[id]
 	g.mu.Unlock()
@@ -848,6 +879,10 @@ func (g *Gateway) serveIn(w http.ResponseWriter, r *http.Request, ci *connInfo) 
 	}
 	if s.Client.Addr() != ci.meta.Client.Addr() {
 		g.pairingError(w, ci, s.ID, "IN from another source")
+		return
+	}
+	if s.websocket {
+		g.pairingError(w, ci, s.ID, "IN for a WebSocket session")
 		return
 	}
 	if !s.reserveIn() {
@@ -880,8 +915,9 @@ func (g *Gateway) serveIn(w http.ResponseWriter, r *http.Request, ci *connInfo) 
 
 var errLiveID = errors.New("connection id of a live session")
 
-// newSession registers a session for a new OUT.
-func (g *Gateway) newSession(connID string, m ConnMeta, cfg *config.Config, auth Auth) (*Session, error) {
+// newSession registers a session for a new OUT, in the WebSocket form
+// when websocket is set.
+func (g *Gateway) newSession(connID string, m ConnMeta, cfg *config.Config, auth Auth, websocket bool) (*Session, error) {
 	var b [4]byte
 	if _, err := io.ReadFull(g.deps.Rand, b[:]); err != nil {
 		return nil, err
@@ -894,7 +930,7 @@ func (g *Gateway) newSession(connID string, m ConnMeta, cfg *config.Config, auth
 	if _, ok := g.sessions[connID]; ok {
 		return nil, errLiveID
 	}
-	s := newSession(g, hex.EncodeToString(b[:]), connID, m, cfg, auth)
+	s := newSession(g, hex.EncodeToString(b[:]), connID, m, cfg, auth, websocket)
 	g.sessions[connID] = s
 	g.live.Add(1, stats.RDGatewaySessionsActive)
 	return s, nil

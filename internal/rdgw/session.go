@@ -30,6 +30,10 @@ const (
 	// relayBuffer is the read size of target bytes, and so the largest
 	// payload of the data packets the server sends.
 	relayBuffer = 32 << 10
+	// closeWriteWait bounds how long the end of a WebSocket session waits
+	// for a pending write before its close frame, and for the close
+	// frame's own write (design 0013 D5).
+	closeWriteWait = time.Second
 )
 
 type sessionState int
@@ -63,9 +67,21 @@ func (k endKind) String() string {
 	return [...]string{"closed", "closed", "idle", "shutdown", ReasonProtocol, ReasonSetupTimeout}[k]
 }
 
+// closeCode is the WebSocket close code of a session that ends for k
+// (design 0013 D5).
+func (k endKind) closeCode() uint16 {
+	switch k {
+	case endProtocol:
+		return CloseProtocol
+	case endShutdown:
+		return CloseGoingAway
+	}
+	return CloseNormal
+}
+
 // Session is a gateway session: the OUT and IN connections of one client,
-// paired by RDG-Connection-Id, with its authentication result and packet
-// state (design 0013 D5, D8).
+// paired by RDG-Connection-Id, or its one WebSocket connection, with its
+// authentication result and packet state (design 0013 D5, D8).
 type Session struct {
 	// ID is 8 hexadecimal digits, random per session; it names the
 	// session in the decision log (design 0013 D13).
@@ -79,6 +95,10 @@ type Session struct {
 
 	g      *Gateway
 	connID string
+	// websocket marks a session in the WebSocket form, whose one
+	// connection carries both directions and which takes no IN (design
+	// 0013 D5).
+	websocket bool
 	// keepalive and idle are the settings the session started with
 	// (design 0013 D9, D12).
 	keepalive, idle time.Duration
@@ -88,6 +108,7 @@ type Session struct {
 	mu         sync.Mutex
 	state      sessionState
 	out, in    net.Conn
+	ws         *wsConn // out in the WebSocket form
 	inReserved bool
 	channel    Channel
 	channels   uint32
@@ -101,6 +122,9 @@ type Session struct {
 	lastServer time.Time // the last server packet
 	ended      bool
 	endOnce    sync.Once
+	// closeCode, when set, replaces the end kind's WebSocket close code:
+	// the client's own code, or 1003 for a text frame (design 0013 D5).
+	closeCode uint16
 	// kaPending marks a server keepalive being written, so that the
 	// timers never wait on OUT: a client that stops reading it must not
 	// keep the idle limit from ending the session.
@@ -110,11 +134,11 @@ type Session struct {
 	wmu sync.Mutex
 }
 
-func newSession(g *Gateway, id, connID string, m ConnMeta, cfg *config.Config, auth Auth) *Session {
+func newSession(g *Gateway, id, connID string, m ConnMeta, cfg *config.Config, auth Auth, websocket bool) *Session {
 	now := g.deps.Clock()
-	s := &Session{ID: id, Client: m.Client, Source: m.Source, Auth: auth, g: g, connID: connID,
+	s := &Session{ID: id, Client: m.Client, Source: m.Source, Auth: auth, g: g, connID: connID, websocket: websocket,
 		keepalive: cfg.RDGateway.Keepalive, idle: cfg.Proxy.IdleTimeout,
-		setupFrom: now, lastActive: now, lastServer: now}
+		setupFrom: now, lastActive: now, lastServer: now, inReserved: websocket}
 	s.ctx, s.cancel = context.WithCancelCause(context.Background())
 	return s
 }
@@ -150,6 +174,97 @@ func (s *Session) attachOut(c net.Conn, br *bufio.Reader, first []byte) {
 	s.wmu.Unlock()
 	if err != nil {
 		s.end(endClosed, "")
+	}
+}
+
+// attachWebSocket writes the 101 head on the upgraded connection and
+// starts the session's timers and the reader of the client's frames, which
+// feeds the packet state machine (design 0013 D5). The head goes out
+// before the reader starts, so that no pong can precede it.
+func (s *Session) attachWebSocket(c net.Conn, br *bufio.Reader, head []byte) {
+	ws := &wsConn{Conn: c}
+	s.mu.Lock()
+	s.out, s.ws = ws, ws
+	ended := s.ended
+	s.mu.Unlock()
+	if ended {
+		c.Close()
+		return
+	}
+	s.wmu.Lock()
+	_, err := c.Write(head)
+	s.wmu.Unlock()
+	if err != nil {
+		s.end(endClosed, "")
+		return
+	}
+	s.g.wg.Add(2)
+	go func() {
+		defer s.g.wg.Done()
+		s.timers()
+	}()
+	go func() {
+		defer s.g.wg.Done()
+		s.readPackets(newWSReader(br, s.wsControl))
+	}()
+}
+
+// wsControl answers a client ping with a pong that carries its payload;
+// pings and pongs count as client activity (design 0013 D5, D9).
+func (s *Session) wsControl(op byte, payload []byte) {
+	now := s.g.deps.Clock()
+	s.mu.Lock()
+	if !s.ended {
+		s.lastActive = now
+	}
+	s.mu.Unlock()
+	s.g.log.Debug("rd gateway frame", "session", s.ID, "opcode", opName(op), "conn", "in")
+	if op != OpPing {
+		return
+	}
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	s.mu.Lock()
+	ws, ended := s.ws, s.ended
+	s.mu.Unlock()
+	if ended || ws == nil {
+		return
+	}
+	if _, err := ws.writeFrame(OpPong, payload); err == nil {
+		s.g.log.Debug("rd gateway frame", "session", s.ID, "opcode", opName(OpPong), "conn", "out")
+	}
+}
+
+// setCloseCode sets the code of the close that the session's end sends,
+// before end is called, so that the close is the last frame whichever
+// goroutine ends the session.
+func (s *Session) setCloseCode(code uint16) {
+	s.mu.Lock()
+	if !s.ended {
+		s.closeCode = code
+	}
+	s.mu.Unlock()
+}
+
+// closeWS sends the close frame of a WebSocket session that end has
+// marked ended, so that no packet follows it, unless a write is still
+// pending on the connection after closeWriteWait: a client that stops
+// reading must not keep the session from ending (design 0013 D5).
+func (s *Session) closeWS(ws *wsConn, code uint16) {
+	if ws == nil {
+		return
+	}
+	deadline := time.Now().Add(closeWriteWait)
+	for !s.wmu.TryLock() {
+		if time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	defer s.wmu.Unlock()
+	ws.SetWriteDeadline(time.Now().Add(closeWriteWait))
+	if _, err := ws.writeFrame(OpClose, closePayload(code)); err == nil {
+		s.g.log.Debug("rd gateway frame", "session", s.ID, "opcode", opName(OpClose), "conn", "out", "code", int(code))
 	}
 }
 
@@ -195,13 +310,36 @@ func (s *Session) runIn(c net.Conn, br *bufio.Reader, body io.Reader, client str
 			return
 		}
 	}
+	s.readPackets(body)
+}
+
+// readPackets runs the client's packets from r, the IN body or the
+// WebSocket frames' payloads, through the state machine until the session
+// ends (design 0013 D5, D8). A broken frame or packet ends it as a
+// protocol error; a client close is answered with its code; any other
+// end of r is a closed connection.
+func (s *Session) readPackets(r io.Reader) {
 	for {
-		p, err := ReadPacket(body)
+		p, err := ReadPacket(r)
 		if err != nil {
-			if errors.Is(err, ErrPacket) {
+			var we *wsError
+			var wc *wsClosed
+			switch {
+			case errors.Is(err, ErrPacket):
 				s.end(endProtocol, packetDetail(err))
-			} else {
-				// The IN body or connection ended.
+			case errors.As(err, &we):
+				s.setCloseCode(we.code)
+				s.end(endProtocol, we.detail)
+			case errors.As(err, &wc):
+				attrs := []any{"session", s.ID, "opcode", opName(OpClose), "conn", "in"}
+				if wc.code != 0 {
+					attrs = append(attrs, "code", int(wc.code))
+				}
+				s.g.log.Debug("rd gateway frame", attrs...)
+				s.setCloseCode(wc.reply)
+				s.end(endClosed, "")
+			default:
+				// The IN body or the connection ended.
 				s.end(endClosed, "")
 			}
 			return
@@ -509,14 +647,21 @@ func (s *Session) end(k endKind, detail string) {
 	s.endOnce.Do(func() {
 		s.mu.Lock()
 		s.ended = true
-		out, in, ch := s.out, s.in, s.channel
+		out, in, ch, ws := s.out, s.in, s.channel, s.ws
 		s.channel = nil
+		code := k.closeCode()
+		if s.closeCode != 0 {
+			code = s.closeCode
+		}
 		s.mu.Unlock()
 		cause := ErrSessionEnded
 		if k == endShutdown {
 			cause = ErrShutdown
 		}
 		s.cancel(cause)
+		// A WebSocket session says why it ends before its connection
+		// closes (design 0013 D5).
+		s.closeWS(ws, code)
 		if out != nil {
 			out.Close()
 		}

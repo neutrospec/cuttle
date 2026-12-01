@@ -611,8 +611,9 @@ func TestRDGatewayPairing(t *testing.T) {
 // channel create before authorize, and an oversized packet end the
 // session as protocol errors; SPNEGO gets the NTLM-only 401, Basic the
 // first-row 401; other paths get 404, GET and OPTIONS 405; ALPN settles
-// on http/1.1; and an OUT with Upgrade: websocket gets 401 and then 200,
-// never 101.
+// on http/1.1; and an OUT with Upgrade: websocket but no
+// Sec-WebSocket-Key gets 401 and then 200, never 101 (amended by M6.5,
+// design 0013 WS1).
 func TestRDGatewayProtocol(t *testing.T) {
 	g := newGatewayEnv(t, gatewayConfig, envOptions{}, testenv.RDPSilent)
 	protocolErrors := 0
@@ -719,10 +720,10 @@ func TestRDGatewayProtocol(t *testing.T) {
 	if p := tc.ConnectionState().NegotiatedProtocol; p != "http/1.1" {
 		t.Errorf("ALPN %q", p)
 	}
-	// An OUT with the WebSocket upgrade continues in the two-connection
-	// form.
+	// An OUT with an upgrade that lacks its key continues in the
+	// two-connection form.
 	o := g.opts("")
-	o.Upgrade = true
+	o.UpgradeFields = "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"
 	c, err := tsgu.Dial(o)
 	if err != nil {
 		t.Fatal(err)

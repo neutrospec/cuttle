@@ -70,7 +70,7 @@ Any other dependency needs a design change.
 | `internal/iface` | Interface definitions, matching, online state, notice monitor (darwin), dial plans, demotion ([0008][d8]) |
 | `internal/proxy` | Listener, handler, tunnels, forwarding, chaining, forwards ([0013 D2][d13-2]), and the RD Gateway's listener and channel opener ([0013 D10][d13-10]) |
 | `internal/ntlm` | NTLM messages of HTTP authentication: the CHALLENGE and the parsing of AUTHENTICATE for the RD Gateway, which accepts any credentials, and a client side; no I/O ([0013 D6][d13-6]) |
-| `internal/rdgw` | The RD Gateway: its certificate store, TLS, the MS-TSGU two-connection transport, sessions, packets, and timers; it opens channels through an opener ([0013 D4][d13-4]–[D9][d13-9], [D17][d13-17]) |
+| `internal/rdgw` | The RD Gateway: its certificate store, TLS, the MS-TSGU transport in its two-connection and WebSocket forms, sessions, packets, and timers; it opens channels through an opener ([0013 D4][d13-4]–[D9][d13-9], [D17][d13-17]) |
 | `internal/stats` | Live counters, aggregator, SQLite store |
 | `internal/admin` | Admin HTTP server, sessions, templates |
 | `internal/control` | Control socket server and client |

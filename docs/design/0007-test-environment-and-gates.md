@@ -62,11 +62,12 @@ has a mock RDP target, a TCP listener that records the bytes each
 connection sends and can stay silent, echo, send a given number of
 bytes, or close; and `internal/testenv/tsgu` has the MS-TSGU test
 client, with NTLM under either scheme, both IN body forms, the resend on
-OUT, keepalives, and hooks for malformed packets. The client is a
-package of its own because the RD Gateway imports the configuration
-package, whose tests import `internal/testenv`. Neither is linked into
-`cmd/cuttle`, and the client shares 0013's reading of MS-TSGU, so it is
-no independent client.
+OUT, keepalives, and hooks for malformed packets, and the WebSocket
+form with fragmented, coalesced, control, and malformed frames. The
+client is a package of its own because the RD Gateway imports the
+configuration package, whose tests import `internal/testenv`. Neither is
+linked into `cmd/cuttle`, and the client shares 0013's reading of
+MS-TSGU, so it is no independent client.
 
 ### D3. Name resolution and dial control
 
