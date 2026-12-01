@@ -985,59 +985,140 @@ pages below, after the user approves a prototype of them, and empties
 the exemption. The rule editor's action control gains its option in
 M6.3, because a rule with that action must stay editable.
 
+The [prototype](0013-prototype.html) (TASK-0054) draws every screen and
+state below with the shipped stylesheet and the rules that M6.4 adds to
+it. Its bar switches between an edge instance with forwards and a
+gateway instance with the RD Gateway, between the states, between macOS
+and Windows, and between light and dark. Where the prototype and this
+section differ, this section holds.
+
 - **Navigation** ([0009 D2][d9-2]): two Configuration pages after
   Interfaces, "Forwards" (`/forwards`) and "RD Gateway"
-  (`/rd-gateway`).
-- **Forwards**: a list with name and note, listen address with a Restart
-  badge and its state, target, the route that the rules give the
-  target for the listener's class, as Test a URL computes it, active
-  connections, and 24-hour bytes. The editor has Name, Note, Listen
-  (Restart), and Target, with the hint "Each connection to this address
-  goes to the target, routed by the rules as a CONNECT to it. Clients
-  must trust the target, not cuttle." and, under Target, "Any web page
-  on a client machine can send to this port. Forward only to a service
-  that uses TLS for its own name or authenticates its clients, such as
-  an RD Gateway." (D15). Empty state: "No forwards. Add one to pass a
-  TCP port, such as an RD Gateway's, through the chain."
-- **RD Gateway**: a status panel, then settings.
-  - Status: on or off; serving or unavailable with the reason; the
-    listener and its state; active sessions with client address,
-    target, age, and bytes, and never a user, domain, workstation, or
-    machine name (D15); and the sentence "Accepts any credentials; the
-    source allowlist decides who can connect."
-  - Certificate: the names it covers, the SHA-256 fingerprint in groups,
-    the expiry with days left, a warning badge when it does not cover
-    `names` or expires within 30 days, "Download certificate" (`GET
-    /rd-gateway/certificate.pem`, session required, served as
-    `cuttle-rd-gateway.crt`), and the Windows and macOS install commands
-    of D7 in copyable blocks. "Renew certificate" opens a confirmation
-    that says every client must install the new certificate, and that
-    the reload applies `config.toml` as it is on disk, then posts `POST
-    /rd-gateway/renew` (session and CSRF) and reloads (D7).
-  - Settings: "Turn on the RD Gateway" (the table's presence), Names
+  (`/rd-gateway`). Forwards shows its count. Either item shows a dot,
+  with words for screen readers, while a forward listener retries, the
+  certificate needs renewing, or the RD Gateway is unavailable.
+- **Route color** ([0009 D11][d9-11]): `--rdgw` is `#8E3584` in light
+  and `#E58AD6` in dark appearance, and `--rdgw-soft` `#F7EDF5` and
+  `#3B2A39`. The text reaches 6.1:1 on its soft background and 6.4:1 on
+  the paper in light appearance, 5.7:1 and 8.0:1 in dark. The badge
+  reads `rd-gateway`; the chain's nodes, the action control, the stacked
+  bar, the legend, and the traffic bars use the hue.
+- **Forwards**: one row per forward with its name and note, then:
+  - the listen address with its state: "Bound since …", "Retrying
+    every 30 s" with the last bind error, "Removed" for a listener whose
+    entry a reload removed, which closes new connections until the next
+    start and has no menu, or a Restart badge with "Starts listening at
+    the next start" for an entry that has no listener yet; and which
+    clients reach it, this machine's for a loopback address and
+    otherwise those that `proxy.remote.sources` allows;
+  - the target, with the route that the rules give it for the
+    listener's class, as Test a URL computes it, and the rule;
+  - the open connections and their bytes, from the status's tunnels of
+    kind `forward`;
+  - the target host's connections and bytes in the last 24 hours. The
+    statistics have no forward key (D13), so the column is labelled as
+    the target's and counts every forward and `CONNECT` to that host.
+
+  The row menu has Edit, "Test the target", and Delete…; a line under
+  the list repeats D15's advice. The editor, a dialog over the list, has
+  Name, Listen (Restart), Target, and Note. Under its title it says
+  "Each connection to this address goes to the target, routed by the
+  rules as a CONNECT to it. Clients must trust the target, not cuttle."
+  Under Target it shows the route that the draft gets now, as the live
+  check, and a warning notice: "Any web page on a client machine can
+  send to this port. Forward only to a service that uses TLS for its own
+  name or authenticates its clients, such as an RD Gateway." (D15). The
+  review of a new forward, or of a changed target, repeats that advice.
+  Empty state: "No forwards. Add one to pass a TCP port, such as an RD
+  Gateway's, through the chain."
+- **RD Gateway**, from top to bottom:
+  - Status: "Serving"; "Serving, but unreachable" with the D12 warning
+    and a link to a new rule, prefilled with the action and the first
+    name; or "Unavailable" with the reason. Then "Reached by", the
+    rules with the action and the listener; the listener with its
+    state, or with a Restart badge while it differs from the running
+    one; the channel ports and the keepalive in force; the sentence
+    "Accepts any credentials; the source allowlist decides who can
+    connect." with the sources; and the D13 counters as open sessions,
+    sign-ins ok and failed, and session errors.
+  - Sessions: the status has no session list, so the page groups the
+    status's tunnels by `session`. Each row has the channel's target
+    PC, or "No channel yet", the session id, the client address and
+    class, the channel's route and rule, the age, and the bytes. A
+    session without a tunnel, such as one on the listener before its
+    first channel, shows only in the counters. Never a user, domain,
+    workstation, or machine name (D15); a line under the table says so.
+  - Certificate: the names it covers, and each entry of `names` that it
+    does not cover, marked; the validity with the days left; the
+    SHA-256 fingerprint in four lines of eight byte pairs, with Copy;
+    the key; a badge "Covers every name", or warning badges when it does
+    not cover `names` or expires within 30 days; "Download certificate"
+    (`GET /rd-gateway/certificate.pem`, session required, served as
+    `cuttle-rd-gateway.crt`); and the Windows and macOS install commands
+    of D7 in copyable blocks, each with the user who runs it. "Renew
+    certificate…" opens a confirmation that says that every client must
+    install the new certificate; that the reload applies `config.toml`
+    as it is on disk, and that a file with errors leaves the current
+    certificate in use; that open sessions continue; and, while the file
+    differs from the running configuration, that this reload applies
+    that change too. It then posts `POST /rd-gateway/renew` (session and
+    CSRF) and reloads (D7), and the page shows the new fingerprint with
+    a notice that every client must install it.
+  - Client setup ([Client configuration](#client-configuration)): two
+    tabs, "Windows App on macOS" and "mstsc on Windows", each with the
+    hosts entry, the trust step, the client's gateway settings with the
+    bypass for local addresses cleared and, for `mstsc`, the NTLM logon
+    method and the `.rdp` lines, and connecting to a PC by its fully
+    qualified name. Without the script both tabs show.
+  - Settings: "Turn on the RD Gateway" (the table's presence; turning it
+    off while a rule has the action shows the validator's error), Names
     (list input; hint "The DNS names clients type as their gateway. A
     hosts entry on each client maps the name to this machine or to the
-    edge that forwards to it."), Listener (optional, Restart), Target
-    ports (list input, placeholder "3389, the default"), and Keepalive
-    (duration, placeholder "1m, the default").
-    Saving goes through the review and apply of [0009 D7][d9-7].
+    edge that forwards to it."), Listener (optional, Restart,
+    placeholder "None: reached through rules only"), "Target ports for
+    remote sessions" as three choices, "Default (3389)", "These ports"
+    with a list input, and "No ports", which writes `ports = []`,
+    because the empty list differs from the default as for
+    `proxy.remote.ports` ([0009 D3.7][d9-37]), and Keepalive (duration,
+    placeholder "1m, the default"). Saving goes through the review and
+    apply of
+    [0009 D7][d9-7]; a change of `names` adds a notice that the
+    certificate keeps its names until it is renewed.
+  - Without `[rd_gateway]` the page shows only "The RD Gateway is off",
+    what turning it on does, "Turn on the RD Gateway", which opens the
+    settings with Names focused, and a link to Forwards, since an edge
+    instance usually needs only a forward.
 - **Rule editor** ([0009 D3.4][d9-34]): the action control's option "RD
   Gateway on this instance", shown while `[rd_gateway]` is configured or
   the rule already has it, with the hint "Hands CONNECT tunnels for
   these names to this instance's RD Gateway. Use it for the gateway name
-  that an edge instance forwards." The rules chain shows the action as
-  a badge.
+  that an edge instance forwards." and a notice that nothing is dialed
+  for these names and that the rules decide the sessions' target PCs
+  again. The rules chain shows the action as a badge.
 - **Overview, Domains, Live** ([0009 D3.1, D3.2][d9-31]): the route
-  `rd-gateway` in the totals, the legend with a route color of its own
-  ([0009 D11][d9-11]), and the route filter; an "RD Gateway" row in the
-  states panel with sessions and certificate warnings; forwards and
-  channels in Live with kind badges; a banner when the certificate does
-  not cover `names` or expires within 30 days.
-- **Test a URL** ([0009 D8][d9-8]): a choice "as a channel of the RD
-  Gateway", which explains a `host:port` as `cuttle explain --channel`
-  does.
+  `rd-gateway` in the totals, in the sentence ("… went to the RD
+  Gateway"), and in the legend, with a note under the legend that a
+  session counts twice, under `rd-gateway` and under its channel's route
+  (D13); the route filter; an "RD Gateway" panel in the states row with
+  the state, the open sessions, and the certificate's warnings; the
+  number of forwards, and of retrying ones, in the configuration
+  summary; the forward listeners and the RD Gateway in the status
+  section, as `cuttle status` prints them; forwards and channels in Live
+  with outlined kind badges, the forward's name linking to Forwards and
+  the session id to the RD Gateway's sessions; and on these three pages
+  a banner while the certificate does not cover `names` or expires
+  within 30 days, or while the RD Gateway is unavailable. The
+  restart-required keys link to their pages, `forward` to Forwards and
+  `rd_gateway.listen` to RD Gateway (OI-0006 BA-R2).
+- **Test a URL** ([0009 D8][d9-8]): a checkbox "As an RD Gateway
+  channel", shown while `[rd_gateway]` is configured, which explains a
+  `host:port` as `cuttle explain --channel` does and adds the HRESULT
+  that the client gets. A bare host means port 3389, and the result says
+  so; a URL gets "A channel names a host and a port, such as
+  pc1.internal.example:3389, not a URL."
 - **Windows**: every part shows; nothing depends on interfaces. The
-  install commands list Windows first there.
+  install commands list Windows first there, and the client setup opens
+  on `mstsc`.
 
 ### D15. Security and privacy
 
@@ -1577,9 +1658,9 @@ M6.4, admin pages and guide:
 
 | ID | Criterion | Check |
 | --- | --- | --- |
-| RU1 | The Forwards page lists, adds, edits, and deletes forwards through review and apply, shows the route and state, and maps validator messages to fields; `TestFormCoverage` lists every key of D12 and its exemption is empty. | T0 `TestFormCoverage`; T1 `TestAdminForwards` |
-| RU2 | The RD Gateway page shows status, sessions, and certificate with fingerprint, expiry, and warnings, and no user, domain, workstation, or machine name that a session's client sent, proven by mutation as in RG12; the download requires a session and returns the PEM as `cuttle-rd-gateway.crt`; Renew requires CSRF and a confirmation, then shows the new fingerprint; the settings round-trip through review and apply. | `TestAdminRDGateway` |
-| RU3 | The overview, domains filter, and live page show the `rd-gateway` route and the new kinds; the certificate banner appears within 30 days of expiry and when `names` are not covered; Test a URL explains a channel. | `TestAdminRDGatewayTraffic` |
+| RU1 | The Forwards page lists, adds, edits, and deletes forwards through review and apply; shows each listener's state (bound, retrying, removed, or starting at the next start), the route for the listener's class, and the open connections; and maps validator messages to fields; `TestFormCoverage` lists every key of D12 and its exemption is empty. | T0 `TestFormCoverage`; T1 `TestAdminForwards` |
+| RU2 | The RD Gateway page shows status, sessions, and certificate with fingerprint, expiry, and warnings, and no user, domain, workstation, or machine name that a session's client sent, proven by mutation as in RG12; the download requires a session and returns the PEM as `cuttle-rd-gateway.crt`; Renew requires CSRF and a confirmation, then shows the new fingerprint; the settings round-trip through review and apply, and the target ports' "No ports" writes `ports = []` while "Default (3389)" removes the key. | `TestAdminRDGateway` |
+| RU3 | The overview, domains filter, and live page show the `rd-gateway` route and the new kinds; the banner appears within 30 days of the certificate's expiry, when `names` are not covered, and while the RD Gateway is unavailable; the restart-required link for `forward` opens Forwards; Test a URL explains a channel and reads a bare host as port 3389. | `TestAdminRDGatewayTraffic` |
 | RU4 | The new pages pass the admin browser check at 1280 and 390 px in light and dark appearance, with and without the script, as [0009](0009-web-configuration.md) requires. | T2 `scripts/admin-check` |
 | RU5 | The guide gives the configurations, client steps, trust commands, hosts entries, idle budget, D15's advice on forwards, and troubleshooting by the decision log, and the Windows guide gains the firewall and trust steps. | Review of the docs; link check |
 
@@ -2039,6 +2120,7 @@ Answers to the questions of iteration 1:
 [d9-11]: 0009-web-configuration.md#d11-visual-system
 [d9-31]: 0009-web-configuration.md#d31-overview
 [d9-34]: 0009-web-configuration.md#d34-rule-editor
+[d9-37]: 0009-web-configuration.md#d37-proxy-remote-clients-general
 [d10-7]: 0010-resolved-address-rules-and-remote-private-reach.md#d7-remote-private-reach-allow_remote_private
 [d10-9]: 0010-resolved-address-rules-and-remote-private-reach.md#d9-explain-and-test-a-url
 [d10-13]: 0010-resolved-address-rules-and-remote-private-reach.md#d13-writing-a-pac-as-rules-and-example-configurations

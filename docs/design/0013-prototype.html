@@ -1,0 +1,2458 @@
+<!doctype html>
+<html lang="en" class="js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>RD Gateway · cuttle (prototype)</title>
+<style>
+/* Prototype of design 0013 D14 (stage M6.4). The stylesheet below is the
+   product's internal/admin/static/admin.css as of the base commit,
+   inlined so that every existing component looks as it does in cuttle;
+   the block marked "M6.4 additions" after it is what M6.4 adds to that
+   file. The prototype bar's appearance choice is prototype-only. */
+/* cuttle admin: the visual system of design 0009 D11. One stylesheet for
+   every page; the Content-Security-Policy of design 0005 D5 refuses
+   inline styles, so every look is a class here. Sections: tokens, base,
+   shell, page structure, buttons, badges and chips, banners and toasts,
+   forms, segmented controls, radio cards, list input, interface list
+   editor, tables, overview, rule chain, entity lists, test result,
+   dialogs, review and diff, menus, empty states, login, responsive. */
+
+/* ------------------------------------------------------------- tokens */
+:root {
+  color-scheme: light dark;
+  --paper: #F3F5F4;
+  --surface: #FFFFFF;
+  --surface-2: #EBEFED;
+  --ink: #13202A;
+  --ink-2: #3B4853;
+  --muted: #5F6B75;
+  --line: #D6DDD9;
+  --line-strong: #848F8A;
+  --on-ink: #FFFFFF;
+  --direct: #0B6E7F;
+  --upstream: #4A45BF;
+  --block: #B3302A;
+  --warn: #8A5600;
+  --ok: #28743A;
+  --direct-soft: #ECF3F5;
+  --upstream-soft: #F0F0FA;
+  --block-soft: #F9EEEE;
+  --warn-soft: #FAF1DF;
+  --ok-soft: #EEF4EF;
+  --shadow-1: 0 1px 2px rgba(19, 32, 42, .06), 0 8px 24px rgba(19, 32, 42, .12);
+  --shadow-2: 0 24px 64px rgba(19, 32, 42, .24);
+  --backdrop: rgba(19, 32, 42, .4);
+  --sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0D1316;
+    --surface: #141B1F;
+    --surface-2: #1B2429;
+    --ink: #E5EBE9;
+    --ink-2: #BBC6CA;
+    --muted: #8D9AA2;
+    --line: #263138;
+    --line-strong: #5E6C74;
+    --on-ink: #0D1316;
+    --direct: #4CBAC7;
+    --upstream: #A39CFF;
+    --block: #FF7F72;
+    --warn: #E6AE4C;
+    --ok: #5EC57B;
+    --direct-soft: #1E383D;
+    --upstream-soft: #2E3247;
+    --block-soft: #3E2D2E;
+    --warn-soft: #3A3627;
+    --ok-soft: #213A30;
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .4);
+    --shadow-2: 0 24px 64px rgba(0, 0, 0, .55);
+    --backdrop: rgba(0, 0, 0, .55);
+  }
+}
+
+
+/* Prototype only: the appearance chosen in the prototype bar. */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+    --paper: #0D1316;
+    --surface: #141B1F;
+    --surface-2: #1B2429;
+    --ink: #E5EBE9;
+    --ink-2: #BBC6CA;
+    --muted: #8D9AA2;
+    --line: #263138;
+    --line-strong: #5E6C74;
+    --on-ink: #0D1316;
+    --direct: #4CBAC7;
+    --upstream: #A39CFF;
+    --block: #FF7F72;
+    --warn: #E6AE4C;
+    --ok: #5EC57B;
+    --direct-soft: #1E383D;
+    --upstream-soft: #2E3247;
+    --block-soft: #3E2D2E;
+    --warn-soft: #3A3627;
+    --ok-soft: #213A30;
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .4);
+    --shadow-2: 0 24px 64px rgba(0, 0, 0, .55);
+    --backdrop: rgba(0, 0, 0, .55);
+}
+
+/* --------------------------------------------------------------- base */
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 14px/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+a:hover { text-decoration-color: currentColor; }
+code, kbd, pre, .mono { font-family: var(--mono); font-size: 13px; }
+code { overflow-wrap: anywhere; }
+h1, h2, h3 { margin: 0; line-height: 1.25; }
+h1 { font-size: 24px; font-weight: 600; letter-spacing: -0.015em; }
+h2 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+h3 { font-size: 14px; font-weight: 600; }
+p { margin: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.ic {
+  width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
+  stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round;
+}
+.ic-lg { width: 20px; height: 20px; }
+.num, .n { font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.sr {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+.skip {
+  position: absolute; left: 8px; top: -48px; z-index: 50; padding: 8px 12px;
+  background: var(--ink); color: var(--on-ink); border-radius: 6px; text-decoration: none;
+}
+.skip:focus { top: 8px; }
+.name-code { font-family: var(--mono); font-size: 0.92em; font-weight: 600; letter-spacing: 0; }
+.host { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
+kbd {
+  font: 12px/1 var(--mono); padding: 2px 5px; border: 1px solid var(--line-strong);
+  border-bottom-width: 2px; border-radius: 4px; background: var(--surface);
+}
+pre.code {
+  margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--surface-2); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+/* -------------------------------------------------------------- shell */
+.app { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; }
+.sidebar { background: var(--surface); border-right: 1px solid var(--line); }
+.side-inner {
+  position: sticky; top: 0; display: flex; flex-direction: column; gap: 18px;
+  max-height: 100vh; overflow-y: auto; padding: 18px 12px 20px;
+}
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 2px 8px; }
+.brand .ic { width: 26px; height: 26px; stroke-width: 1.6; color: var(--ink); }
+.brand b { display: block; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.1; }
+.brand span { display: block; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.nav { display: grid; gap: 16px; }
+.nav-group { display: grid; gap: 1px; }
+.nav-group > span { padding: 0 8px 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.nav a, .nav .nav-off {
+  display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 8px;
+  border-radius: 6px; text-decoration: none; color: var(--ink-2);
+}
+.nav a:hover { background: var(--surface-2); color: var(--ink); }
+.nav a[aria-current="page"] { background: var(--surface-2); color: var(--ink); font-weight: 600; }
+.nav .nav-off { color: var(--muted); opacity: .6; cursor: default; }
+.nav .count { margin-left: auto; font-size: 12px; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.side-foot {
+  display: grid; gap: 2px; padding: 12px 8px 0; border-top: 1px solid var(--line);
+  font-size: 12px; color: var(--muted);
+}
+.side-foot form { margin-top: 8px; }
+.side-foot form .btn { margin-left: -10px; }
+.topbar { display: none; }
+main { min-width: 0; padding: 24px 32px 120px; }
+main:focus { outline: none; }
+.page { max-width: 1120px; }
+.banners { display: grid; gap: 8px; max-width: 1120px; margin-bottom: 20px; }
+.banners:empty { display: none; }
+
+/* ----------------------------------------------------- page structure */
+.page-head {
+  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+  gap: 12px 24px; margin-bottom: 20px;
+}
+.page-head > div:first-child { min-width: 0; }
+.page-head .lead { margin-top: 6px; color: var(--ink-2); max-width: 62ch; }
+.page-head .meta { margin-top: 4px; color: var(--muted); font-size: 13px; }
+.page-head .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.crumbs { margin-bottom: 6px; font-size: 13px; color: var(--muted); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.panel-pad { padding: 16px; }
+.panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 16px 6px; }
+.panel-head h2, .panel-head h3 { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.panel-foot { padding: 8px 16px 14px; font-size: 13px; }
+.section { margin-top: 32px; }
+.section-head {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: 4px 12px; margin-bottom: 12px;
+}
+.section-head p { color: var(--muted); font-size: 13px; }
+.stack { display: grid; gap: 16px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; align-items: start; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; padding: 4px 16px 14px; font-size: 13px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.kv.flush { padding: 0; }
+.kv pre { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); margin: 0; overflow: hidden; }
+.tiles > div { display: grid; gap: 2px; padding: 12px 16px; min-width: 0; box-shadow: 1px 0 0 var(--line), 0 1px 0 var(--line); }
+.tiles dt { font: 12px/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.tiles dd { margin: 0; font-size: 20px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.panel.tiles { border-radius: 10px; }
+
+/* ------------------------------------------------------------ buttons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 32px; padding: 0 12px; border-radius: 6px;
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
+  font-weight: 500; white-space: nowrap; cursor: pointer; text-decoration: none;
+  transition: background-color .12s, opacity .12s;
+}
+.btn:hover { background: var(--surface-2); }
+.btn.primary { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+.btn.primary:hover { opacity: .9; }
+.btn.quiet { border-color: transparent; background: transparent; color: var(--ink-2); }
+.btn.quiet:hover { background: var(--surface-2); color: var(--ink); }
+.btn.danger { color: var(--block); border-color: var(--block); background: transparent; }
+.btn.danger:hover { background: var(--block-soft); }
+.btn[disabled], .btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.btn[aria-disabled="true"] { pointer-events: none; }
+.btn.block { width: 100%; }
+.btn.sm { min-height: 28px; padding: 0 10px; font-size: 13px; }
+.icon-btn { width: 32px; padding: 0; }
+.icon-btn.sm { width: 28px; padding: 0; }
+.btn[aria-busy="true"]::after {
+  content: ""; width: 12px; height: 12px; border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite;
+}
+.spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--ink); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------------------------------------------- badges, states, chips */
+.badge {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 22px; padding: 0 8px;
+  border-radius: 4px; font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap;
+  background: var(--surface-2); color: var(--ink-2);
+}
+.badge .sw { width: 8px; height: 8px; border-radius: 2px; background: currentColor; }
+.badge .ic { width: 13px; height: 13px; }
+.badge b { font-weight: 600; }
+.badge.direct { color: var(--direct); background: var(--direct-soft); }
+.badge.upstream { color: var(--upstream); background: var(--upstream-soft); }
+.badge.block { color: var(--block); background: var(--block-soft); }
+.badge.warn, .badge.restart { color: var(--warn); background: var(--warn-soft); }
+.badge.ok { color: var(--ok); background: var(--ok-soft); }
+.state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+.state::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.state.up::before, .state.online::before, .state.listening::before, .state.bound::before { background: var(--ok); }
+.state.down::before, .state.offline::before, .state.unavailable::before { background: var(--block); }
+.state.probing::before, .state.demoted::before, .state.retrying::before { background: var(--warn); }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip {
+  font: 12px/20px var(--mono); padding: 0 6px; border-radius: 4px; background: var(--surface-2);
+  color: var(--ink-2); overflow-wrap: anywhere;
+}
+.chip.more { font-family: var(--sans); color: var(--muted); background: transparent; padding: 0 2px; }
+/* A resolved prefix matches names by their looked-up addresses (design
+   0010 D12): the chip says so before the prefix. */
+.chip.res { box-shadow: inset 0 0 0 1px var(--line-strong); background: transparent; }
+.chip-k { font-family: var(--sans); font-size: 11px; color: var(--muted); }
+.flag { font-size: 12px; color: var(--ink-2); }
+
+/* Route colors, the same on every page: --c is the route's hue. */
+.c-direct { --c: var(--direct); }
+.c-upstream { --c: var(--upstream); }
+.c-block { --c: var(--block); }
+
+/* ---------------------------------------------- banners, notices, toasts */
+.banner {
+  display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--muted); border-radius: 8px;
+}
+.banner > .ic { margin-top: 2px; color: var(--ink-2); }
+.banner.info { background: var(--direct-soft); border-left-color: var(--direct); }
+.banner.info > .ic { color: var(--direct); }
+.banner.ok { background: var(--ok-soft); border-left-color: var(--ok); }
+.banner.ok > .ic { color: var(--ok); }
+.banner.warn { background: var(--warn-soft); border-left-color: var(--warn); }
+.banner.warn > .ic { color: var(--warn); }
+.banner.error { background: var(--block-soft); border-left-color: var(--block); }
+.banner.error > .ic { color: var(--block); }
+.banner .b-body { display: grid; gap: 4px; flex: 1; min-width: 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.banner .b-body strong { color: var(--ink); font-weight: 600; }
+.banner .b-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.banner pre { margin: 2px 0 0; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.notices { display: grid; gap: 8px; }
+.notice { display: flex; gap: 8px; padding: 10px 12px; border-radius: 8px; font-size: 13px; background: var(--surface-2); color: var(--ink); }
+.notice > .ic { margin-top: 1px; color: var(--ink-2); }
+.notice.warn { background: var(--warn-soft); }
+.notice.warn > .ic { color: var(--warn); }
+.toasts { display: grid; gap: 8px; margin-bottom: 20px; max-width: 1120px; }
+.toasts:empty { display: none; }
+html.js .toasts {
+  position: fixed; top: 16px; right: 16px; z-index: 40; width: min(400px, calc(100% - 32px));
+  margin: 0;
+}
+.toast {
+  display: flex; gap: 10px; align-items: flex-start; padding: 12px 12px 12px 14px;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-left: 3px solid var(--ok);
+  border-radius: 8px; box-shadow: var(--shadow-1); animation: rise .16s ease-out;
+}
+.toast > .ic { color: var(--ok); margin-top: 2px; }
+.toast.warn { border-left-color: var(--warn); }
+.toast.warn > .ic { color: var(--warn); }
+.toast.error { border-left-color: var(--block); }
+.toast.error > .ic { color: var(--block); }
+.toast .t-body { flex: 1; display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.toast .t-body span { color: var(--ink-2); font-size: 13px; }
+.toast.leaving { opacity: 0; transform: translateY(-6px); transition: opacity .16s, transform .16s; }
+@keyframes rise { from { opacity: 0; transform: translateY(-6px); } }
+
+/* Unsaved-changes bar (design 0009 D3.13) */
+.savebar {
+  position: fixed; left: 232px; right: 0; bottom: 0; z-index: 30;
+  display: flex; align-items: center; gap: 12px; padding: 12px 32px;
+  background: var(--ink); color: var(--on-ink); animation: rise .16s ease-out;
+}
+.savebar .s-msg { flex: 1; min-width: 0; font-weight: 500; }
+.savebar .btn.quiet { color: var(--on-ink); }
+.savebar .btn.quiet:hover { background: transparent; text-decoration: underline; }
+.savebar .btn.inv { background: var(--on-ink); color: var(--ink); border-color: var(--on-ink); }
+.savebar :focus-visible { outline-color: var(--on-ink); }
+
+/* -------------------------------------------------------------- forms */
+.fields { display: grid; gap: 18px; }
+.field { display: grid; gap: 6px; min-width: 0; align-content: start; }
+.field > label, .field > .label { font-weight: 500; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hint { color: var(--muted); font-size: 13px; }
+.input {
+  width: 100%; min-height: 34px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px;
+  background: var(--surface); color: var(--ink);
+}
+.input::placeholder { color: var(--muted); }
+.input.mono { font-family: var(--mono); font-size: 13px; }
+select.input {
+  -webkit-appearance: none; appearance: none; padding-right: 30px; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: right 15px center, right 10px center; background-size: 5px 5px; background-repeat: no-repeat;
+}
+textarea.input { min-height: 96px; padding: 8px 10px; line-height: 1.5; resize: vertical; }
+.field.invalid .input, .field.invalid .tokens, .input[aria-invalid="true"] { border-color: var(--block); box-shadow: inset 0 0 0 1px var(--block); }
+.err { color: var(--block); font-size: 13px; display: flex; gap: 6px; }
+.err::before {
+  content: "!"; flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; margin-top: 2px;
+  border-radius: 50%; background: var(--block); color: var(--surface); font: 700 11px/1 var(--sans);
+}
+.wrn { color: var(--warn); font-size: 13px; }
+.row2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px 16px; }
+.check { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 2px 8px; align-items: start; }
+.check input { width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--ink); }
+.check .hint { grid-column: 2; }
+.fsec { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px 32px; padding: 24px 0; border-top: 1px solid var(--line); }
+.fsec:first-child { border-top: 0; padding-top: 4px; }
+.fsec > header p { margin-top: 6px; color: var(--muted); font-size: 13px; }
+.fsec .fields { max-width: 560px; }
+.form-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 16px; }
+.form-foot .spacer { flex: 1; }
+.error-summary { margin-bottom: 20px; padding: 12px 16px; border: 1px solid var(--block); border-radius: 8px; background: var(--block-soft); }
+.error-summary h2 { font-size: 14px; color: var(--block); }
+.error-summary ul { margin: 6px 0 0; padding-left: 18px; }
+.error-summary a { color: var(--block); }
+.disclosure summary { cursor: pointer; font-weight: 500; }
+.disclosure[open] summary { margin-bottom: 12px; }
+
+/* Filters above a table */
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; padding: 14px 16px; margin-bottom: 16px; }
+.filters .field { flex: 1 1 120px; gap: 4px; }
+.filters .field > label { font-size: 13px; color: var(--ink-2); }
+.filters .field.date { flex: 0 1 140px; }
+.filters .go { display: flex; gap: 8px; }
+.filters .hint { flex: 1 1 100%; margin-top: -4px; }
+
+/* ------------------------------------------------ segmented controls */
+.seg {
+  justify-self: start; display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px;
+  border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface);
+}
+.seg label { position: relative; display: inline-flex; }
+.seg input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.seg span, .seg a {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 12px; border-radius: 5px;
+  color: var(--ink-2); cursor: pointer; white-space: nowrap; text-decoration: none;
+}
+.seg span:hover, .seg a:hover { background: var(--surface-2); }
+.seg input:disabled + span { opacity: .4; cursor: not-allowed; }
+.seg input:disabled + span:hover { background: transparent; }
+.seg input:checked + span, .seg a[aria-current] { background: var(--ink); color: var(--on-ink); }
+.seg input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
+.seg.action input:checked + span.direct { background: var(--direct-soft); color: var(--direct); box-shadow: inset 0 0 0 1.5px var(--direct); }
+.seg.action input:checked + span.upstream { background: var(--upstream-soft); color: var(--upstream); box-shadow: inset 0 0 0 1.5px var(--upstream); }
+.seg.action input:checked + span.block { background: var(--block-soft); color: var(--block); box-shadow: inset 0 0 0 1.5px var(--block); }
+.seg.sm span, .seg.sm a { min-height: 26px; padding: 0 10px; font-size: 13px; }
+
+/* -------------------------------------------------------- radio cards */
+.rcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.rcard {
+  display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 2px 10px; padding: 12px;
+  border: 1px solid var(--line-strong); border-radius: 8px; cursor: pointer; background: var(--surface);
+}
+.rcard input { margin: 3px 0 0; accent-color: var(--ink); }
+.rcard b { font-weight: 600; overflow-wrap: anywhere; }
+.rcard .hint { grid-column: 2; }
+.rcard:has(input:checked) { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+
+/* ------------------------------------------------------------ list input
+   The base control is a textarea with one entry per line; the script
+   puts chips over it (design 0009 D5). */
+textarea.list { font-family: var(--mono); font-size: 13px; }
+.tokens {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 36px; padding: 5px 6px;
+  border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); cursor: text;
+}
+.tokens:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+.tok {
+  display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-height: 24px; padding: 0 2px 0 8px;
+  border-radius: 4px; background: var(--surface-2); font: 12.5px/1.4 var(--mono); overflow-wrap: anywhere;
+}
+.tok button {
+  display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border: 0; border-radius: 3px;
+  background: transparent; color: var(--muted); cursor: pointer;
+}
+.tok button:hover { color: var(--ink); background: var(--line); }
+.tok button .ic { width: 12px; height: 12px; }
+.tok.bad { background: var(--block-soft); color: var(--block); box-shadow: inset 0 0 0 1px var(--block); }
+.tok.bad button { color: var(--block); }
+.tok.again { animation: again .4s ease-out; }
+@keyframes again { 50% { box-shadow: inset 0 0 0 2px var(--ink); } }
+.tokens input {
+  flex: 1 1 140px; min-width: 120px; height: 24px; border: 0; outline: 0; background: transparent;
+  font: 13px var(--mono); color: var(--ink);
+}
+/* A list too long for chips edits as its text area under its count and
+   first entries (design 0010 D12). */
+.list-count { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+textarea.list[data-long] { min-height: 8rem; resize: vertical; }
+
+/* ----------------------------------------------- interface list editor */
+.iflist { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.iflist li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 6px 6px 6px 10px; border-top: 1px solid var(--line); }
+.iflist li:first-child { border-top: 0; }
+.iflist .pos { color: var(--muted); font-size: 12px; }
+.iflist .moves { display: flex; gap: 2px; }
+.iflist-add { display: flex; gap: 8px; margin-top: 8px; }
+.iflist-add select { max-width: 240px; }
+
+/* -------------------------------------------------------------- tables */
+.tablewrap { overflow-x: auto; }
+table.data { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.data th {
+  text-align: left; font-weight: 500; color: var(--muted); font-size: 12px;
+  padding: 10px 12px 8px; border-bottom: 1px solid var(--line); white-space: nowrap;
+}
+table.data td { padding: 9px 12px; border-top: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+table.data tbody tr:first-child td { border-top: 0; }
+table.data tbody tr:hover td { background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
+table.data th:first-child, table.data td:first-child { padding-left: 16px; }
+table.data th:last-child, table.data td:last-child { padding-right: 16px; }
+table.data .n { text-align: right; white-space: nowrap; }
+table.data td.n { color: var(--ink-2); }
+/* A host keeps its whole name on one line while the table has room: the
+   other columns wrap first, and a host breaks only where it would
+   overflow its cell. */
+table.data td.host { min-width: 11em; overflow-wrap: break-word; }
+/* A host that is not the lead of its row, such as an upstream's address,
+   breaks anywhere, so that a long name without hyphens makes its panel
+   neither wider nor scroll sideways, on a desktop or as a stacked phone
+   row (OI-0006 T-R1). */
+table.data td.host:not(.lead-cell) { overflow-wrap: anywhere; }
+table.data td.when { min-width: 6.5em; color: var(--ink-2); }
+table.data.dense th, table.data.dense td { padding-left: 8px; padding-right: 8px; }
+table.data.dense td:not(.host) { overflow-wrap: normal; }
+table.data.dense .barcol { width: 9%; min-width: 64px; }
+.nb { white-space: nowrap; }
+table.data.dense th:first-child, table.data.dense td:first-child { padding-left: 16px; }
+table.data.dense th:last-child, table.data.dense td:last-child { padding-right: 16px; }
+table.data td.rank { width: 1%; color: var(--muted); }
+table.data td.route { white-space: nowrap; }
+table.data .barcol { width: 18%; min-width: 80px; }
+.bar { display: block; height: 6px; margin-top: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 3px; background: var(--c, var(--ink-2)); }
+.w0 { width: 0; } .w1 { width: 5%; } .w2 { width: 10%; } .w3 { width: 15%; } .w4 { width: 20%; }
+.w5 { width: 25%; } .w6 { width: 30%; } .w7 { width: 35%; } .w8 { width: 40%; } .w9 { width: 45%; }
+.w10 { width: 50%; } .w11 { width: 55%; } .w12 { width: 60%; } .w13 { width: 65%; } .w14 { width: 70%; }
+.w15 { width: 75%; } .w16 { width: 80%; } .w17 { width: 85%; } .w18 { width: 90%; } .w19 { width: 95%; }
+.w20 { width: 100%; }
+.pages { display: flex; gap: 8px; margin-top: 16px; }
+.issue-list { margin: 0; padding: 4px 16px 14px 34px; display: grid; gap: 4px; font: 12.5px/1.5 var(--mono); overflow-wrap: anywhere; }
+.issue-list.errors li::marker { color: var(--block); }
+.issue-list.warnings li::marker { color: var(--warn); }
+.panel-head .count { font-weight: 400; color: var(--muted); }
+
+/* ------------------------------------------------------------ overview */
+.hero { display: grid; gap: 14px; padding: 20px; }
+.hero-sentence { font-size: 18px; font-weight: 500; line-height: 1.45; max-width: 64ch; }
+.hero-sentence .rt { white-space: nowrap; }
+.hero-sentence .rt::before, .legend .lg::before {
+  content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 6px 1px 0; background: var(--c);
+}
+.routebar { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden; background: var(--surface-2); }
+.routebar i { display: block; min-width: 2px; background: var(--c); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 24px; list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.legend li { display: flex; align-items: baseline; gap: 8px; }
+.hosts { list-style: none; margin: 0; padding: 0 16px 8px; }
+.hosts li { display: grid; grid-template-columns: minmax(0, 1fr) auto 28px; gap: 4px 10px; align-items: center; padding: 8px 0 6px; border-top: 1px solid var(--line); }
+.hosts li:first-child { border-top: 0; }
+.hosts .h { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.hosts .v { font-size: 13px; color: var(--ink-2); }
+.hosts .hb { grid-column: 1 / 3; height: 3px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
+.hosts .hb i { display: block; height: 100%; background: var(--c, var(--ink)); }
+.hosts .act { grid-row: 1 / 3; grid-column: 3; }
+
+/* ---------------------------------------------------------- rule chain */
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 28px 0 12px; }
+.toolbar .filter { position: relative; flex: 0 1 300px; }
+.toolbar .filter .ic { position: absolute; left: 10px; top: 9px; color: var(--muted); }
+.toolbar .filter .input { padding-left: 32px; }
+.toolbar .meta { color: var(--muted); font-size: 13px; }
+.toolbar .meta + .meta { margin-left: auto; }
+ol.chain { list-style: none; margin: 0; padding: 0; }
+.rule {
+  --c: var(--line-strong);
+  position: relative; display: grid; grid-template-columns: 52px 28px minmax(0, 1fr) minmax(150px, 210px) 104px 32px;
+  align-items: start; gap: 0 12px; padding: 14px 10px 14px 0; border-top: 1px solid var(--line);
+}
+.rule:first-child { border-top: 0; }
+.rule.a-direct { --c: var(--direct); }
+.rule.a-upstream { --c: var(--upstream); }
+.rule.a-block { --c: var(--block); }
+.rule::before, .rule::after { content: ""; position: absolute; left: 25px; width: 2px; top: 0; bottom: 0; background: var(--line); }
+.rule::after { background: var(--ink); bottom: auto; height: 0; transition: height .1s linear; }
+.rule:first-child::before, .rule:first-child::after { top: 27px; }
+.rule.default::before { bottom: auto; height: 27px; }
+.r-gutter { position: relative; z-index: 1; display: flex; justify-content: center; padding-top: 1px; }
+.node {
+  display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  border: 2px solid var(--c); background: var(--surface); font-size: 12px; font-weight: 600; color: var(--ink);
+  transition: background-color .12s, color .12s, box-shadow .12s, transform .12s;
+}
+.node.end { border-radius: 6px; border-color: var(--ink-2); width: 22px; height: 22px; margin-top: 2px; }
+.handle { color: var(--muted); cursor: grab; }
+.handle[disabled] { opacity: .3; cursor: default; }
+.rule.lifted { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--ink); }
+.rule.dragging { opacity: .5; }
+.rule.drop-before { box-shadow: inset 0 2px 0 var(--ink); }
+.r-main { min-width: 0; display: grid; gap: 4px; }
+.r-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.r-name { font-weight: 600; font-family: var(--mono); font-size: 13.5px; text-decoration: none; overflow-wrap: anywhere; }
+a.r-name:hover { text-decoration: underline; }
+.r-note { color: var(--ink-2); font-size: 13px; }
+.r-main .chips { margin-top: 4px; }
+.r-route { display: grid; gap: 6px; justify-items: start; padding-top: 2px; }
+.r-route .flags { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.r-traffic { text-align: right; font-size: 13px; padding-top: 2px; font-variant-numeric: tabular-nums; }
+.r-traffic b { font-weight: 500; }
+.r-traffic div:last-child { color: var(--muted); }
+.r-menu { margin-top: -3px; }
+.rule.default .r-route { gap: 4px; }
+.rule.default .r-route div { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--ink-2); }
+.chain.tested .rule.passed .node { transform: scale(.62); background: var(--surface-2); border-color: var(--muted); color: transparent; }
+.chain.tested .rule.matched .node { background: var(--c); border-color: var(--c); color: var(--surface); box-shadow: 0 0 0 5px var(--surface), 0 0 0 7px var(--c); }
+.chain.tested .rule.passed::after { height: 100%; }
+.chain.tested .rule.matched::after { height: 27px; }
+.chain.tested .rule:first-child.passed::after { height: calc(100% - 27px); }
+.chain.tested .rule:first-child.matched::after { height: 0; }
+.chain.tested .rule.unreached > *:not(.r-gutter), .chain.tested .rule.unreached .node { opacity: .45; }
+.chain.tested .rule.matched { background: linear-gradient(90deg, var(--surface-2), transparent 70%); }
+
+/* -------------------------------------------------------- entity lists */
+.ents { list-style: none; margin: 0; padding: 0; }
+.ent, .ent-head {
+  display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.1fr) 104px 32px; gap: 8px 16px;
+}
+.ent { align-items: start; padding: 14px 10px 14px 16px; border-top: 1px solid var(--line); }
+.ent:first-child { border-top: 0; }
+.ent .e-name { font-family: var(--mono); font-weight: 600; font-size: 13.5px; text-decoration: none; overflow-wrap: anywhere; }
+.ent .e-note { color: var(--ink-2); font-size: 13px; }
+.ent .e-col { display: grid; gap: 4px; justify-items: start; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.ent .e-col .state { align-items: flex-start; white-space: normal; }
+.ent .e-col .state::before { margin-top: 5px; }
+.ent .e-col .hint { font-size: 12px; }
+.ent .r-traffic { padding-top: 0; }
+.ent-head { padding: 10px 10px 8px 16px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
+.ent-head span:nth-child(5) { text-align: right; }
+
+/* ---------------------------------------------------------- test result */
+.testbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.testbar .t-input { position: relative; flex: 1 1 280px; min-width: 0; }
+.testbar .t-input .ic { position: absolute; left: 10px; top: 9px; color: var(--muted); }
+.testbar .t-input .input { padding-left: 32px; font-family: var(--mono); font-size: 13px; }
+/* "Resolves to": the addresses a test uses instead of a lookup (design
+   0010 D9). */
+.t-addrs { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--muted); }
+.t-addrs > span { white-space: nowrap; }
+.t-addrs .input { min-width: 0; font-size: 13px; }
+.testbar .t-addrs { flex: 1 1 220px; }
+.t-buttons { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.res-dl code.addr.matched { font-weight: 600; }
+.result { margin-top: 12px; padding: 14px 16px; border-radius: 8px; background: var(--surface-2); display: grid; gap: 10px; }
+.res-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-weight: 600; }
+.res-dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; font-size: 13px; }
+.res-dl dt { color: var(--muted); }
+.res-dl dd { margin: 0; overflow-wrap: anywhere; }
+.res-note { font-size: 13px; color: var(--ink-2); }
+.verdict { display: grid; gap: 6px; padding: 12px 14px; border-radius: 8px; background: var(--surface-2); font-size: 13px; }
+.verdict .v-line { line-height: 1.7; }
+.verdict .yes { color: var(--ok); font-weight: 600; }
+.verdict .no { color: var(--ink-2); font-weight: 600; }
+.verdict .shadow { color: var(--warn); }
+.failed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border-radius: 8px; background: var(--block-soft); color: var(--ink); font-size: 13px; }
+.editor { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
+.editor .side { position: sticky; top: 16px; display: grid; gap: 16px; }
+.editor .fsec { grid-template-columns: 140px minmax(0, 1fr); }
+
+/* ------------------------------------------------------------- dialogs */
+dialog {
+  width: min(780px, calc(100% - 32px)); max-height: calc(100% - 48px); padding: 0;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-2);
+}
+dialog[open] { display: flex; flex-direction: column; animation: dlg-in .16s ease-out; }
+dialog::backdrop { background: var(--backdrop); }
+@keyframes dlg-in { from { opacity: 0; transform: translateY(8px) scale(.99); } }
+.dlg-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px 12px; border-bottom: 1px solid var(--line); }
+.dlg-head p { margin-top: 4px; color: var(--ink-2); font-size: 13px; }
+.dlg-body { padding: 16px 20px; overflow: auto; display: grid; gap: 16px; }
+.dlg-foot { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--line); }
+.dlg-foot .spacer { flex: 1; }
+
+/* ------------------------------------------------------ review and diff */
+.summary { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.summary li { display: flex; gap: 8px; align-items: baseline; }
+.summary li::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-2); transform: translateY(-2px); }
+.diff { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; font: 12px/1.6 var(--mono); background: var(--surface); }
+.diff-file {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 6px 12px; background: var(--surface-2);
+  border-bottom: 1px solid var(--line); font-family: var(--sans); font-size: 12px; color: var(--ink-2);
+}
+.dl { display: grid; grid-template-columns: 38px 38px 18px minmax(0, 1fr); }
+.dl > span { padding: 0 4px; }
+.dl .ln { color: var(--muted); text-align: right; user-select: none; }
+.dl .m { text-align: center; user-select: none; color: var(--muted); }
+.dl .t { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 12px; }
+.dl.add { background: var(--ok-soft); }
+.dl.add .m { color: var(--ok); font-weight: 700; }
+.dl.del { background: var(--block-soft); }
+.dl.del .m { color: var(--block); font-weight: 700; }
+.gap { border-top: 1px dashed var(--line); border-bottom: 1px dashed var(--line); }
+.gap summary { padding: 4px 12px 4px 92px; color: var(--muted); font-family: var(--sans); font-size: 12px; cursor: pointer; list-style: none; }
+.gap summary::-webkit-details-marker { display: none; }
+.gap summary:hover { color: var(--ink); background: var(--surface-2); }
+
+/* -------------------------------------------------------- popover menus */
+.menu { position: absolute; z-index: 45; min-width: 190px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow-1); }
+.menu button, .menu a {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 10px; border: 0; border-radius: 5px;
+  background: transparent; color: var(--ink); text-align: left; text-decoration: none; cursor: pointer;
+}
+.menu button:hover, .menu button:focus-visible, .menu a:hover, .menu a:focus-visible { background: var(--surface-2); outline: none; }
+.menu button.danger { color: var(--block); }
+.menu button[disabled] { color: var(--muted); cursor: not-allowed; }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.menu .m-note { padding: 6px 10px; font-size: 12px; color: var(--muted); max-width: 240px; }
+
+/* -------------------------------------------------------- empty states */
+.empty {
+  display: grid; gap: 10px; justify-items: start; padding: 28px;
+  border: 1px dashed var(--line-strong); border-radius: 10px; background: var(--surface);
+}
+.empty h3 { font-size: 16px; }
+.empty p { color: var(--ink-2); max-width: 60ch; }
+.empty-line { padding: 14px 16px; color: var(--muted); font-size: 13px; }
+
+/* ---------------------------------------------- Advanced: the text editor */
+.editor-form { display: grid; gap: 8px; }
+.editor-form textarea {
+  width: 100%; min-height: 28rem; padding: 12px 14px; resize: vertical;
+  font: 13px/1.55 var(--mono); tab-size: 4; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line-strong); border-radius: 8px;
+}
+.editor-form label { font-weight: 500; }
+pre.disk {
+  max-height: 24rem; overflow: auto; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface-2); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+/* -------------------------------------------------------------- login */
+.login { display: grid; place-items: center; min-height: 100vh; padding: 32px 16px; }
+.login-box { display: grid; gap: 20px; width: min(380px, 100%); }
+.login-brand { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.login-brand .ic { width: 30px; height: 30px; stroke-width: 1.6; }
+.login-brand b { font-size: 22px; font-weight: 600; letter-spacing: -0.015em; }
+.login .panel { display: grid; gap: 16px; padding: 24px; }
+.login .lead { color: var(--ink-2); }
+.login-foot { text-align: center; font-size: 12px; color: var(--muted); }
+
+/* ------------------------------------- review, diff, previous version */
+/* The review (design 0009 D3.11) sits in the page's review dialog with
+   the script: its body scrolls between the fixed head and foot. Without
+   the script it is a panel on its own page. */
+.review-slot, .review, .review-form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.review .dlg-body { flex: 1 1 auto; min-height: 0; align-content: start; }
+/* The save bar would show through the backdrop; the review is the step
+   it leads to. */
+body:has(dialog[open]) .savebar { display: none; }
+.review .r-sec { display: grid; gap: 8px; min-width: 0; }
+.review .summary li > span { min-width: 0; overflow-wrap: anywhere; }
+.review-page .dlg-head h1 { font-size: 20px; }
+.review-page .dlg-foot { border-radius: 0 0 10px 10px; }
+.notice .n-body { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.notice .n-list { margin: 0; padding-left: 18px; font: 12px/1.5 var(--mono); color: var(--ink-2); }
+.diff { min-width: 0; }
+.dl .eol { margin-left: 8px; color: var(--muted); font-family: var(--sans); font-size: 11px; }
+.diff-file span { overflow-wrap: anywhere; min-width: 0; }
+.bak-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.inline-form { display: contents; }
+.others { padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.others ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; overflow-wrap: anywhere; }
+.others li.err::marker { color: var(--block); }
+.others li.wrn::marker { color: var(--warn); }
+
+/* --------------------------------------------------------- responsive */
+@media (max-width: 1099px) {
+  .split, .editor { grid-template-columns: minmax(0, 1fr); }
+  .editor .side { position: static; }
+  .rule { grid-template-columns: 52px 28px minmax(0, 1fr) minmax(130px, 180px) 32px; }
+  .rule .r-traffic { grid-column: 3 / 5; grid-row: 2; text-align: left; display: flex; gap: 12px; padding-top: 8px; }
+  .ent, .ent-head { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 1fr) 32px; }
+  .ent .e-use, .ent .r-traffic { grid-column: 1 / 4; }
+  .ent .r-traffic { text-align: left; display: flex; gap: 12px; }
+  .ent-head span:nth-child(4), .ent-head span:nth-child(5) { display: none; }
+}
+@media (max-width: 759px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { display: none; }
+  .topbar { display: block; position: sticky; top: 0; z-index: 20; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .topbar details > summary { list-style: none; cursor: pointer; }
+  .topbar details > summary::-webkit-details-marker { display: none; }
+  .topbar-row { display: flex; align-items: center; gap: 10px; padding: 8px 16px; min-height: 52px; }
+  .topbar .brand { padding: 0; }
+  .topbar .brand .ic { width: 22px; height: 22px; }
+  .topbar .t-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .topbar .menu-btn { pointer-events: none; }
+  .topbar details[open] .menu-btn { background: var(--surface-2); color: var(--ink); }
+  .topbar .nav { padding: 8px 12px 12px; border-top: 1px solid var(--line); max-height: calc(100vh - 52px); overflow-y: auto; }
+  .topbar .nav a, .topbar .nav .nav-off { min-height: 40px; }
+  .topbar .side-foot { margin: 0 12px; padding: 12px 8px 16px; }
+  main { padding: 16px 16px 140px; }
+  h1 { font-size: 22px; }
+  .page-head { align-items: flex-start; }
+  .fsec, .editor .fsec { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .savebar { left: 0; padding: 10px 16px; flex-wrap: wrap; }
+  .savebar .s-msg { flex-basis: 100%; }
+  html.js .toasts { top: auto; bottom: 16px; right: 16px; left: 16px; width: auto; }
+  .btn, .seg span, .seg a { min-height: 32px; }
+  .icon-btn, .icon-btn.sm { width: 32px; min-height: 32px; }
+  .tok button { width: 32px; height: 32px; }
+  .filters { gap: 12px; }
+  .filters .field, .filters .field.date { flex: 1 1 calc(50% - 6px); min-width: 0; }
+  .filters .go, .filters .go .btn { flex: 1; }
+  .rule { grid-template-columns: 44px minmax(0, 1fr) 32px; padding-right: 4px; }
+  .rule::before, .rule::after { left: 21px; }
+  .rule .handle, .rule.default > span:empty { display: none; }
+  .rule .r-gutter { grid-column: 1; grid-row: 1; }
+  .rule .r-main { grid-column: 2; grid-row: 1; }
+  .rule .r-menu { grid-column: 3; grid-row: 1; }
+  .rule .r-route { grid-column: 2 / 4; grid-row: 2; padding-top: 10px; }
+  .rule .r-traffic { grid-column: 2 / 4; grid-row: 3; }
+  .rule.default .r-route { grid-row: 2; }
+  .ent, .ent-head { grid-template-columns: minmax(0, 1fr) 32px; }
+  .ent-head { display: none; }
+  .ent > * { grid-column: 1; }
+  .ent .r-menu { grid-column: 2; grid-row: 1; }
+  .ent .e-use, .ent .r-traffic { grid-column: 1; }
+  /* Tables become stacked rows: the host or name on its own line, the
+     main values after it with their labels, the rest hidden. */
+  table.resp thead { display: none; }
+  table.resp, table.resp tbody, table.resp tr { display: block; }
+  table.resp tr { padding: 10px 16px; border-top: 1px solid var(--line); }
+  table.resp tbody tr:first-child { border-top: 0; }
+  table.resp td { display: inline-block; border: 0; }
+  /* Every line of a stacked row starts at the row's inset, also where the
+     desktop rules pad the first or last cell. */
+  table.resp td, table.data.resp td, table.data.resp td:first-child, table.data.resp td:last-child { padding: 2px 14px 2px 0; }
+  table.resp td.lead-cell { display: block; }
+  table.resp td.n { text-align: left; }
+  table.resp td[data-label]::before { content: attr(data-label) " "; color: var(--muted); font-family: var(--sans); }
+  table.resp td.opt, table.resp td.barcol { display: none; }
+  table.data tbody tr:hover td { background: transparent; }
+  .tiles { grid-template-columns: minmax(0, 1fr); }
+  .tiles > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; padding: 10px 16px; }
+  .tiles dd { font-size: 16px; }
+  .kv { grid-template-columns: minmax(0, 1fr); gap: 0 16px; }
+  .kv dd { margin-bottom: 8px; }
+  dialog { width: 100%; max-width: 100%; height: 100%; max-height: 100%; border-radius: 0; border: 0; }
+  .dlg-head, .dlg-body, .dlg-foot { padding-left: 16px; padding-right: 16px; }
+  .dl { grid-template-columns: 28px 28px 14px minmax(0, 1fr); }
+  .gap summary { padding-left: 70px; }
+  .testbar .btn.primary { flex: 1; }
+  .toolbar .filter { flex: 1 1 100%; }
+  .toolbar .meta + .meta { margin-left: 0; }
+  .editor-form textarea { min-height: 20rem; font-size: 12.5px; }
+}
+/* -------------------------------------------- settings pages (task D)
+   Interfaces, the interface editor, Proxy, Remote clients, General, and
+   Account (design 0009 D3.6–D3.9). */
+.settings-form { display: grid; }
+/* The form's first child is its hidden default button. */
+.settings-form > .fsec:first-of-type { border-top: 0; padding-top: 4px; }
+.field.choice .rcard { align-content: start; }
+#field-ports .rcards, #field-admin_listen .rcards { grid-template-columns: minmax(0, 1fr); }
+.settings-form .fsec[disabled] { opacity: .75; }
+.ro-note { margin-bottom: 16px; }
+.default-btn { pointer-events: none; }
+.msgs { display: grid; gap: 2px; }
+.field.choice .sub { margin-top: 6px; }
+#field-ports:not(:has(input[value="these"]:checked)) .sub,
+#field-admin_listen:not(:has(input[value="at"]:checked)) .sub { display: none; }
+.ident:has(input[value="mac"]:checked) .sub-device,
+.ident:has(input[value="device"]:checked) .sub-mac { display: none; }
+.ident .subs { margin-top: 6px; }
+.rcard code { font-size: 12px; }
+.remote-off { margin-bottom: 20px; }
+.if-group > summary { color: var(--ink-2); }
+.if-group[open] > summary { color: var(--ink); }
+.if-group > .fields { gap: 18px; }
+
+/* The interface list editor (design 0009 D3.8) */
+.ifl .ifl-choice { margin-bottom: 4px; }
+.ifl.has-choice:not(:has(input[data-ifl-set]:checked)) .ifl-body { display: none; }
+.iflist li .ifl-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; }
+.iflist li .name-code { overflow-wrap: anywhere; }
+.iflist li.ifl-empty { display: block; padding: 10px 12px; }
+.iflist li.ifl-empty[hidden] { display: none; }
+.iflist li.moved { animation: again .4s ease-out; }
+html.js .ifl-add { display: none; }
+.iflist-add .input { min-height: 32px; }
+/* bind_private and failover_private show with the list (design 0010
+   D12, 0012 D12); the second is enabled only while the first is checked. */
+.ifl .ifl-bind { margin-top: 12px; }
+.ifl .ifl-failover { margin-top: 8px; }
+.check input:disabled { cursor: not-allowed; }
+.check:has(input:disabled) > span { opacity: .5; }
+
+/* Interfaces: definitions, the row menu, and the detected table */
+.ifmenu { position: relative; justify-self: end; }
+.ifmenu > summary { list-style: none; }
+.ifmenu > summary::-webkit-details-marker { display: none; }
+.ifmenu .menu { right: 0; top: 36px; }
+.ifmenu form { display: block; }
+table.detected td.addr { font-size: 12.5px; overflow-wrap: anywhere; }
+table.detected td.addr .addr6 { display: block; color: var(--ink-2); }
+table.detected td.def-cell { white-space: nowrap; text-align: right; }
+table.detected td.def-cell .badge { text-decoration: none; }
+.section-head > a.btn { align-self: center; }
+
+/* The editor, as a page and in the Interfaces page's dialog */
+.editor-dialog { width: min(680px, calc(100% - 32px)); }
+.editor-box, .editor-box .if-form { display: flex; flex-direction: column; min-height: 0; }
+.editor-box.in-dialog { flex: 1 1 auto; }
+.editor-box .dlg-body { flex: 1 1 auto; min-height: 0; }
+.editor-page { max-width: 760px; }
+.editor-page .dlg-foot { border-radius: 0 0 10px 10px; }
+
+/* Account */
+.account-form .fields { max-width: 420px; }
+
+@media (max-width: 759px) {
+  table.detected td.def-cell { display: block; text-align: left; padding-top: 6px; }
+  .ifmenu .menu { top: 36px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* ===================================================================
+   Rules and upstreams pages (design 0009 D3.3–D3.5, task C). Page
+   blocks only: the shared components above stay as they are.
+   =================================================================== */
+/* Controls that exist only with the script, or only without it. */
+html:not(.js) .js-only { display: none !important; }
+html.js .nojs-only { display: none !important; }
+
+/* Test a URL: the result under the test bar, and its verdicts. */
+.test-panel .t-hint { margin-top: 8px; }
+.test-out .result { margin-top: 12px; }
+.test-res:empty { display: none; }
+.res-head > span { min-width: 0; overflow-wrap: anywhere; }
+.res-dl dd.refused { color: var(--block); font-weight: 500; }
+.res-dl dd.dd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.res-dl dd > .hint { display: block; margin-top: 2px; }
+.res-dl .nb { white-space: normal; }
+.res-note.wrn { color: var(--warn); }
+.result .err { margin: 0; }
+
+/* The chain: the row menu is a <details>, so it opens without the
+   script; a row's position field replaces drag and keys without it. */
+details.r-menu { position: relative; }
+details.r-menu > summary { list-style: none; }
+details.r-menu > summary::-webkit-details-marker { display: none; }
+details.r-menu .menu { right: 0; top: calc(100% + 4px); }
+details.r-menu[open] > summary { background: var(--surface-2); color: var(--ink); }
+.menu .m-note { margin: 0; }
+.menu button[data-move][disabled] { color: var(--muted); cursor: default; }
+/* The handle's cell stays without the script, which hides the button,
+   so the row's other cells keep their columns. */
+.r-handle { display: flex; justify-content: center; min-width: 0; }
+.r-pos { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.r-pos .input { width: 64px; min-height: 28px; padding: 0 6px; font-variant-numeric: tabular-nums; }
+.rule.filtered-out { display: none; }
+.chain.filtering .handle { opacity: .3; cursor: default; }
+.order-foot { padding: 12px 0 0; }
+.chain-panel { overflow: visible; }
+a.badge.warn { text-decoration: none; }
+
+/* The rule editor: the stylesheet shows the groups that the chosen
+   action uses, so the page needs no script for it. Without :has every
+   group shows. */
+@supports selector(:has(*)) {
+  .rule-form .if-upstream, .rule-form .if-direct, .rule-form .if-upstream-off,
+  form .if-only, .act-hint > span { display: none; }
+  .rule-form:has(input[name="action"][value="direct"]:checked) .if-direct { display: grid; }
+  .rule-form:has(input[name="action"][value="upstream"]:checked) .if-upstream { display: grid; }
+  .rule-form:has(input[name="action"][value="upstream"]:checked) .if-upstream-off,
+  .rule-form:has(input[name="action"][value="direct"]:checked) .h-direct,
+  .rule-form:has(input[name="action"][value="upstream"]:checked) .h-upstream,
+  .rule-form:has(input[name="action"][value="block"]:checked) .h-block { display: inline; }
+  form:has(input[name="ifaces"][value="only"]:checked) .if-only { display: grid; }
+}
+.f-issues { display: grid; gap: 4px; }
+.f-issues:empty { display: none; }
+.seg.wrap span { white-space: normal; width: 100%; }
+.seg.wrap label { flex: 1 1 auto; }
+.ph-lab { display: none; }
+.test-body { display: grid; gap: 10px; padding: 4px 16px 16px; }
+.test-body .t-input { position: relative; }
+.test-body .t-input .ic { position: absolute; left: 10px; top: 9px; color: var(--muted); }
+.test-body .t-input .input { padding-left: 32px; }
+.test-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.test-body .test-res { display: grid; gap: 10px; }
+.test-body .result { margin-top: 0; }
+.verdict .v-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.verdict .ic { width: 14px; height: 14px; }
+.side .hosts { padding-top: 0; }
+
+/* The upstream editor: a dialog over the list with the script, a panel
+   on its own page without it. */
+dialog.editor-dialog { width: min(680px, calc(100% - 32px)); }
+.editor-slot, .up-editor, .upstream-form, .route-form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.up-editor .dlg-body { flex: 1 1 auto; min-height: 0; align-content: start; }
+.up-page { overflow: hidden; }
+.upstream-form details.disclosure { padding-top: 12px; border-top: 1px solid var(--line); }
+.upstream-form details.disclosure .row2 { margin-top: 4px; }
+.upstream-form details.disclosure > .hint { margin-top: 8px; }
+.dlg-foot .used-by { align-self: center; }
+.e-use a { text-decoration-color: var(--line-strong); }
+
+@media (max-width: 759px) {
+  /* The shell's grid gave the free height of a short page to the top
+     bar too; the main area takes it. */
+  .app { grid-template-rows: auto minmax(0, 1fr); }
+  .ph-lab { display: inline; }
+  dialog.editor-dialog { width: 100%; }
+  .rule > .r-handle { display: none; }
+  .test-row .seg { flex: 1 1 auto; }
+  .r-pos .input { width: 56px; }
+  .test-res .res-dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .test-res .res-dl dd { margin-bottom: 6px; }
+}
+
+/* ------------------------------------------- overview and Route a host */
+/* The stacked route bar of design 0009 D3.1: each part grows by its share
+   in whole percents, from classes, since the policy refuses inline
+   styles. The second and later upstreams share the upstream hue in
+   lighter shades. */
+.routebar i.g1 { flex-grow: 1; } .routebar i.g2 { flex-grow: 2; } .routebar i.g3 { flex-grow: 3; } .routebar i.g4 { flex-grow: 4; } .routebar i.g5 { flex-grow: 5; } .routebar i.g6 { flex-grow: 6; } .routebar i.g7 { flex-grow: 7; } .routebar i.g8 { flex-grow: 8; } .routebar i.g9 { flex-grow: 9; } .routebar i.g10 { flex-grow: 10; }
+.routebar i.g11 { flex-grow: 11; } .routebar i.g12 { flex-grow: 12; } .routebar i.g13 { flex-grow: 13; } .routebar i.g14 { flex-grow: 14; } .routebar i.g15 { flex-grow: 15; } .routebar i.g16 { flex-grow: 16; } .routebar i.g17 { flex-grow: 17; } .routebar i.g18 { flex-grow: 18; } .routebar i.g19 { flex-grow: 19; } .routebar i.g20 { flex-grow: 20; }
+.routebar i.g21 { flex-grow: 21; } .routebar i.g22 { flex-grow: 22; } .routebar i.g23 { flex-grow: 23; } .routebar i.g24 { flex-grow: 24; } .routebar i.g25 { flex-grow: 25; } .routebar i.g26 { flex-grow: 26; } .routebar i.g27 { flex-grow: 27; } .routebar i.g28 { flex-grow: 28; } .routebar i.g29 { flex-grow: 29; } .routebar i.g30 { flex-grow: 30; }
+.routebar i.g31 { flex-grow: 31; } .routebar i.g32 { flex-grow: 32; } .routebar i.g33 { flex-grow: 33; } .routebar i.g34 { flex-grow: 34; } .routebar i.g35 { flex-grow: 35; } .routebar i.g36 { flex-grow: 36; } .routebar i.g37 { flex-grow: 37; } .routebar i.g38 { flex-grow: 38; } .routebar i.g39 { flex-grow: 39; } .routebar i.g40 { flex-grow: 40; }
+.routebar i.g41 { flex-grow: 41; } .routebar i.g42 { flex-grow: 42; } .routebar i.g43 { flex-grow: 43; } .routebar i.g44 { flex-grow: 44; } .routebar i.g45 { flex-grow: 45; } .routebar i.g46 { flex-grow: 46; } .routebar i.g47 { flex-grow: 47; } .routebar i.g48 { flex-grow: 48; } .routebar i.g49 { flex-grow: 49; } .routebar i.g50 { flex-grow: 50; }
+.routebar i.g51 { flex-grow: 51; } .routebar i.g52 { flex-grow: 52; } .routebar i.g53 { flex-grow: 53; } .routebar i.g54 { flex-grow: 54; } .routebar i.g55 { flex-grow: 55; } .routebar i.g56 { flex-grow: 56; } .routebar i.g57 { flex-grow: 57; } .routebar i.g58 { flex-grow: 58; } .routebar i.g59 { flex-grow: 59; } .routebar i.g60 { flex-grow: 60; }
+.routebar i.g61 { flex-grow: 61; } .routebar i.g62 { flex-grow: 62; } .routebar i.g63 { flex-grow: 63; } .routebar i.g64 { flex-grow: 64; } .routebar i.g65 { flex-grow: 65; } .routebar i.g66 { flex-grow: 66; } .routebar i.g67 { flex-grow: 67; } .routebar i.g68 { flex-grow: 68; } .routebar i.g69 { flex-grow: 69; } .routebar i.g70 { flex-grow: 70; }
+.routebar i.g71 { flex-grow: 71; } .routebar i.g72 { flex-grow: 72; } .routebar i.g73 { flex-grow: 73; } .routebar i.g74 { flex-grow: 74; } .routebar i.g75 { flex-grow: 75; } .routebar i.g76 { flex-grow: 76; } .routebar i.g77 { flex-grow: 77; } .routebar i.g78 { flex-grow: 78; } .routebar i.g79 { flex-grow: 79; } .routebar i.g80 { flex-grow: 80; }
+.routebar i.g81 { flex-grow: 81; } .routebar i.g82 { flex-grow: 82; } .routebar i.g83 { flex-grow: 83; } .routebar i.g84 { flex-grow: 84; } .routebar i.g85 { flex-grow: 85; } .routebar i.g86 { flex-grow: 86; } .routebar i.g87 { flex-grow: 87; } .routebar i.g88 { flex-grow: 88; } .routebar i.g89 { flex-grow: 89; } .routebar i.g90 { flex-grow: 90; }
+.routebar i.g91 { flex-grow: 91; } .routebar i.g92 { flex-grow: 92; } .routebar i.g93 { flex-grow: 93; } .routebar i.g94 { flex-grow: 94; } .routebar i.g95 { flex-grow: 95; } .routebar i.g96 { flex-grow: 96; } .routebar i.g97 { flex-grow: 97; } .routebar i.g98 { flex-grow: 98; } .routebar i.g99 { flex-grow: 99; } .routebar i.g100 { flex-grow: 100; }
+.routebar i.shade2, .rt.shade2::before, .lg.shade2::before { opacity: .6; }
+.routebar i.shade3, .rt.shade3::before, .lg.shade3::before { opacity: .35; }
+.route-totals { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; padding: 0 16px 8px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.top-hosts > .panel { align-self: stretch; display: flex; flex-direction: column; }
+.top-hosts .hosts { flex: 1 1 auto; }
+.top-hosts .hosts li { min-height: 40px; }
+.hosts .act .ic { width: 15px; height: 15px; }
+.states .panel-head a.hint { font-size: 13px; }
+.states .kv dt { display: flex; align-items: center; min-width: 0; }
+.states .kv dt a { overflow-wrap: anywhere; }
+table.data th.act, table.data td.act { width: 1%; text-align: right; white-space: nowrap; }
+table.data td.act .btn { margin: -4px 0; }
+td.rules a { text-decoration-color: var(--line-strong); }
+.route-editor .verdict.now .v-lab { font-weight: 600; color: var(--ink); }
+.route-editor .verdict.now .err { color: var(--block); }
+.route-editor .rcards.matches { grid-template-columns: minmax(0, 1fr); }
+.route-editor .rcard b { font-size: 13px; }
+
+@media (max-width: 759px) {
+  .hero { padding: 16px; }
+  .hero-sentence { font-size: 16px; }
+  table.resp td.act { display: block; text-align: left; padding-top: 6px; }
+  table.data td.act .btn { margin: 0; }
+  table.resp td.act .route-btn { width: auto; padding: 0 12px; border-color: var(--line-strong); }
+  .states .kv { grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; }
+  .states .kv dd { margin-bottom: 0; }
+}
+
+
+/* ===================================================================
+   M6.4 additions (design 0013 D14), proposed for admin.css.
+   =================================================================== */
+/* The route color of rd-gateway (design 0009 D11): text 6.1:1 on its
+   soft background and 6.4:1 on the paper in light appearance, 5.7:1 and
+   8.0:1 in dark. */
+:root { --rdgw: #8E3584; --rdgw-soft: #F7EDF5; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --rdgw: #E58AD6; --rdgw-soft: #3B2A39; } }
+:root[data-theme="dark"] { --rdgw: #E58AD6; --rdgw-soft: #3B2A39; }
+.badge.rd-gateway { color: var(--rdgw); background: var(--rdgw-soft); }
+.c-rd-gateway { --c: var(--rdgw); }
+.rule.a-rd-gateway { --c: var(--rdgw); }
+.seg.action input:checked + span.rd-gateway { background: var(--rdgw-soft); color: var(--rdgw); box-shadow: inset 0 0 0 1.5px var(--rdgw); }
+@supports selector(:has(*)) {
+  .rule-form .if-rd-gateway { display: none; }
+  .rule-form:has(input[name="action"][value="rd-gateway"]:checked) .if-rd-gateway { display: grid; }
+  .rule-form:has(input[name="action"][value="rd-gateway"]:checked) .h-rd-gateway { display: inline; }
+}
+.legend-note { font-size: 13px; color: var(--muted); max-width: 72ch; }
+
+/* Kind badges in Live: an outline, so that they never read as a route. */
+.badge.kind { background: transparent; color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.kind-cell { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.kind-cell .k-sub { font: 12px var(--mono); color: var(--muted); }
+.kind-cell a.k-sub { text-decoration-color: var(--line-strong); }
+
+/* Forwards list: the target and its route get the widest column. */
+.ent.fwd, .ent-head.fwd { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr) minmax(0, 1.45fr) minmax(0, 1fr) 96px 32px; }
+.fwd .e-col .lst { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.fwd .via { font-size: 12px; color: var(--ink-2); }
+.ent.removed { background: var(--surface-2); }
+.ent.removed .e-name, .ent.removed code { color: var(--ink-2); text-decoration: line-through; text-decoration-color: var(--line-strong); }
+.open-n { font-weight: 500; }
+.toolbar .meta abbr { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+
+/* The target hint of the forward editor (design 0013 D15). */
+.notice.caution { background: var(--warn-soft); }
+.notice.caution > .ic { color: var(--warn); }
+.route-now { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; color: var(--ink-2); }
+
+/* RD Gateway page */
+.rd-status { display: grid; gap: 14px; padding: 18px 20px 16px; }
+.rd-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.rd-head .rd-state { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.rd-head .rd-state.ok { color: var(--ok); }
+.rd-head .rd-state.bad { color: var(--block); }
+.rd-head .rd-state.off { color: var(--ink-2); }
+.rd-trust { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--ink-2); }
+.rd-trust .ic { margin-top: 2px; color: var(--ink-2); }
+.rd-kv { padding: 0; }
+.rd-tiles { border-radius: 8px; }
+.rd-tiles dt { font-family: var(--sans); font-size: 12px; }
+.cert-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0; }
+.cert-grid > div { min-width: 0; padding: 4px 16px 16px; }
+.cert-grid > div + div { border-left: 1px solid var(--line); }
+.cert-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 16px 16px; }
+.panel-head.flush { padding: 12px 0 8px; }
+.rcards.one { grid-template-columns: minmax(0, 1fr); }
+.fp { font: 12.5px/1.6 var(--mono); letter-spacing: .02em; overflow-wrap: anywhere; }
+.fp span { display: block; }
+.namechips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip.ok { color: var(--ok); background: var(--ok-soft); }
+.chip.miss { color: var(--warn); background: var(--warn-soft); }
+.chip .ic { width: 12px; height: 12px; vertical-align: -2px; margin-right: 3px; }
+.cmds { display: grid; gap: 12px; }
+.cmd { display: grid; gap: 4px; min-width: 0; }
+.cmd > .c-lab { font-size: 13px; font-weight: 500; }
+.cmd > .c-lab span { font-weight: 400; color: var(--muted); }
+.codebox { position: relative; min-width: 0; }
+.codebox pre.code { padding-right: 76px; font-size: 12.5px; }
+.codebox .copy { position: absolute; top: 4px; right: 4px; }
+.renewed { margin: 0 16px 12px; }
+.steps { list-style: none; counter-reset: step; margin: 0; padding: 0; display: grid; gap: 14px; }
+.steps > li { counter-increment: step; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 4px 10px; }
+.steps > li::before {
+  content: counter(step); grid-row: 1 / 3; display: grid; place-items: center; width: 22px; height: 22px; margin-top: 1px;
+  border-radius: 50%; border: 1.5px solid var(--line-strong); font-size: 12px; font-weight: 600; color: var(--ink-2);
+}
+.steps > li > b { font-weight: 600; }
+.steps > li > div { display: grid; gap: 6px; min-width: 0; font-size: 13px; color: var(--ink-2); }
+.steps .ui { font-weight: 600; color: var(--ink); }
+.guide { display: grid; gap: 16px; padding: 4px 16px 16px; }
+.guide-tabs { margin-top: 2px; }
+@supports selector(:has(*)) {
+  .guide:has(input[value="mstsc"]:checked) .g-mac,
+  .guide:has(input[value="mac"]:checked) .g-win { display: none; }
+}
+.g-title { font-size: 14px; font-weight: 600; }
+.panel-sub { padding: 0 16px 10px; color: var(--muted); font-size: 13px; }
+.choice-sub { margin-top: 8px; }
+.ports-choice:not(:has(input[value="these"]:checked)) .choice-sub { display: none; }
+.rd-off .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.privacy { font-size: 12px; color: var(--muted); padding: 10px 16px 14px; border-top: 1px solid var(--line); }
+dialog.confirm { width: min(560px, calc(100% - 32px)); }
+.confirm ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; color: var(--ink-2); font-size: 13px; }
+.test-kind { order: 10; flex-basis: 100%; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.test-kind input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); }
+.nav .dot { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+.nav .dot.bad { background: var(--block); }
+
+@media (max-width: 1099px) {
+  .ent.fwd, .ent-head.fwd { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr) 32px; }
+  .cert-grid { grid-template-columns: minmax(0, 1fr); }
+  .cert-grid > div + div { border-left: 0; border-top: 1px solid var(--line); padding-top: 12px; }
+}
+@media (max-width: 759px) {
+  .ent.fwd, .ent-head.fwd { grid-template-columns: minmax(0, 1fr) 32px; }
+  .rd-status { padding: 16px; }
+  .codebox pre.code { padding-right: 12px; padding-top: 40px; }
+}
+
+/* Prototype chrome, not part of the product. */
+.proto {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px;
+  padding: 6px 16px; font-size: 12px; color: var(--ink-2);
+  background: repeating-linear-gradient(-45deg, var(--surface-2), var(--surface-2) 8px, var(--paper) 8px, var(--paper) 16px);
+  border-bottom: 1px dashed var(--line-strong);
+}
+.proto strong { font-weight: 600; }
+.proto label { display: inline-flex; align-items: center; gap: 6px; }
+.proto select { font-size: 12px; padding: 2px 4px; border-radius: 4px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); }
+.proto-note { margin: 0 0 16px; padding: 8px 12px; border: 1px dashed var(--line-strong); border-radius: 8px; font-size: 12px; color: var(--ink-2); }
+</style>
+</head>
+<body>
+<svg class="sr" width="0" height="0" aria-hidden="true" focusable="false">
+<symbol id="i-mark" viewBox="0 0 24 24"><path d="M2.5 12c2.6-4.4 6-6.5 9.5-6.5s6.9 2.1 9.5 6.5c-2.6 4.4-6 6.5-9.5 6.5S5.1 16.4 2.5 12z"/><path d="M7.2 10.4c.9 2.6 2.4 2.6 3.2.2.5 1.9 2.7 1.9 3.2-.2.8 2.4 2.3 2.4 3.2-.2"/></symbol>
+<symbol id="i-overview" viewBox="0 0 24 24"><path d="M4 20V13M10 20V5M16 20v-9M21 20H3"/></symbol>
+<symbol id="i-domains" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.6 2.6 14.4 0 17M12 3.5c-2.6 2.6-2.6 14.4 0 17"/></symbol>
+<symbol id="i-live" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 5 12 2.5-6h4"/></symbol>
+<symbol id="i-rules" viewBox="0 0 24 24"><circle cx="6" cy="5.5" r="2"/><circle cx="6" cy="12" r="2"/><circle cx="6" cy="18.5" r="2"/><path d="M11 5.5h9M11 12h9M11 18.5h6"/></symbol>
+<symbol id="i-upstreams" viewBox="0 0 24 24"><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M12 14V4M8 8l4-4 4 4"/></symbol>
+<symbol id="i-interfaces" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="10" rx="1.5"/><path d="M8 15v4M16 15v4M5.5 19h13M8 9v2M12 9v2M16 9v2"/></symbol>
+<symbol id="i-forwards" viewBox="0 0 24 24"><rect x="3" y="8" width="6" height="8" rx="1.5"/><path d="M9 12h11M16 8l4 4-4 4"/></symbol>
+<symbol id="i-rdgw" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/><path d="M9.5 12.5v-2a2.5 2.5 0 015 0v2"/></symbol>
+<symbol id="i-proxy" viewBox="0 0 24 24"><path d="M5 4v16M12 4v16M19 4v16"/><path d="M3 9h4M10 15h4M17 7h4"/></symbol>
+<symbol id="i-remote" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18"/></symbol>
+<symbol id="i-general" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></symbol>
+<symbol id="i-account" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2M14 9l2 2"/></symbol>
+<symbol id="i-advanced" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></symbol>
+<symbol id="i-grip" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></g></symbol>
+<symbol id="i-more" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></g></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+<symbol id="i-route" viewBox="0 0 24 24"><path d="M4 12h6l4-6h6M14 18h6M10 12l4 6M17 3l3 3-3 3M17 15l3 3-3 3"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.5"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+</svg>
+
+<div class="proto" role="region" aria-label="Prototype controls">
+  <strong>Prototype of design 0013 D14.</strong>
+  <span>Not part of the product. Names and addresses are placeholders.</span>
+  <label>Instance
+    <select id="proto-inst">
+      <option value="gateway">cuttle-gateway (RD Gateway)</option>
+      <option value="edge">cuttle-edge (forwards)</option>
+    </select>
+  </label>
+  <label>State
+    <select id="proto-state">
+      <option value="normal">Normal</option>
+      <option value="restart">Restart required</option>
+      <option value="cert-soon">Certificate expires soon</option>
+      <option value="cert-names">Certificate misses a name</option>
+      <option value="unavailable">RD Gateway unavailable</option>
+      <option value="empty">Nothing configured yet</option>
+      <option value="readonly">File has errors</option>
+    </select>
+  </label>
+  <label>Platform
+    <select id="proto-os">
+      <option value="mac">macOS</option>
+      <option value="win">Windows</option>
+    </select>
+  </label>
+  <label>Appearance
+    <select id="proto-theme">
+      <option value="">System</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
+  </label>
+</div>
+
+<a class="skip" href="#main">Skip to content</a>
+<div class="app">
+<aside class="sidebar" aria-label="Navigation">
+<div class="side-inner">
+<div class="brand"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-mark"/></svg><div><b>cuttle</b><span id="brand-name">cuttle-gateway</span></div></div>
+<nav class="nav" aria-label="Pages" id="nav-side"></nav>
+<div class="side-foot"><span>Version 0.5.0, up 3 days</span><span>Configuration loaded today at 09:42</span><form><button type="button" class="btn quiet sm">Sign out</button></form></div>
+</div>
+</aside>
+<header class="topbar">
+<details>
+<summary class="topbar-row"><span class="brand"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-mark"/></svg><span class="sr">cuttle</span></span><span class="t-title" id="top-title">RD Gateway</span><span class="btn quiet sm menu-btn"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-menu"/></svg>Menu</span></summary>
+<nav class="nav" aria-label="Pages" id="nav-top"></nav>
+<div class="side-foot"><span>Version 0.5.0, up 3 days</span><span>Configuration loaded today at 09:42</span></div>
+</details>
+</header>
+<main id="main" tabindex="-1">
+<div class="toasts" id="toasts"></div>
+<div class="banners" id="banners"></div>
+<div class="page" id="page"></div>
+</main>
+</div>
+<div class="savebar" id="savebar" role="region" aria-label="Unsaved changes" hidden>
+<span class="s-msg" id="savebar-msg">Unsaved changes</span>
+<button class="btn quiet" type="button" id="savebar-discard">Discard</button>
+<button class="btn inv" type="button" id="savebar-submit">Review changes</button>
+</div>
+<div class="sr" id="announce" aria-live="polite"></div>
+
+<dialog id="review-dialog" class="review-dialog" aria-labelledby="review-h"><div class="review-slot"><div class="review">
+<div class="dlg-head"><div><h2 id="review-h">Review changes</h2><p>Nothing is written until you apply. The previous file stays in <code>config.toml.bak</code>.</p></div>
+<button class="btn quiet icon-btn" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+<div class="dlg-body" id="review-body"></div>
+<div class="dlg-foot"><button type="button" class="btn primary" id="review-apply">Apply changes</button><button type="button" class="btn" id="review-back">Back to editing</button><span class="spacer"></span><button type="button" class="btn quiet" data-close>Cancel</button></div>
+</div></div></dialog>
+
+<dialog id="editor-dialog" class="editor-dialog" aria-labelledby="editor-h"><div class="editor-slot" id="editor-slot"></div></dialog>
+
+<dialog id="renew-dialog" class="confirm" aria-labelledby="renew-h" aria-describedby="renew-desc"><div class="review">
+<div class="dlg-head"><div><h2 id="renew-h">Renew the certificate?</h2><p id="renew-desc">cuttle creates a new key and certificate for the names below, then reloads.</p></div>
+<button class="btn quiet icon-btn" type="button" data-close aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+<div class="dlg-body" id="renew-body"></div>
+<div class="dlg-foot"><button type="button" class="btn danger" id="renew-go"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Renew and reload</button><span class="spacer"></span><button type="button" class="btn quiet" data-close>Cancel</button></div>
+</div></dialog>
+
+<script>
+"use strict";
+/* ================================================================ data */
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const INITIAL = {
+  edge: {
+    name: "cuttle-edge",
+    proxy: { listen: ["127.0.0.1:3128"], default: "direct" },
+    remote: { sources: ["192.168.1.30/32"] },
+    rd: null,
+    upstreams: [{ name: "gateway", note: "Gateway instance over the private link", address: "10.8.0.6:3128", disclosure: "via", response_timeout: "80s" }],
+    forwards: [
+      { name: "rdg", note: "Windows App on this machine", listen: "127.0.0.1:443", target: "rdg.internal.example:443" },
+      { name: "rdg-lan", note: "mstsc on the desk PC", listen: "192.168.1.20:443", target: "rdg.internal.example:443" },
+      { name: "ssh-build", note: "SSH to the build host, which checks its clients' keys", listen: "127.0.0.1:2222", target: "build.internal.example:22" },
+      { name: "rdg-lab", note: "Lab network adapter, when docked", listen: "198.51.100.7:443", target: "rdg.internal.example:443" },
+    ],
+    rules: [
+      { name: "loopback", note: "localhost and loopback addresses, any port", hosts: ["localhost"], cidrs: ["127.0.0.0/8", "::1/128"], action: "direct", allow_loopback: true },
+      { name: "restricted", note: "Only reachable inside the gateway network", domains: ["internal.example", "build.example"], action: "upstream:gateway" },
+      { name: "ads", domains: ["ads.example.net", "tracker.example"], action: "block" },
+    ],
+  },
+  gateway: {
+    name: "cuttle-gateway",
+    proxy: { listen: ["127.0.0.1:3128", "10.8.0.6:3128"], default: "upstream:egress" },
+    remote: { sources: ["10.8.0.2/32"], default: "block", allow_direct: true },
+    rd: { names: ["rdg.internal.example"] },
+    upstreams: [{ name: "egress", note: "Egress proxy of the restricted network", address: "proxy.internal.example:8080", disclosure: "none" }],
+    forwards: [],
+    rules: [
+      { name: "rdg", note: "The gateway name, handed to the RD Gateway", hosts: ["rdg.internal.example"], ports: [443], action: "rd-gateway" },
+      { name: "work-pcs", note: "Target PCs, for remote sessions", hosts: ["pc1.internal.example", "pc2.internal.example"], cidrs: ["10.20.0.0/16"], ports: [3389], action: "direct", allow_private: true, allow_remote_private: true },
+      { name: "restricted", domains: ["internal.example"], action: "upstream:egress" },
+    ],
+  },
+};
+// The forward listeners and the RD Gateway listener each instance started with.
+const STARTED = {
+  edge: { forwards: INITIAL.edge.forwards.map((f) => ({ name: f.name, listen: f.listen, target: f.target })), rdListen: "" },
+  gateway: { forwards: [], rdListen: "" },
+};
+// Forward listener states from cuttle status, by listener address.
+const FSTATUS = {
+  "127.0.0.1:443": { state: "bound", since: "09:12", active: 2, up: 3104768, down: 92274688 },
+  "192.168.1.20:443": { state: "bound", since: "09:12", active: 2, up: 1153434, down: 40370176 },
+  "127.0.0.1:2222": { state: "bound", since: "09:12", active: 0, up: 0, down: 0 },
+  "198.51.100.7:443": { state: "retrying", error: "listen tcp 198.51.100.7:443: bind: can't assign requested address", active: 0, up: 0, down: 0 },
+};
+// The 24-hour statistics of each forward's target host: every forward and CONNECT to it.
+const TARGET24 = { "rdg.internal.example": [1204, 2362232012], "build.internal.example": [38, 12582912] };
+const CERT_OK = {
+  sha256: "3f9a1c07b2e44d8f6a10c3e9d27b5f8814ac06e3b9d1f2a47c58e0b6d3a91f27",
+  names: ["rdg.internal.example"], notBefore: "2026-11-30", notAfter: "2029-03-04", days: 824, created: "2026-12-01 at 00:00",
+};
+const CERT_SOON = Object.assign(clone(CERT_OK), { sha256: "a81f0c5e29d74b6391e2c08f4d5a7b13e6c90d2f81a4b7c35e09d6f12b8a4c70", notBefore: "2024-09-15", notAfter: "2026-12-19", days: 18, created: "2024-09-16 at 00:00" });
+const CERT_NEW = { sha256: "9c41e6a0d35b72f81c09a4e6b2d87f3015ce69a4b0f7d21e83c5a96f04b2d1e8", notBefore: "2026-12-01", notAfter: "2029-03-05", days: 825, created: "today at 10:14" };
+const SESSIONS = [
+  { id: "c41f9a02", client: "10.8.0.2:51234", source: "remote", target: "pc1.internal.example:3389", action: "direct", rule: "work-pcs", age: "1h 2m", up: 13002342, down: 406847488 },
+  { id: "9b0d33e1", client: "10.8.0.2:51302", source: "remote", target: "pc2.internal.example:3389", action: "direct", rule: "work-pcs", age: "14m 5s", up: 2202009, down: 63963136 },
+  { id: "5e7710aa", client: "10.8.0.2:51377", source: "remote", target: "", age: "3s", up: 0, down: 0 },
+];
+
+/* ===================================================== prototype state */
+let inst = "gateway";
+let protoState = "normal";
+let os = "mac";
+let models = {}, disks = {}, started = {}, restartKeys = {};
+let cert = clone(CERT_OK), rdState = "serving", rdError = "", renewed = false;
+let certs = {};
+let dirty = null;
+const M = () => models[inst];
+const isWin = () => os === "win";
+const readOnly = () => protoState === "readonly";
+const thisMachine = () => (isWin() ? "this PC" : "this Mac");
+const restartCmd = () => (isWin() ? "cuttle stop, then start it again" : "brew services restart cuttle");
+
+/* ============================================================= helpers */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const icon = (n) => `<svg class="ic" aria-hidden="true" focusable="false"><use href="#i-${n}"/></svg>`;
+const fmtNum = (n) => n.toLocaleString("en-US");
+function fmtBytes(n) {
+  if (!n) return "0 B";
+  const u = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (i ? n.toFixed(1) : n) + " " + u[i];
+}
+const plural = (n, w) => `${fmtNum(n)} ${w}${n === 1 ? "" : "s"}`;
+const bar = (v, max) => "w" + (max > 0 && v > 0 ? Math.min(20, Math.ceil((v * 20) / max)) : 0);
+function routeOf(action) {
+  if (action === "direct" || action === "block" || action === "rd-gateway") return { action };
+  return { action: "upstream", upstream: action.slice(9) };
+}
+function routeBadge(action) {
+  const r = routeOf(action);
+  if (r.action === "upstream") return `<span class="badge upstream"><span class="sw"></span>upstream <b>${esc(r.upstream)}</b></span>`;
+  return `<span class="badge ${r.action}"><span class="sw"></span>${r.action}</span>`;
+}
+function announce(t) { const a = $("#announce"); a.textContent = ""; setTimeout(() => { a.textContent = t; }, 30); }
+const isLoopback = (listen) => listen.startsWith("127.") || listen.startsWith("[::1]");
+const classOf = (listen) => (isLoopback(listen) ? "local" : "remote");
+function splitHostPort(s) {
+  const v6 = s.match(/^\[([^\]]+)\](?::(\d+))?$/);
+  if (v6) return { host: v6[1], port: v6[2] };
+  const k = s.lastIndexOf(":");
+  if (k > 0 && !s.slice(0, k).includes(":")) return { host: s.slice(0, k), port: s.slice(k + 1) };
+  return { host: s, port: undefined };
+}
+const isV4 = (h) => /^\d{1,3}(\.\d{1,3}){3}$/.test(h);
+const isIP = (h) => isV4(h) || h.includes(":");
+function v4int(ip) { return ip.split(".").reduce((a, o) => a * 256 + Number(o), 0); }
+function inCidr(ip, cidr) {
+  const [net, bits] = cidr.split("/");
+  if (isV4(ip) && isV4(net)) { const b = Number(bits); const mask = b === 0 ? 0 : 2 ** 32 - 2 ** (32 - b); return ((v4int(ip) & mask) >>> 0) === ((v4int(net) & mask) >>> 0); }
+  return false;
+}
+function addrClass(ip) {
+  if (!isV4(ip)) return "public";
+  if (inCidr(ip, "127.0.0.0/8")) return "loopback";
+  if (inCidr(ip, "10.0.0.0/8") || inCidr(ip, "172.16.0.0/12") || inCidr(ip, "192.168.0.0/16")) return "private";
+  return "public";
+}
+
+/* ============================================ policy, as cuttle explain */
+function ruleMatches(r, host, port) {
+  let dest = false;
+  if (!isIP(host)) {
+    if ((r.hosts || []).includes(host)) dest = true;
+    if ((r.domains || []).some((d) => host === d || host.endsWith("." + d))) dest = true;
+  } else if ((r.cidrs || []).some((c) => inCidr(host, c))) dest = true;
+  return dest && (!r.ports || r.ports.includes(port));
+}
+// kind: connect, http, forward, or channel (design 0013 D2, D10).
+function decide(m, host, port, kind, source) {
+  if (source === "remote") {
+    if (kind === "connect" || kind === "http") {
+      const ports = m.remote.ports || [80, 443];
+      if (!ports.includes(port)) return { rule: "port", index: 0, action: "block", why: `port ${port} is not in proxy.remote.ports` };
+    }
+    if (kind === "channel") {
+      const ports = (m.rd && m.rd.ports) || [3389];
+      if (!ports.includes(port)) return { rule: "port", index: 0, action: "block", why: `port ${port} is not in rd_gateway.ports` };
+    }
+  }
+  for (let i = 0; i < m.rules.length; i++) {
+    const r = m.rules[i];
+    if (!ruleMatches(r, host, port)) continue;
+    if (source === "remote" && r.action === "direct" && !m.remote.allow_direct) return { rule: "remote-direct", index: i + 1, action: "block", why: "direct needs proxy.remote.allow_direct", r };
+    return { rule: r.name, index: i + 1, action: r.action, r };
+  }
+  if (source === "remote") return { rule: "remote-default", index: 0, action: m.remote.default || "block", why: "no rule matched; proxy.remote.default" };
+  return { rule: "default", index: 0, action: m.proxy.default || "direct", why: "no rule matched; proxy.default" };
+}
+function whereText(d) {
+  return d.index && d.rule !== "remote-direct" ? `Rule ${d.index}, <span class="name-code">${esc(d.rule)}</span>` : `<span class="name-code">${esc(d.rule)}</span>, ${esc(d.why)}`;
+}
+
+/* ================================================ canonical writer (D6) */
+const ORDER = {
+  proxy: ["listen", "default"], remote: ["sources", "ports", "default", "allow_direct"],
+  rd: ["names", "listen", "ports", "keepalive"],
+  upstream: ["name", "note", "address", "disclosure", "connect_timeout", "response_timeout", "unreachable_hold"],
+  forward: ["name", "note", "listen", "target"],
+  rule: ["name", "note", "hosts", "domains", "cidrs", "ports", "action", "allow_loopback", "allow_private", "allow_remote_private"],
+};
+const tq = (s) => '"' + String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
+const tv = (v) => (typeof v === "string" ? tq(v) : String(v));
+function kv(k, v) {
+  if (Array.isArray(v)) {
+    const one = `${k} = [${v.map(tv).join(", ")}]`;
+    return one.length <= 80 ? [one] : [`${k} = [`, ...v.map((i) => `  ${tv(i)},`), "]"];
+  }
+  return [`${k} = ${tv(v)}`];
+}
+function body(o, keys) { const out = []; for (const k of keys) if (o && o[k] !== undefined && o[k] !== null && o[k] !== "") out.push(...kv(k, o[k])); return out; }
+function encode(m) {
+  const out = [
+    "# cuttle configuration. The admin UI writes this file in this form and",
+    "# replaces comments with these generated ones; the previous version is",
+    "# kept beside it with a .bak suffix. Check hand edits with `cuttle check`",
+    "# and apply them with `cuttle reload`.", "", `name = ${tq(m.name)}`,
+  ];
+  const table = (comment, header, lines, always) => { if (!lines.length && !always) return; out.push(""); if (comment) out.push(...comment); out.push(header, ...lines); };
+  table(["# Listeners and the route for requests that no rule matches."], "[proxy]", body(m.proxy, ORDER.proxy));
+  table(["# Clients on other machines: allowed sources, ports, and their default."], "[proxy.remote]", body(m.remote, ORDER.remote));
+  if (m.rd) table(["# The RD Gateway: Remote Desktop clients use one of names as their", "# gateway; it accepts any credentials, and the source allowlist decides", "# who can connect."], "[rd_gateway]", body(m.rd, ORDER.rd), true);
+  m.upstreams.forEach((u, i) => table(i ? null : ['# Upstream proxies. disclosure: "via" for another cuttle instance,', '# "none" for an egress proxy.'], "[[upstream]]", body(u, ORDER.upstream)));
+  m.forwards.forEach((f, i) => table(i ? null : ["# Forwards: each connection to listen goes to target, routed by the", "# rules as a CONNECT to it."], "[[forward]]", body(f, ORDER.forward)));
+  m.rules.forEach((r, i) => table(i ? null : ["# Rules, tried in this order; the first match wins."], "[[rule]]", body(r, ORDER.rule)));
+  return out.join("\n") + "\n";
+}
+
+/* ================================================================ diff */
+function lineDiff(a, b) {
+  const A = a.replace(/\n$/, "").split("\n"), B = b.replace(/\n$/, "").split("\n");
+  const n = A.length, m = B.length;
+  const L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const ops = []; let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (A[i] === B[j]) { ops.push({ t: " ", a: i + 1, b: j + 1, s: A[i] }); i++; j++; }
+    else if (L[i + 1][j] >= L[i][j + 1]) { ops.push({ t: "-", a: i + 1, s: A[i] }); i++; }
+    else { ops.push({ t: "+", b: j + 1, s: B[j] }); j++; }
+  }
+  while (i < n) { ops.push({ t: "-", a: i + 1, s: A[i] }); i++; }
+  while (j < m) { ops.push({ t: "+", b: j + 1, s: B[j] }); j++; }
+  return ops;
+}
+function renderDiff(a, b) {
+  const ops = lineDiff(a, b);
+  const keep = ops.map(() => false);
+  ops.forEach((o, k) => { if (o.t !== " ") for (let d = -3; d <= 3; d++) if (ops[k + d]) keep[k + d] = true; });
+  const line = (o) => `<div class="dl ${o.t === "+" ? "add" : o.t === "-" ? "del" : ""}"><span class="ln">${o.a || ""}</span><span class="ln">${o.b || ""}</span><span class="m">${o.t === " " ? "" : o.t === "-" ? "−" : "+"}</span><span class="t">${esc(o.s) || " "}</span></div>`;
+  let html = "", k = 0;
+  const adds = ops.filter((o) => o.t === "+").length, dels = ops.filter((o) => o.t === "-").length;
+  while (k < ops.length) {
+    if (keep[k]) { html += line(ops[k]); k++; continue; }
+    let e = k; while (e < ops.length && !keep[e]) e++;
+    const run = ops.slice(k, e);
+    html += `<details class="gap"><summary>${run.length} unchanged line${run.length === 1 ? "" : "s"}</summary>${run.map(line).join("")}</details>`;
+    k = e;
+  }
+  return `<div class="diff" role="region" aria-label="Changes to config.toml"><div class="diff-file"><span>config.toml</span><span>${adds} added, ${dels} removed</span></div>${html}</div>`;
+}
+
+/* ====================================================== status derived */
+function restartFor(next) {
+  const keys = [];
+  const st = started[inst];
+  const a = st.forwards.map((f) => f.listen).sort().join(","), b = next.forwards.map((f) => f.listen).sort().join(",");
+  if (a !== b) keys.push("forward");
+  if ((next.rd ? next.rd.listen || "" : "") !== st.rdListen) keys.push("rd_gateway.listen");
+  return keys;
+}
+function forwardRows(m) {
+  const st = started[inst];
+  const rows = m.forwards.map((f) => {
+    const s = st.forwards.find((x) => x.listen === f.listen);
+    return { f, status: s ? FSTATUS[f.listen] || { state: "bound", since: "09:12", active: 0, up: 0, down: 0 } : null };
+  });
+  st.forwards.forEach((s) => { if (!m.forwards.some((f) => f.listen === s.listen)) rows.push({ f: s, removed: true, status: { state: "removed", active: 0, up: 0, down: 0 } }); });
+  return rows;
+}
+const rdRules = (m) => m.rules.map((r, i) => [r, i + 1]).filter(([r]) => r.action === "rd-gateway");
+function rdListener(m) {
+  const want = (m.rd && m.rd.listen) || "", have = started[inst].rdListen;
+  if (!want && !have) return { text: "None", state: "", hint: "Reached only through rules with the RD Gateway action." };
+  if (want && want !== have) return { text: want, state: "pending", hint: "Starts at the next start." };
+  return { text: want, state: "bound", hint: "Bound since 09:12." };
+}
+const sessions = () => (inst === "gateway" && M().rd && rdState === "serving" ? SESSIONS : []);
+const fpGroups = (hex) => hex.toUpperCase().match(/../g);
+
+/* =============================================================== shell */
+function nav() {
+  const m = M();
+  const conf = [["rules", "Rules", "rules", m.rules.length], ["upstreams", "Upstreams", "upstreams", m.upstreams.length]];
+  if (!isWin()) conf.push(["interfaces", "Interfaces", "interfaces", 0]);
+  const fr = forwardRows(m);
+  const fBad = fr.some((r) => r.status && r.status.state === "retrying");
+  conf.push(["forwards", "Forwards", "forwards", m.forwards.length, fBad ? "warn" : ""]);
+  const rdBad = m.rd && rdState === "unavailable" ? "bad" : m.rd && (cert.days <= 30 || certUncovered().length) ? "warn" : "";
+  conf.push(["rd-gateway", "RD Gateway", "rdgw", null, rdBad]);
+  conf.push(["proxy", "Proxy", "proxy"], ["remote", "Remote clients", "remote"], ["general", "General", "general"]);
+  return [["Traffic", [["overview", "Overview", "overview"], ["domains", "Domains", "domains"], ["live", "Live", "live"]]], ["Configuration", conf], ["Admin", [["account", "Account", "account"], ["advanced", "Advanced", "advanced"]]]];
+}
+function renderNav(current) {
+  const html = nav().map(([g, items]) => `<div class="nav-group"><span>${g}</span>${items.map(([id, label, ic, count, dot]) =>
+    `<a href="#${id}"${id === current ? ' aria-current="page"' : ""}>${icon(ic)}${label}${dot ? `<span class="dot${dot === "bad" ? " bad" : ""}" title="${dot === "bad" ? "Unavailable" : "Needs attention"}"></span><span class="sr"> (${dot === "bad" ? "unavailable" : "needs attention"})</span>` : count ? `<span class="count">${count}</span>` : ""}</a>`).join("")}</div>`).join("");
+  $("#nav-side").innerHTML = html;
+  $("#nav-top").innerHTML = html;
+}
+function certUncovered() { const m = M(); return m.rd ? m.rd.names.filter((n) => !cert.names.includes(n)) : []; }
+function banner(kind, title, lines, actions) {
+  return `<div class="banner ${kind}" role="${kind === "error" ? "alert" : "status"}">${icon(kind === "info" ? "info" : "alert")}<div class="b-body"><strong>${title}</strong>${(lines || []).map((l) => `<span>${l}</span>`).join("")}${actions ? `<div class="b-actions">${actions}</div>` : ""}</div></div>`;
+}
+function renderBanners(page) {
+  const b = [];
+  if (readOnly()) b.push(banner("error", "The configuration file has errors, so these pages are read-only.", [`line 41: <code>forward[1].listen</code>: "0.0.0.0:443" is a wildcard address; listen on explicit addresses only. The running configuration from 09:42 stays in force.`], `<a class="btn sm" href="#advanced">Fix in Advanced</a><button class="btn sm" type="button">Restore the previous version</button>`));
+  const keys = restartKeys[inst];
+  if (keys.length) {
+    const links = keys.map((k) => k === "forward" ? `<a class="btn sm" href="#forwards">Open Forwards</a>` : `<a class="btn sm" href="#rd-gateway">Open RD Gateway</a>`).join("");
+    b.push(banner("warn", `${keys.map((k) => `<code>${k}</code>`).join(" and ")} ${keys.length > 1 ? "apply" : "applies"} at the next start.`, [`Restart cuttle to use the new ${keys.length > 1 ? "values" : "value"}: <code>${restartCmd()}</code>`], links));
+  }
+  const traffic = ["overview", "domains", "live"].includes(page);
+  if (traffic && M().rd) {
+    if (rdState === "unavailable") b.push(banner("error", "The RD Gateway is unavailable, so Remote Desktop clients cannot connect.", [esc(rdError) + "."], `<a class="btn sm" href="#rd-gateway">Open RD Gateway</a>`));
+    else {
+      const un = certUncovered();
+      if (un.length) b.push(banner("warn", `The RD Gateway certificate does not cover ${un.map((n) => `<code>${esc(n)}</code>`).join(", ")}.`, ["Clients that use that name refuse the gateway. Renew the certificate, then install it on every client."], `<a class="btn sm" href="#rd-gateway/certificate">Open the certificate</a>`));
+      if (cert.days <= 30) b.push(banner("warn", `The RD Gateway certificate expires in ${cert.days} days, on ${cert.notAfter}.`, ["After that every client refuses the gateway. Renew it, then install the new certificate on every client."], `<a class="btn sm" href="#rd-gateway/certificate">Open the certificate</a>`));
+    }
+  }
+  $("#banners").innerHTML = b.join("");
+}
+function pageHead(title, lead, actions = "", crumbs = "") {
+  return `<header class="page-head"><div>${crumbs ? `<p class="crumbs">${crumbs}</p>` : ""}<h1>${title}</h1>${lead ? `<p class="lead">${lead}</p>` : ""}</div>${actions ? `<div class="actions">${actions}</div>` : ""}</header>`;
+}
+function toast(kind, title, lines) {
+  const el = document.createElement("div");
+  el.className = "toast " + kind;
+  el.setAttribute("role", kind === "ok" ? "status" : "alert");
+  el.innerHTML = `${icon(kind === "ok" ? "check" : "alert")}<div class="t-body"><strong>${esc(title)}</strong>${(lines || []).map((l) => `<span>${l}</span>`).join("")}</div><button class="btn quiet icon-btn sm" type="button" aria-label="Close">${icon("x")}</button>`;
+  el.querySelector("button").addEventListener("click", () => el.remove());
+  $("#toasts").appendChild(el);
+  if (kind === "ok") setTimeout(() => el.remove(), 8000);
+}
+function copyButton(text, label) {
+  return `<button class="btn sm copy" type="button" data-copy="${esc(text)}" aria-label="Copy ${esc(label)}">${icon("copy")}Copy</button>`;
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-copy]");
+  if (!b) return;
+  try { await navigator.clipboard.writeText(b.dataset.copy); } catch (err) { /* file:// may refuse; the label still confirms */ }
+  const old = b.innerHTML; b.innerHTML = `${icon("check")}Copied`; announce("Copied");
+  setTimeout(() => { b.innerHTML = old; }, 1500);
+});
+// Row menus are <details>, as in the product; one open at a time.
+document.addEventListener("click", (e) => { $$("details.menu-details[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; }); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $$("details.menu-details[open]").forEach((d) => { d.open = false; d.querySelector("summary").focus(); }); });
+
+/* ============================================================== savebar */
+function showSavebar(msg, onReview, onDiscard) {
+  dirty = { onReview, onDiscard };
+  $("#savebar-msg").textContent = msg;
+  $("#savebar").hidden = false;
+}
+function hideSavebar() { $("#savebar").hidden = true; dirty = null; }
+$("#savebar-submit").addEventListener("click", () => dirty && dirty.onReview());
+$("#savebar-discard").addEventListener("click", () => { const d = dirty; hideSavebar(); if (d && d.onDiscard) d.onDiscard(); });
+
+/* =============================================================== review */
+let pending = null;
+function openReview({ title, next, summary, notices = [], back, done }) {
+  const before = disks[inst], candidate = encode(next);
+  const all = notices.slice();
+  const newRk = restartFor(next).filter((k) => !restartFor(M()).includes(k));
+  const rk = newRk;
+  if (newRk.length) all.unshift(["warn", `${newRk.map((k) => `<code>${k}</code>`).join(" and ")} ${newRk.length > 1 ? "apply" : "applies"} only at the next start. The other changes apply when you apply them.`]);
+  pending = { next, back, summary, done, rk };
+  $("#review-h").innerHTML = title;
+  $("#review-body").innerHTML =
+    `<section class="r-sec" aria-labelledby="review-sum-h"><h3 id="review-sum-h">Summary</h3><ul class="summary">${(summary.length ? summary : ["No change to the configuration"]).map((s) => `<li><span>${s}</span></li>`).join("")}</ul></section>` +
+    (all.length ? `<section class="notices" aria-label="Notices">${all.map(([k, t]) => `<div class="notice ${k}">${icon(k === "warn" ? "alert" : "info")}<div class="n-body"><span>${t}</span></div></div>`).join("")}</section>` : "") +
+    `<section class="r-sec" aria-label="Changes">${renderDiff(before, candidate)}</section>`;
+  $("#review-back").hidden = !back;
+  $("#savebar").hidden = true;
+  $("#review-dialog").showModal();
+  $("#review-apply").focus();
+}
+$("#review-apply").addEventListener("click", () => {
+  if (!pending) return;
+  const p = pending; pending = null;
+  const hadRD = !!M().rd;
+  models[inst] = clone(p.next);
+  if (!hadRD && models[inst].rd) certs[inst] = { cert: Object.assign(clone(CERT_OK), CERT_NEW, { names: models[inst].rd.names.slice(), created: "today at 10:14" }), state: "serving", error: "", renewed: false };
+  disks[inst] = encode(models[inst]);
+  restartKeys[inst] = restartFor(models[inst]);
+  $("#review-dialog").close();
+  hideSavebar();
+  route();
+  const first = p.summary[0] ? p.summary[0].replace(/<[^>]+>/g, "") : "";
+  if (p.rk.length) toast("warn", "Saved and reloaded. Restart required.", [`${p.rk.map((k) => `<code>${k}</code>`).join(", ")} ${p.rk.length > 1 ? "apply" : "applies"} at the next start: <code>${restartCmd()}</code>`]);
+  else toast("ok", p.done || "Saved and reloaded.", [esc(first) + (p.summary.length > 1 ? ` and ${p.summary.length - 1} more change${p.summary.length > 2 ? "s" : ""}` : "")]);
+});
+$("#review-back").addEventListener("click", () => { $("#review-dialog").close(); if (pending && pending.back) pending.back(); });
+$$("dialog [data-close]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
+$("#review-dialog").addEventListener("close", () => { if (dirty) $("#savebar").hidden = false; });
+
+/* ======================================================= list inputs */
+// The product's list input is a textarea with one entry per line, which
+// the script shows as chips; the prototype keeps the textarea.
+const listVal = (s) => s.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+function fieldMsgs(id, errs, warns) {
+  const el = document.getElementById(id + "-issues");
+  if (el) el.innerHTML = (errs || []).map((e) => `<p class="err">${esc(e)}</p>`).join("") + (warns || []).map((w) => `<p class="wrn">${esc(w)}</p>`).join("");
+  const f = document.getElementById("field-" + id);
+  if (f) f.classList.toggle("invalid", !!(errs && errs.length));
+  const c = document.getElementById("f-" + id);
+  if (c) { if (errs && errs.length) c.setAttribute("aria-invalid", "true"); else c.removeAttribute("aria-invalid"); }
+}
+function errorSummary(errs) {
+  if (!errs.length) return "";
+  return `<div class="error-summary" role="alert" tabindex="-1"><h2>${plural(errs.length, "error")}</h2><ul>${errs.map(([id, label, msg]) => `<li><a href="#" data-focus="f-${id}">${esc(label)}: ${esc(msg)}</a></li>`).join("")}</ul></div>`;
+}
+document.addEventListener("click", (e) => { const a = e.target.closest("[data-focus]"); if (!a) return; e.preventDefault(); const t = document.getElementById(a.dataset.focus); if (t) t.focus(); });
+
+/* ================================================================ screens */
+/* ------------------------------------------------------------ overview */
+const OVERVIEW = {
+  gateway: {
+    routes: [
+      { cls: "direct", action: "direct", pre: "", name: "direct", label: "direct", bytes: 2480000000, share: "52%" },
+      { cls: "rd-gateway", action: "rd-gateway", pre: "to ", name: "the RD Gateway", label: "rd-gateway", bytes: 2260000000, share: "47%" },
+      { cls: "upstream", action: "upstream:egress", pre: "through ", name: "egress", label: "egress", bytes: 52000000, share: "1%" },
+    ],
+    blocked: 41,
+    top: [
+      ["direct", "Sent direct", [["pc1.internal.example", 1717986918], ["pc2.internal.example", 720000000], ["10.20.0.31", 42000000]], 3, 412, 2],
+      ["rd-gateway", "Handed to the RD Gateway", [["rdg.internal.example", 2260000000]], 1, 96, 1],
+      ["upstream:egress", "Sent to egress", [["wiki.internal.example", 31457280], ["git.internal.example", 15728640], ["docs.internal.example", 4194304]], 6, 388, 0],
+      ["block", "Blocked", [["host.example.net", 21], ["ads.example.net", 20]], 2, 41, 0, true],
+    ],
+  },
+  edge: {
+    routes: [
+      { cls: "upstream", action: "upstream:gateway", pre: "through ", name: "gateway", label: "gateway", bytes: 4720000000, share: "58%" },
+      { cls: "direct", action: "direct", pre: "", name: "direct", label: "direct", bytes: 3410000000, share: "42%" },
+    ],
+    blocked: 2310,
+    top: [
+      ["upstream:gateway", "Sent to gateway", [["rdg.internal.example", 2362232012], ["wiki.internal.example", 1197132288], ["git.internal.example", 626877696], ["build.internal.example", 12582912]], 21, 9120, 3],
+      ["direct", "Sent direct", [["video.example", 2040109466], ["www.example.com", 851443712], ["cdn.example.net", 471088640]], 412, 30211, 12],
+      ["block", "Blocked", [["tracker.example", 1204], ["ads.example.net", 688]], 31, 2310, 0, true],
+    ],
+  },
+};
+function screenOverview() {
+  const m = M(), o = OVERVIEW[inst];
+  const parts = o.routes.map((r, i) => `${r.share}${i === 0 ? " of traffic" : ""} went ${r.pre}<span class="rt c-${r.cls}">${r.name}</span>`);
+  const sentence = `In the last 24 hours, ${parts.join(", ")}, and ${fmtNum(o.blocked)} requests were <span class="rt c-block">blocked</span>.`;
+  const hasRD = o.routes.some((r) => r.action === "rd-gateway");
+  const hero = `<section class="panel hero" aria-labelledby="routes-h"><h2 id="routes-h" class="sr">Routes</h2>
+    <p class="hero-sentence">${sentence}</p>
+    <div class="routebar" role="img" aria-label="Bytes by route: ${o.routes.map((r) => `${r.label} ${r.share}`).join(", ")}">${o.routes.map((r) => `<i class="c-${r.cls} g${parseInt(r.share, 10)}"></i>`).join("")}</div>
+    <ul class="legend">${o.routes.map((r) => `<li><span class="lg c-${r.cls}">${r.label}</span><span class="num">${fmtBytes(r.bytes)}</span><span class="muted num">${r.share}</span></li>`).join("")}<li><span class="lg c-block">block</span><span class="num">${fmtNum(o.blocked)} requests</span></li></ul>
+    ${hasRD ? `<p class="legend-note">A Remote Desktop session counts twice here: under <b>rd-gateway</b> for the gateway's TLS stream, and under the route its channel took to the target PC, as two hops would.</p>` : ""}</section>`;
+  const tops = `<section class="section" aria-labelledby="top-h"><div class="section-head"><h2 id="top-h">Top hosts by route</h2><p>Ten hosts per route by bytes, or by requests when blocked. Route… adds a rule for a host.</p></div><div class="grid3 top-hosts">${o.top.map(([action, title, hosts, nHosts, reqs, fails, byReq]) => {
+    const r = routeOf(action), max = hosts[0][1];
+    return `<section class="panel c-${r.action}"><div class="panel-head"><h3>${title}</h3>${routeBadge(action)}</div>
+      <p class="route-totals"><span>${plural(nHosts, "host")}</span><span>${plural(reqs, "request")}</span>${fails ? `<span>${fmtNum(fails)} failed</span>` : ""}</p>
+      <ul class="hosts" aria-label="Top hosts">${hosts.map(([h, v]) => `<li><span class="h">${esc(h)}</span><span class="v num">${byReq ? fmtNum(v) + " req" : fmtBytes(v)}</span><span class="hb"><i class="${bar(v, max)}"></i></span><a class="btn quiet icon-btn sm act" href="#rule-new?host=${encodeURIComponent(h)}" aria-label="Route ${esc(h)}…" title="Route…">${icon("route")}</a></li>`).join("")}</ul>
+      <div class="panel-foot"><a href="#domains">${nHosts === 1 ? "The host" : `All ${nHosts} hosts`} on ${esc(action)} in the domain table</a></div></section>`;
+  }).join("")}</div></section>`;
+  const ups = m.upstreams.map((u) => `<dt><a class="name-code" href="#upstreams">${esc(u.name)}</a></dt><dd><span class="state up">Up since 08:02</span></dd>`).join("");
+  let rdPanel = "";
+  if (m.rd) {
+    const un = certUncovered();
+    const certLine = rdState === "unavailable" ? `<span class="state unavailable">Not loaded</span>` : un.length ? `<span class="badge warn">${icon("alert")}Misses ${esc(un.join(", "))}</span>` : cert.days <= 30 ? `<span class="badge warn">${icon("alert")}Expires in ${cert.days} days</span>` : `Expires ${cert.notAfter} (${cert.days} days)`;
+    rdPanel = `<section class="panel" aria-labelledby="rdst-h"><div class="panel-head"><h2 id="rdst-h">RD Gateway</h2><a class="hint" href="#rd-gateway">Manage</a></div>
+      <dl class="kv"><dt>State</dt><dd>${rdState === "serving" ? `<span class="state up">Serving</span>` : `<span class="state unavailable">Unavailable</span>`}</dd>
+      <dt>Sessions</dt><dd>${sessions().length ? `<a href="#rd-gateway/sessions">${plural(sessions().length, "open session")}</a>` : "None open"}</dd>
+      <dt>Certificate</dt><dd>${certLine}</dd></dl></section>`;
+  }
+  const fr = forwardRows(m), retrying = fr.filter((r) => r.status && r.status.state === "retrying").length;
+  const rk = restartKeys[inst];
+  const conf = `<section class="panel" aria-labelledby="conf-h"><div class="panel-head"><h2 id="conf-h">Configuration</h2><a class="hint" href="#advanced">Advanced</a></div>
+    <dl class="kv"><dt>Rules</dt><dd><a class="num" href="#rules">${m.rules.length}</a></dd><dt>Upstreams</dt><dd><a class="num" href="#upstreams">${m.upstreams.length}</a></dd>
+    <dt>Forwards</dt><dd><a class="num" href="#forwards">${m.forwards.length}</a>${retrying ? `, <span class="state retrying">${retrying} retrying</span>` : ""}</dd>
+    <dt>Saved</dt><dd>Today at 09:41</dd>
+    ${rk.length ? `<dt>Restart required</dt><dd>${rk.map((k) => `<a href="#${k === "forward" ? "forwards" : "rd-gateway"}"><code>${k}</code></a>`).join(", ")}</dd>` : ""}</dl></section>`;
+  const states = `<div class="section grid3 states" role="group" aria-label="States and configuration">
+    <section class="panel" aria-labelledby="ups-h"><div class="panel-head"><h2 id="ups-h">Upstreams</h2><a class="hint" href="#upstreams">Manage</a></div><dl class="kv">${ups}</dl></section>
+    ${rdPanel}${conf}</div>`;
+  const tiles = inst === "gateway"
+    ? [["tunnels_active", 7], ["rd_gateway_sessions_active", sessions().length], ['rd_gateway_auth_total{result="ok"}', 14], ['rd_gateway_auth_total{result="failed"}', 1]]
+    : [["tunnels_active", 7], ["forwards_active", 4], ['connections_rejected_total{reason="source"}', 0]];
+  const statusRows = inst === "gateway"
+    ? (m.rd ? `<dt>RD Gateway</dt><dd>${rdState === "serving" ? `serving through rd-gateway rules${(m.rd.listen && started.gateway.rdListen) ? ` and <span class="mono">${esc(m.rd.listen)}</span>` : ""}, any credentials, ${plural(sessions().length, "session")}` : `<span class="state unavailable">unavailable</span>: ${esc(rdError)}`}</dd>${rdState === "serving" ? `<dt>Certificate</dt><dd>${esc(cert.names.join(", "))}, sha256 <span class="mono">${fpGroups(cert.sha256).slice(0, 4).join(":").toLowerCase()}:…</span>, expires ${cert.notAfter} (${cert.days} days)</dd>` : ""}` : "")
+    : `<dt>Forwards</dt><dd>${fr.map((r) => `<span class="mono">${esc(r.f.listen)}</span> → <span class="mono">${esc(r.f.target)}</span> <span class="state ${r.status ? r.status.state : ""}">${r.status ? r.status.state : "starts at the next start"}</span>${r.status && r.status.active ? `, ${r.status.active} active` : ""}<br>`).join("")}</dd>`;
+  return pageHead("Overview", "Where traffic went, and the state of the routes it took.", `<nav class="seg sm" aria-label="Window"><a href="#overview">1h</a><a href="#overview" aria-current="true">24h</a><a href="#overview">7d</a><a href="#overview">30d</a></nav>`) +
+    hero + tops + states +
+    `<section class="section" aria-labelledby="live-h"><div class="section-head"><h2 id="live-h">Live</h2><p><a href="#live">Active tunnels</a></p></div><dl class="panel tiles">${tiles.map(([n, v]) => `<div><dt>${esc(n)}</dt><dd>${fmtNum(v)}</dd></div>`).join("")}</dl></section>
+    <section class="section" aria-labelledby="status-h"><div class="section-head"><h2 id="status-h">Status</h2></div><div class="panel"><dl class="kv status">
+      <dt>Listeners</dt><dd>${m.proxy.listen.map((l) => `<span class="mono">${esc(l)}</span> <span class="state listening">listening</span><br>`).join("")}</dd>${statusRows}</dl></div></section>`;
+}
+
+/* ------------------------------------------------------------- domains */
+const DOMAINS = {
+  gateway: [["rdg.internal.example", "rd-gateway", "rdg", 96, 0, 11796480, 2248203520], ["pc1.internal.example", "direct", "work-pcs", 41, 0, 24117248, 1693869670], ["pc2.internal.example", "direct", "work-pcs", 18, 1, 9437184, 710562816], ["10.20.0.31", "direct", "work-pcs", 3, 0, 1048576, 40951424], ["wiki.internal.example", "upstream:egress", "restricted", 211, 0, 2097152, 29360128], ["host.example.net", "block", "remote-default", 21, 21, 0, 0]],
+  edge: [["rdg.internal.example", "upstream:gateway", "restricted", 1204, 2, 51380224, 2310851788], ["video.example", "direct", "default", 402, 0, 4194304, 2035915162], ["wiki.internal.example", "upstream:gateway", "restricted", 1840, 0, 9437184, 1187695104], ["build.internal.example", "upstream:gateway", "restricted", 38, 0, 1048576, 11534336], ["tracker.example", "block", "ads", 1204, 1204, 0, 0]],
+};
+function screenDomains() {
+  const rows = DOMAINS[inst], max = Math.max(...rows.map((r) => r[5] + r[6]));
+  const routes = [["all", "All routes"], ["direct", "direct"], ...M().upstreams.map((u) => ["upstream:" + u.name, "upstream:" + u.name]), ["block", "block"]];
+  if (M().rd || inst === "gateway") routes.push(["rd-gateway", "rd-gateway"]);
+  return pageHead("Domains", "Hosts by route, rule, and source, ordered by bytes.", `<nav class="seg sm" aria-label="Window"><a href="#domains">1h</a><a href="#domains" aria-current="true">24h</a><a href="#domains">7d</a><a href="#domains">30d</a></nav>`) +
+    `<form class="panel filters" aria-label="Filters"><div class="field"><label for="f-route">Route</label><select class="input" id="f-route">${routes.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select></div>
+     <div class="field"><label for="f-rule">Rule</label><select class="input" id="f-rule"><option>All rules</option>${M().rules.map((r) => `<option>${esc(r.name)}</option>`).join("")}</select></div>
+     <div class="field"><label for="f-source">Source</label><select class="input" id="f-source"><option>All sources</option><option>local</option><option>remote</option></select></div>
+     <div class="go"><button class="btn primary" type="button" id="f-show">Show</button></div></form>
+    <div class="panel tablewrap"><table class="data dense resp"><thead><tr><th class="opt"><span class="sr">Rank</span></th><th>Host</th><th>Route</th><th>Rules</th><th class="n">Requests</th><th class="n">Failures</th><th class="n">Up</th><th class="n">Down</th><th class="barcol">Bytes</th><th class="act"><span class="sr">Actions</span></th></tr></thead>
+    <tbody id="dom-rows">${rows.map(([h, a, r, q, f, up, down], i) => `<tr class="c-${routeOf(a).action}" data-route="${esc(a)}"><td class="n rank opt">${i + 1}</td><td class="host lead-cell">${esc(h)}</td><td class="route">${routeBadge(a)}</td><td class="opt rules" data-label="Rules">${r === "default" || r === "remote-default" ? esc(r) : `<a href="#rule/${esc(r)}">${esc(r)}</a>`}</td><td class="n" data-label="Requests">${fmtNum(q)}</td><td class="n opt" data-label="Failures">${fmtNum(f)}</td><td class="n" data-label="Up">${fmtBytes(up)}</td><td class="n" data-label="Down">${fmtBytes(down)}</td><td class="barcol"><span class="bar"><i class="${bar(up + down, max)}"></i></span></td><td class="act"><a class="btn quiet icon-btn sm route-btn" href="#rule-new?host=${encodeURIComponent(h)}" aria-label="Route ${esc(h)}…" title="Route…">${icon("route")}<span class="ph-lab">Route…</span></a></td></tr>`).join("")}</tbody></table></div>`;
+}
+function afterDomains() {
+  $("#f-show").addEventListener("click", () => {
+    const v = $("#f-route").value;
+    $$("#dom-rows tr").forEach((tr) => { tr.hidden = v !== "all" && tr.dataset.route !== v; });
+  });
+}
+
+/* ---------------------------------------------------------------- live */
+function liveTunnels() {
+  if (inst === "edge") {
+    const m = M(), t = [];
+    const fr = forwardRows(m).filter((r) => r.status && r.status.active);
+    fr.forEach((r) => {
+      const d = decide(m, splitHostPort(r.f.target).host, Number(splitHostPort(r.f.target).port), "forward", classOf(r.f.listen));
+      for (let i = 0; i < r.status.active; i++) t.push({ target: r.f.target, kind: "forward", sub: r.f.name, href: "#forwards", action: d.action, source: classOf(r.f.listen), age: i ? "1h 2m" : "1h 2m", up: Math.round(r.status.up / (i + 1.5)), down: Math.round(r.status.down / (i + 1.2)) });
+    });
+    t.push({ target: "wiki.internal.example:443", kind: "connect", action: "upstream:gateway", source: "local", age: "4m 12s", up: 81920, down: 2202009 });
+    t.push({ target: "www.example.com:443", kind: "connect", action: "direct", source: "local", age: "38s", up: 12288, down: 401408 });
+    return t;
+  }
+  const t = [];
+  sessions().forEach((s) => {
+    t.push({ target: "rdg.internal.example:443", kind: "connect", sub: s.id, href: "#rd-gateway/sessions", action: "rd-gateway", source: s.source, age: s.age, up: 2264 + s.up / 900, down: 905120 + s.down / 400 });
+    t.push({ target: "rdg.internal.example:443", kind: "connect", sub: s.id, href: "#rd-gateway/sessions", action: "rd-gateway", source: s.source, age: s.age, up: s.up * 1.02, down: 3072 });
+    if (s.target) t.push({ target: s.target, kind: "channel", sub: s.id, href: "#rd-gateway/sessions", action: s.action, source: s.source, age: s.age, up: s.up, down: s.down });
+  });
+  t.push({ target: "wiki.internal.example:443", kind: "connect", action: "upstream:egress", source: "remote", age: "4m 12s", up: 81920, down: 2202009 });
+  return t;
+}
+function screenLive() {
+  const t = liveTunnels();
+  const tiles = inst === "gateway"
+    ? [["tunnels_active", t.filter((x) => x.kind === "connect").length], ["rd_gateway_sessions_active", sessions().length], ['rd_gateway_auth_total{result="ok"}', 14], ['rd_gateway_auth_total{result="failed"}', 1], ['rd_gateway_session_errors_total{reason="setup_timeout"}', 1]]
+    : [["tunnels_active", t.filter((x) => x.kind === "connect").length], ["forwards_active", t.filter((x) => x.kind === "forward").length], ['connections_rejected_total{reason="source"}', 0]];
+  const kindCell = (x) => `<span class="kind-cell"><span class="badge kind">${x.kind}</span>${x.sub ? (x.kind === "forward" ? `<a class="k-sub" href="${x.href}">${esc(x.sub)}</a>` : `<a class="k-sub" href="${x.href}" title="Gateway session">session ${esc(x.sub)}</a>`) : ""}</span>`;
+  return pageHead("Live", "Open tunnels, forwards, and channels, and the live counters. This page reloads every 5 s, but not while a dialog is open.") +
+    `<dl class="panel tiles" aria-label="Live counters">${tiles.map(([n, v]) => `<div><dt>${esc(n)}</dt><dd>${fmtNum(v)}</dd></div>`).join("")}</dl>
+    <section class="section" aria-labelledby="tunnels-h"><div class="section-head"><h2 id="tunnels-h">Active connections (${t.length})</h2><p>Tunnels, forwards, and RD Gateway channels, at most 500. The two tunnels of a gateway session are its OUT and IN connections.</p></div>
+    ${t.length ? `<div class="panel tablewrap"><table class="data resp"><thead><tr><th>Target</th><th>Kind</th><th>Route</th><th>Source</th><th class="n">Age</th><th class="n">Up</th><th class="n">Down</th><th class="act"><span class="sr">Actions</span></th></tr></thead><tbody>${t.map((x) => {
+      const h = splitHostPort(x.target).host;
+      return `<tr><td class="host lead-cell">${esc(x.target)}</td><td data-label="Kind">${kindCell(x)}</td><td class="route">${routeBadge(x.action)}</td><td data-label="Source">${x.source}</td><td class="n" data-label="Age">${x.age}</td><td class="n" data-label="Up">${fmtBytes(Math.round(x.up))}</td><td class="n" data-label="Down">${fmtBytes(Math.round(x.down))}</td><td class="act"><a class="btn quiet icon-btn sm route-btn" href="#rule-new?host=${encodeURIComponent(h)}" aria-label="Route ${esc(h)}…" title="Route…">${icon("route")}<span class="ph-lab">Route…</span></a></td></tr>`;
+    }).join("")}</tbody></table></div>` : `<div class="empty"><h3>No active connections</h3><p>Open tunnels, forwards, and channels appear here while they carry traffic.</p></div>`}</section>`;
+}
+
+/* ---------------------------------------------------------------- rules */
+function ruleFlags(r) {
+  const f = [];
+  if (r.ports) f.push(`ports ${r.ports.join(", ")}`);
+  if (r.allow_loopback) f.push("allows loopback");
+  if (r.allow_private) f.push("allows private");
+  if (r.allow_remote_private) f.push("remote private");
+  return f;
+}
+const RTRAFFIC = { rdg: [96, 2260000000], "work-pcs": [62, 2480000000], restricted: [211, 52000000], loopback: [1204, 19084288], ads: [2310, 0] };
+function ruleRow(r, i, n, mark) {
+  const a = routeOf(r.action).action;
+  const pats = [...(r.hosts || []), ...(r.domains || []), ...(r.cidrs || [])];
+  const t = RTRAFFIC[r.name] || [0, 0];
+  return `<li class="rule a-${a}${mark ? " " + mark : ""}" data-name="${esc(r.name)}">
+    <div class="r-gutter"><span class="node">${i + 1}</span></div>
+    <span class="r-handle"><button class="btn quiet icon-btn handle" type="button" aria-label="Move rule ${esc(r.name)}, position ${i + 1} of ${n}"${readOnly() ? " disabled" : ""}>${icon("grip")}</button></span>
+    <div class="r-main"><div class="r-title"><a class="r-name" href="#rule/${encodeURIComponent(r.name)}">${esc(r.name)}</a></div>${r.note ? `<div class="r-note">${esc(r.note)}</div>` : ""}<div class="chips">${pats.slice(0, 4).map((p) => `<span class="chip">${esc(p)}</span>`).join("")}${pats.length > 4 ? `<span class="chip more">+${pats.length - 4} more</span>` : ""}</div></div>
+    <div class="r-route">${routeBadge(r.action)}${ruleFlags(r).length ? `<div class="flags">${ruleFlags(r).map((f) => `<span class="flag">${esc(f)}</span>`).join("")}</div>` : ""}</div>
+    <div class="r-traffic"><div><b>${fmtNum(t[0])}</b> req</div><div>${fmtBytes(t[1])}</div></div>
+    <details class="r-menu menu-details"><summary class="btn quiet icon-btn" aria-label="Actions for rule ${esc(r.name)}">${icon("more")}</summary><div class="menu" role="menu"><a role="menuitem" href="#rule/${encodeURIComponent(r.name)}">${icon("edit")}${readOnly() ? "View" : "Edit"}</a></div></details></li>`;
+}
+let testState = { input: "", source: "remote", channel: false };
+function testBar(prefix) {
+  const rd = !!M().rd;
+  return `<form class="testbar" id="${prefix}-form" role="search">
+    <div class="t-input">${icon("search")}<input class="input" id="${prefix}-url" value="${esc(testState.input)}" aria-label="Test a URL" aria-describedby="${prefix}-hint" placeholder="${testState.channel ? "Test a channel, such as pc1.internal.example:3389" : "Test a URL, such as https://wiki.internal.example/"}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <label class="t-addrs"><span>Resolves to</span><input class="input mono" id="${prefix}-addrs" aria-describedby="${prefix}-hint" placeholder="10.20.0.5 2001:db8::5" autocomplete="off" spellcheck="false"></label>
+    <div class="seg sm" role="radiogroup" aria-label="Client"><label><input type="radio" name="${prefix}-src" value="local"${testState.source === "local" ? " checked" : ""}><span>Local</span></label><label><input type="radio" name="${prefix}-src" value="remote"${testState.source === "remote" ? " checked" : ""}><span>Remote</span></label></div>
+    ${rd ? `<label class="test-kind"><input type="checkbox" id="${prefix}-channel"${testState.channel ? " checked" : ""}>As an RD Gateway channel</label>` : ""}
+    <button class="btn primary" type="submit">Test</button><button class="btn" type="button" data-lookup>Look up</button></form>
+    <p class="hint t-hint" id="${prefix}-hint">A URL, a <code>host:port</code>, or a host. Test resolves nothing and connects nowhere; Resolves to gives a name's addresses, and Look up resolves it once through cuttle.${rd ? " As a channel, a <code>host:port</code> is decided as a gateway session's channel, with <code>rd_gateway.ports</code> for a remote session; a bare host means port 3389." : ""}</p>`;
+}
+function parseTarget(raw, channel) {
+  const s = raw.trim();
+  if (!s) return null;
+  let kind = channel ? "channel" : "tunnel", note = "", auth;
+  const m = s.match(/^(https?):\/\/([^/?#]+)/i);
+  if (m) {
+    if (channel) return { error: "A channel names a host and a port, such as pc1.internal.example:3389, not a URL." };
+    kind = m[1].toLowerCase() === "http" ? "plain HTTP" : "tunnel"; auth = m[2];
+  } else if (/^[^\s/]+$/.test(s)) auth = s;
+  else return { error: "Enter a URL such as https://example.com/, a host:port, or a host name." };
+  let { host, port } = splitHostPort(auth);
+  host = host.toLowerCase().replace(/\.$/, "");
+  if (!port) {
+    if (channel) { port = 3389; note = `Read as ${host}:3389, the Remote Desktop port`; }
+    else { port = kind === "plain HTTP" ? 80 : 443; if (!m) note = `Read as https://${host}`; }
+  }
+  port = Number(port);
+  if (!(port >= 1 && port <= 65535)) return { error: "The port must be 1–65535." };
+  return { host, port, kind, note };
+}
+function testResult(m, raw, source, channel) {
+  const t = parseTarget(raw, channel);
+  if (!t) return { html: "" };
+  if (t.error) return { html: `<div class="result" role="status"><p class="err">${esc(t.error)}</p></div>` };
+  const kind = t.kind === "channel" ? "channel" : t.kind === "plain HTTP" ? "http" : "connect";
+  const d = decide(m, t.host, t.port, kind, source);
+  const r = routeOf(d.action);
+  let rows = `<dt>Target</dt><dd><code>${esc(isIP(t.host) && t.host.includes(":") ? "[" + t.host + "]" : t.host)}:${t.port}</code> <span class="nb">(${t.kind}, ${source} client)</span></dd>`;
+  if (r.action === "upstream") {
+    const u = m.upstreams.find((x) => x.name === r.upstream) || {};
+    rows += `<dt>Upstream</dt><dd class="dd-row"><code>${esc(u.address || "")}</code> <span class="badge">disclosure ${esc(u.disclosure || "")}</span> <span class="state up">Up since 08:02</span></dd>`;
+  }
+  let refused = false;
+  if (r.action === "direct") {
+    const fl = d.r ? (source === "remote" ? [d.r.allow_remote_private && "allow_remote_private"] : [d.r.allow_loopback && "allow_loopback", d.r.allow_private && "allow_private"]).filter(Boolean) : [];
+    if (fl.length) rows += `<dt>Direct</dt><dd>${fl.join(", ")}</dd>`;
+    const priv = d.r && (source === "remote" ? d.r.allow_remote_private : d.r.allow_private);
+    if (isIP(t.host)) {
+      const c = addrClass(t.host);
+      const ok = c === "public" || (c === "private" && (source === "local" || (d.r && d.r.allow_remote_private))) || (c === "loopback" && source === "local" && d.r && d.r.allow_loopback);
+      refused = !ok;
+      rows += `<dt>Address</dt><dd${refused ? ' class="refused"' : ""}>${ok ? `allowed: ${c} address` : `refused: ${c} address, ${channel ? "0x800759DA" : "502 destination_ip_prohibited"}`}</dd>`;
+    } else rows += `<dt>Address</dt><dd>checked after resolution; allows public ${priv ? "and private addresses" : "addresses"}</dd>`;
+    rows += `<dt>Interfaces</dt><dd>system routing</dd>`;
+  }
+  if (r.action === "rd-gateway") {
+    if (channel) rows += `<dt>Answer</dt><dd class="refused">refused with 0x800759DA: a channel would loop into this RD Gateway</dd>`;
+    else if (kind === "http") rows += `<dt>Answer</dt><dd>400: the RD Gateway takes only CONNECT tunnels</dd>`;
+    else rows += `<dt>Action</dt><dd>this instance's RD Gateway; nothing is dialed</dd><dt>Answer</dt><dd>${rdState === "serving" ? "200, then the RD Gateway's TLS handshake" : "503 now: the RD Gateway is unavailable"}</dd>`;
+  } else if (r.action === "block") rows += `<dt>Answer</dt><dd>${channel ? "refused with 0x800759DA (access denied); nothing is dialed" : "403, no lookup and no connection"}</dd>`;
+  else if (channel && !refused) rows += `<dt>Answer</dt><dd>S_OK once the dial connects; a failed dial answers 0x800759DD</dd>`;
+  const note = t.note ? `<p class="res-note">${esc(t.note)}.</p>` : "";
+  return { d, html: `<div class="result" role="status"><div class="res-head">${routeBadge(d.action)}<span>${whereText(d)}</span></div><dl class="res-dl">${rows}</dl>${note}</div>` };
+}
+function screenRules() {
+  const m = M();
+  return pageHead("Rules", "Tried from top to bottom; the first rule that matches decides the route.", readOnly() ? "" : `<a class="btn primary" href="#rule-new">${icon("plus")}Add rule</a>`) +
+    `<section class="panel panel-pad test-panel" aria-labelledby="test-h"><h2 id="test-h" class="sr">Test a URL</h2>${testBar("rt")}<div class="test-out" id="rt-out"></div></section>
+    <div class="toolbar"><div class="filter">${icon("search")}<input class="input" aria-label="Filter rules" placeholder="Filter by name, note, pattern, or action"></div><span class="meta">${plural(m.rules.length, "rule")}</span><span class="meta">Traffic: last 24 hours</span></div>
+    <div class="panel chain-panel"><ol class="chain" id="chain" aria-label="Rules in evaluation order">${m.rules.map((r, i) => ruleRow(r, i, m.rules.length)).join("")}
+      <li class="rule default"><div class="r-gutter"><span class="node end" aria-hidden="true"></span></div><span></span><div class="r-main"><div class="r-title"><span class="r-name">No rule matched</span></div><div class="r-note">The default route applies: <a href="#proxy">local default</a>, <a href="#remote">remote default</a>.</div></div>
+      <div class="r-route"><div>Local ${routeBadge(m.proxy.default || "direct")}</div><div>Remote ${routeBadge(m.remote.default || "block")}</div></div><div class="r-traffic"><div><b>41</b> req</div><div>0 B</div></div><span></span></li></ol></div>`;
+}
+function bindTest(prefix, getModel, onResult) {
+  const form = $(`#${prefix}-form`);
+  if (!form) return;
+  const run = () => {
+    testState.input = $(`#${prefix}-url`).value;
+    testState.source = $(`input[name="${prefix}-src"]:checked`).value;
+    const ch = $(`#${prefix}-channel`); testState.channel = !!(ch && ch.checked);
+    const res = testResult(getModel(), testState.input, testState.source, testState.channel);
+    $(`#${prefix}-out`).innerHTML = res.html;
+    if (onResult) onResult(res.d);
+  };
+  form.addEventListener("submit", (e) => { e.preventDefault(); run(); });
+  const ch = $(`#${prefix}-channel`);
+  if (ch) ch.addEventListener("change", () => { $(`#${prefix}-url`).placeholder = ch.checked ? "Test a channel, such as pc1.internal.example:3389" : "Test a URL, such as https://wiki.internal.example/"; if ($(`#${prefix}-url`).value.trim()) run(); });
+  $$(`input[name="${prefix}-src"]`).forEach((r) => r.addEventListener("change", () => { if ($(`#${prefix}-url`).value.trim()) run(); }));
+  $("[data-lookup]", form).addEventListener("click", () => toast("ok", "Look up is not simulated in this prototype.", ["The product resolves the name once through cuttle and fills Resolves to."]));
+  if (testState.input) run();
+}
+function afterRules() {
+  bindTest("rt", () => M(), (d) => {
+    const chain = $("#chain");
+    $$(".rule", chain).forEach((li) => li.classList.remove("passed", "matched", "unreached"));
+    chain.classList.remove("tested");
+    if (!d) return;
+    chain.classList.add("tested");
+    const n = M().rules.length;
+    const at = d.index ? d.index - 1 : d.rule === "port" ? -1 : n;
+    $$(".rule:not(.default)", chain).forEach((li, i) => li.classList.add(at < 0 ? "unreached" : i < at ? "passed" : i === at ? "matched" : "unreached"));
+    $(".rule.default", chain).classList.add(at === n ? "matched" : "unreached");
+  });
+}
+
+/* ----------------------------------------------------------- rule editor */
+function screenRuleEdit(name, query) {
+  const m = M();
+  const isNew = !name;
+  let r = isNew ? { name: "", hosts: [], action: "direct" } : m.rules.find((x) => x.name === name);
+  if (!r) return pageHead("Rule not found", `There is no rule named <code>${esc(name)}</code>.`, "", `<a href="#rules">Rules</a> /`);
+  r = clone(r);
+  const q = new URLSearchParams(query || "");
+  if (isNew && q.get("host")) { r.hosts = [q.get("host")]; r.name = q.get("host").split(".")[0]; }
+  if (isNew && q.get("action") === "rd-gateway" && m.rd) { r.action = "rd-gateway"; r.hosts = [m.rd.names[0]]; r.ports = [443]; r.name = "rdg"; }
+  const a = routeOf(r.action).action;
+  const showRD = !!m.rd || r.action === "rd-gateway";
+  const ro = readOnly() ? " disabled" : "";
+  const list = (id, label, vals, hint) => `<div class="field" id="field-${id}"><label for="f-${id}">${label}</label><textarea class="input list" id="f-${id}" name="${id}" rows="2" spellcheck="false" aria-describedby="f-${id}-hint">${esc((vals || []).join("\n"))}</textarea><div class="hint" id="f-${id}-hint">${hint}</div><div class="f-issues" id="${id}-issues"></div></div>`;
+  const t = RTRAFFIC[r.name];
+  return pageHead(isNew ? "Add rule" : `Edit rule <span class="name-code">${esc(r.name)}</span>`, isNew ? "A rule matches destinations and decides their route." : "Changes apply to new requests once you apply the review.", "", `<a href="#rules">Rules</a> /`) +
+    `<div class="editor"><form class="rule-form" id="rule-form" novalidate>
+    <fieldset class="fsec"${ro}><header><h2>Name and note</h2><p>The name appears in logs, statistics, and errors.</p></header><div class="fields"><div class="row2">
+      <div class="field"><label for="f-name">Name</label><input class="input mono" id="f-name" value="${esc(r.name)}" autocomplete="off" spellcheck="false"></div>
+      <div class="field"><label for="f-note">Note <span class="hint">optional</span></label><input class="input" id="f-note" value="${esc(r.note || "")}"></div></div></div></fieldset>
+    <fieldset class="fsec"${ro}><header><h2>Match</h2><p>At least one entry overall.</p></header><div class="fields">
+      ${list("hosts", "Hosts", r.hosts, "Exact names, such as rdg.internal.example.")}
+      ${list("domains", "Domains", r.domains, "A name and all of its subdomains: example.com matches a.example.com.")}
+      ${list("cidrs", "CIDRs", r.cidrs, "IP literals in these prefixes.")}
+      ${list("ports", "Ports", r.ports, "Only these ports; empty means any port.")}</div></fieldset>
+    <fieldset class="fsec"${ro}><header><h2>Action</h2><p>Where matching requests go.</p></header><div class="fields">
+      <div class="field"><span class="label" id="f-action-l">Route</span>
+      <div class="seg action" role="radiogroup" id="f-action" aria-labelledby="f-action-l" aria-describedby="f-action-hint"><label><input type="radio" name="action" value="direct"${a === "direct" ? " checked" : ""}><span class="direct">Direct</span></label><label><input type="radio" name="action" value="upstream"${a === "upstream" ? " checked" : ""}><span class="upstream">Upstream</span></label><label><input type="radio" name="action" value="block"${a === "block" ? " checked" : ""}><span class="block">Block</span></label>${showRD ? `<label><input type="radio" name="action" value="rd-gateway"${a === "rd-gateway" ? " checked" : ""}><span class="rd-gateway">RD Gateway on this instance</span></label>` : ""}</div>
+      <div class="hint act-hint" id="f-action-hint"><span class="h-direct">Direct: cuttle resolves the name and connects itself.</span> <span class="h-upstream">Upstream: the upstream proxy resolves and connects; nothing falls back to direct.</span> <span class="h-block">Block: cuttle answers 403 without a connection, and without a lookup unless Resolved CIDRs ask for one.</span>${showRD ? ` <span class="h-rd-gateway">Hands CONNECT tunnels for these names to this instance's RD Gateway. Use it for the gateway name that an edge instance forwards.</span>` : ""}</div></div>
+      <div class="field if-upstream"><label for="f-upstream">Upstream</label><select class="input" id="f-upstream">${m.upstreams.map((u) => `<option${r.action === "upstream:" + u.name ? " selected" : ""}>${esc(u.name)}: ${esc(u.address)}, up</option>`).join("")}</select><div class="hint"><a href="#upstreams">Manage upstreams</a></div></div>
+      <div class="field if-direct"><label class="check"><input type="checkbox" id="f-allow_private"${r.allow_private ? " checked" : ""}><span>Allow private addresses that names resolve to</span><span class="hint">Names that resolve to private addresses are refused unless this is set.</span></label>
+        <label class="check"><input type="checkbox" id="f-allow_remote_private"${r.allow_remote_private ? " checked" : ""}><span>Let remote clients reach private addresses through this rule</span><span class="hint">Every page in a remote client's browser, and every gateway session, can then reach this rule's names and prefixes.</span></label></div>
+      ${showRD ? `<div class="field if-rd-gateway"><div class="notice">${icon("info")}<span>Nothing is dialed for these names: the RD Gateway runs TLS on the tunnel itself. The target PCs that its sessions open are decided by the rules again, as channels; <a href="#rd-gateway">RD Gateway</a> shows the sessions and the certificate.</span></div></div>` : ""}
+    </div></fieldset>
+    ${readOnly() ? "" : `<div class="form-foot"><button type="button" class="btn primary" id="rule-review">Review changes</button><a class="btn" href="#rules">Cancel</a><span class="spacer"></span><span class="hint">Nothing is written until you apply the review.</span></div>`}
+    </form>
+    <aside class="side"><section class="panel" aria-labelledby="rtest-h"><div class="panel-head"><h2 id="rtest-h">Test this rule</h2></div><div class="test-body">
+      <div class="t-input">${icon("search")}<input class="input mono" id="re-url" placeholder="${a === "rd-gateway" ? "https://rdg.internal.example/" : "https://wiki.internal.example/"}" aria-label="Test a URL against this draft"></div>
+      <div class="test-row"><div class="seg sm" role="radiogroup" aria-label="Client"><label><input type="radio" name="re-src" value="local"><span>Local</span></label><label><input type="radio" name="re-src" value="remote" checked><span>Remote</span></label></div><span class="t-buttons"><button class="btn sm" type="button" id="re-test">Test</button></span></div>
+      <p class="hint">Tested against the configuration with this draft applied.</p><div class="test-res" id="re-out"></div></div>
+      ${t ? `<div class="panel-foot muted">${fmtNum(t[0])} requests in the last 24 hours.</div>` : ""}</section></aside></div>`;
+}
+function draftRule(base) {
+  const f = (id) => listVal(($("#f-" + id) || { value: "" }).value);
+  const nr = { name: $("#f-name").value.trim() };
+  const note = $("#f-note").value.trim(); if (note) nr.note = note;
+  if (f("hosts").length) nr.hosts = f("hosts");
+  if (f("domains").length) nr.domains = f("domains");
+  if (f("cidrs").length) nr.cidrs = f("cidrs");
+  if (f("ports").length) nr.ports = f("ports").map(Number);
+  const a = $("input[name=action]:checked").value;
+  nr.action = a === "upstream" ? "upstream:" + $("#f-upstream").value.split(":")[0] : a;
+  if (a === "direct") { if (base.allow_loopback) nr.allow_loopback = true; if ($("#f-allow_private").checked) nr.allow_private = true; if ($("#f-allow_remote_private").checked) nr.allow_remote_private = true; }
+  return nr;
+}
+function afterRuleEdit(name) {
+  const m = M();
+  const base = name ? m.rules.find((x) => x.name === name) || {} : {};
+  const next = () => { const n = clone(m); const nr = draftRule(base); if (name) n.rules[n.rules.findIndex((x) => x.name === name)] = nr; else n.rules.unshift(nr); return { n, nr }; };
+  const test = () => { const { n } = next(); const res = testResult(n, $("#re-url").value || $("#re-url").placeholder, $("input[name=re-src]:checked").value, false); $("#re-out").innerHTML = res.html; };
+  $("#re-test").addEventListener("click", test);
+  $$("input[name=action]").forEach((i) => i.addEventListener("change", () => { $("#re-url").placeholder = i.value === "rd-gateway" ? "https://rdg.internal.example/" : "https://wiki.internal.example/"; test(); }));
+  test();
+  const rv = $("#rule-review");
+  if (rv) rv.addEventListener("click", () => {
+    const { n, nr } = next();
+    const old = name ? m.rules.find((x) => x.name === name) : null;
+    const summary = [old ? `Rule <code>${esc(nr.name)}</code>: ${old.action !== nr.action ? `action ${esc(old.action)} → ${esc(nr.action)}` : "changed"}` : `Rule <code>${esc(nr.name)}</code> added at position 1`];
+    openReview({ title: old ? `Review: change rule <span class="name-code">${esc(name)}</span>` : `Review: add rule <span class="name-code">${esc(nr.name)}</span>`, next: n, summary, back: () => {} });
+  });
+}
+
+/* ------------------------------------------------------------- forwards */
+function routeCell(m, f) {
+  const { host, port } = splitHostPort(f.target);
+  const cls = classOf(f.listen);
+  const d = decide(m, host, Number(port), "forward", cls);
+  const where = d.index && d.rule !== "remote-direct" ? `rule <a class="name-code" href="#rule/${encodeURIComponent(d.rule)}">${esc(d.rule)}</a> (#${d.index})` : `<span class="name-code">${esc(d.rule)}</span>`;
+  return { d, html: `${routeBadge(d.action)}<span class="via">${where}, for ${cls} clients</span>${d.action === "block" ? `<span class="wrn">Every connection is closed.</span>` : ""}` };
+}
+function screenForwards() {
+  const m = M();
+  const rows = forwardRows(m);
+  const add = readOnly() ? "" : `<button class="btn primary" type="button" data-add-forward>${icon("plus")}Add forward</button>`;
+  const head = pageHead("Forwards", `TCP ports on ${thisMachine()} whose every connection goes to a fixed target, routed by the rules as a <code>CONNECT</code> to it.`, add);
+  if (!rows.length) return head + `<div class="empty"><h3>No forwards</h3><p>Add one to pass a TCP port, such as an RD Gateway's, through the chain.</p>${add}</div>`;
+  const open = rows.reduce((s, r) => s + (r.status ? r.status.active : 0), 0);
+  return head + `<div class="toolbar"><span class="meta">${plural(m.forwards.length, "forward")}, ${plural(open, "open connection")}</span><span class="meta">Target traffic: last 24 hours, <abbr title="Statistics count each forwarded connection under its target host, together with every CONNECT to that host, so forwards to one target show the same numbers.">all connections to the target</abbr></span></div>
+    <div class="panel"><div class="ent-head fwd" aria-hidden="true"><span>Forward</span><span>Listener</span><span>Target and route</span><span>Open now</span><span>Target, 24 h</span><span></span></div>
+    <ul class="ents" aria-label="Forwards">${rows.map((row, i) => {
+      const f = row.f, s = row.status, cls = classOf(f.listen);
+      const rc = routeCell(m, f);
+      let st;
+      if (row.removed) st = `<span class="state removed">Removed</span><span class="hint">Its listener closes new connections until the next start.</span>`;
+      else if (!s) st = `<span class="badge restart">Restart</span><span class="hint">Starts listening at the next start.</span>`;
+      else if (s.state === "retrying") st = `<span class="state retrying">Retrying every 30 s</span><span class="hint">${esc(s.error)}</span>`;
+      else st = `<span class="state bound">Bound since ${s.since}</span>`;
+      const t24 = TARGET24[splitHostPort(f.target).host] || [0, 0];
+      return `<li class="ent fwd${row.removed ? " removed" : ""}">
+        <div class="e-col">${row.removed ? `<span class="e-name">${esc(f.name)}</span>` : `<a class="e-name" href="#" data-edit-forward="${esc(f.name)}">${esc(f.name)}</a>`}${f.note && !row.removed ? `<span class="e-note">${esc(f.note)}</span>` : ""}</div>
+        <div class="e-col"><span class="lst"><code>${esc(f.listen)}</code></span>${st}<span class="hint">${cls === "local" ? `Clients on ${thisMachine()}` : "Remote clients that proxy.remote.sources allows"}</span></div>
+        <div class="e-col"><code>${esc(f.target)}</code>${row.removed ? "" : rc.html}</div>
+        <div class="e-col e-use">${s && s.active ? `<span class="open-n">${plural(s.active, "connection")}</span><span class="hint">${fmtBytes(s.up)} up, ${fmtBytes(s.down)} down</span>` : `<span class="muted">None open</span>`}</div>
+        <div class="r-traffic"><div><span class="ph-lab">Target, 24 h: </span><b>${fmtNum(t24[0])}</b> conn</div><div>${fmtBytes(t24[1])}</div></div>
+        ${row.removed ? `<span class="r-menu"></span>` : `<details class="r-menu menu-details"><summary class="btn quiet icon-btn" aria-label="Actions for forward ${esc(f.name)}">${icon("more")}</summary><div class="menu" role="menu">
+          <button type="button" role="menuitem" data-edit-forward="${esc(f.name)}">${icon("edit")}${readOnly() ? "View" : "Edit"}</button>
+          <a role="menuitem" href="#rules" data-test-forward="${esc(f.name)}">${icon("search")}Test the target</a>
+          ${readOnly() ? "" : `<hr><button type="button" role="menuitem" class="danger" data-del-forward="${esc(f.name)}">${icon("trash")}Delete…</button>`}</div></details>`}
+      </li>`;
+    }).join("")}</ul></div>
+    <p class="hint section">Forward only to services that use TLS for their own name or authenticate their clients: any web page on a client machine can send to a forward's port.</p>`;
+}
+function forwardEditor(name) {
+  const m = M();
+  const isNew = !name;
+  const f = isNew ? { name: "", listen: "", target: "", note: "" } : m.forwards.find((x) => x.name === name);
+  const ro = readOnly() ? " disabled" : "";
+  $("#editor-slot").innerHTML = `<div class="up-editor"><form class="upstream-form" id="fwd-form" novalidate>
+    <div class="dlg-head"><div><h2 id="editor-h">${isNew ? "Add forward" : `Edit forward <span class="name-code">${esc(name)}</span>`}</h2><p>Each connection to this address goes to the target, routed by the rules as a CONNECT to it. Clients must trust the target, not cuttle.</p></div>
+    <button class="btn quiet icon-btn" type="button" data-close aria-label="Close">${icon("x")}</button></div>
+    <div class="dlg-body"><div id="fwd-issues"></div><fieldset class="fields"${ro}>
+      <div class="row2">
+        <div class="field" id="field-fname"><label for="f-fname">Name</label><input class="input mono" id="f-fname" value="${esc(f.name)}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="f-fname-hint fname-issues"><div class="hint" id="f-fname-hint">Lowercase letters, digits, and hyphens; logs and status name the forward by it.</div><div class="f-issues" id="fname-issues"></div></div>
+        <div class="field" id="field-listen"><label for="f-listen">Listen <span class="badge restart">Restart</span></label><input class="input mono" id="f-listen" value="${esc(f.listen)}" placeholder="127.0.0.1:443" autocomplete="off" spellcheck="false" aria-describedby="f-listen-hint listen-issues"><div class="hint" id="f-listen-hint">Applies at the next start. An <code>IP:port</code> of ${thisMachine()}: loopback for clients on ${thisMachine()}, another address for the remote clients that <a href="#remote">proxy.remote.sources</a> allows.</div><div class="f-issues" id="listen-issues"></div></div>
+      </div>
+      <div class="field" id="field-target"><label for="f-target">Target</label><input class="input mono" id="f-target" value="${esc(f.target)}" placeholder="rdg.internal.example:443" autocomplete="off" spellcheck="false" aria-describedby="f-target-hint target-issues target-route"><div class="hint" id="f-target-hint"><code>host:port</code>, decided by the rules for the listener's clients.</div><div class="f-issues" id="target-issues"></div>
+        <div class="route-now" id="target-route" aria-live="polite"></div>
+        <div class="notice caution" id="target-caution">${icon("alert")}<span>Any web page on a client machine can send to this port. Forward only to a service that uses TLS for its own name or authenticates its clients, such as an RD Gateway.</span></div></div>
+      <div class="field" id="field-note"><label for="f-fnote">Note <span class="hint">optional</span></label><input class="input" id="f-fnote" value="${esc(f.note || "")}" maxlength="120" aria-describedby="f-fnote-hint"><div class="hint" id="f-fnote-hint">One line, up to 120 characters.</div></div>
+    </fieldset></div>
+    <div class="dlg-foot">${readOnly() ? "" : `<button class="btn primary" type="submit">Review changes</button>`}<button class="btn" type="button" data-close>${readOnly() ? "Back to forwards" : "Cancel"}</button><span class="spacer"></span>${!isNew && !readOnly() ? `<button class="btn danger" type="button" data-del-forward="${esc(name)}">${icon("trash")}Delete forward</button>` : ""}</div>
+  </form></div>`;
+  const dlg = $("#editor-dialog");
+  $$("[data-close]", dlg).forEach((b) => b.addEventListener("click", () => dlg.close()));
+  const draft = () => { const d = { name: $("#f-fname").value.trim() }; const note = $("#f-fnote").value.trim(); if (note) d.note = note; d.listen = $("#f-listen").value.trim(); d.target = $("#f-target").value.trim(); return d; };
+  // The live check of design 0009 D10: the validator's messages under the fields.
+  const check = (final) => {
+    if (!document.getElementById("fwd-form")) return { errs: [], warns: {} };
+    const d = draft(), errs = [], warns = {};
+    const others = m.forwards.filter((x) => x.name !== name);
+    const ne = !d.name ? (final ? "required" : "") : !/^[a-z][a-z0-9-]{0,31}$/.test(d.name) ? `"${d.name}" does not match ^[a-z][a-z0-9-]{0,31}$` : d.name === "new" ? `"new" is reserved for the add page` : others.some((x) => x.name === d.name) ? `duplicate forward name "${d.name}"` : "";
+    let le = "";
+    if (!d.listen) le = final ? 'required; for example listen = "127.0.0.1:8443"' : "";
+    else {
+      const hp = splitHostPort(d.listen);
+      if (!hp.port || !isIP(hp.host)) le = `"${d.listen}" is not an IP:port literal; host names are not allowed`;
+      else if (hp.host === "0.0.0.0" || hp.host === "::") le = `"${d.listen}" is a wildcard address; listen on explicit addresses only`;
+      else if (!(Number(hp.port) >= 1 && Number(hp.port) <= 65535)) le = `"${d.listen}" needs a port 1-65535`;
+      else if (m.proxy.listen.includes(d.listen)) le = `${d.listen} equals a proxy listener`;
+      else if (others.some((x) => x.listen === d.listen)) le = `${d.listen} equals another forward's listener`;
+      else if (!isLoopback(d.listen) && !(m.remote.sources || []).length) le = `non-loopback listener ${d.listen} needs proxy.remote.sources`;
+    }
+    let te = "";
+    if (!d.target) te = final ? 'required; for example target = "rdg.internal.example:443"' : "";
+    else {
+      const hp = splitHostPort(d.target);
+      if (!hp.port) te = `"${d.target}" is not host:port (missing port)`;
+      else if (/^https?:/i.test(d.target) || /\//.test(d.target)) te = `"${d.target}" is not host:port (invalid authority)`;
+      else if ([...m.forwards.map((x) => x.listen), d.listen].includes(d.target.replace(/^localhost:/, "127.0.0.1:"))) te = `${d.target} is this instance's forward listener ${d.target.replace(/^localhost:/, "127.0.0.1:")}, which would loop`;
+    }
+    fieldMsgs("fname", ne ? [ne] : []); fieldMsgs("listen", le ? [le] : []);
+    let routeHtml = "";
+    if (!te && d.target && d.listen && !le) {
+      const rc = routeCell(m, d);
+      routeHtml = `<span>Route now:</span>${rc.html}`;
+      if (rc.d.action === "block") warns.target = `${d.target} is blocked for a ${classOf(d.listen)} client of this listener (rule ${rc.d.rule}); every connection to it will be closed`;
+    }
+    $("#target-route").innerHTML = routeHtml;
+    fieldMsgs("target", te ? [te] : [], warns.target ? [warns.target] : []);
+    [["fname", "Name", ne], ["listen", "Listen", le], ["target", "Target", te]].forEach(([id, label, e]) => { if (e) errs.push([id, label, e]); });
+    // Map the summary links to the inputs of this editor.
+    $("#fwd-issues").innerHTML = final ? errorSummary(errs) : "";
+    return { d, errs, warns };
+  };
+  ["#f-fname", "#f-listen", "#f-target"].forEach((s) => $(s).addEventListener("input", () => { clearTimeout(check.t); check.t = setTimeout(() => check(false), 300); }));
+  $("#fwd-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const { d, errs, warns } = check(true);
+    if (errs.length) { const s = $("#fwd-issues .error-summary"); if (s) s.focus(); return; }
+    const n = clone(m);
+    let summary;
+    if (isNew) { n.forwards.push(d); summary = [`Forward <code>${esc(d.name)}</code> added: <code>${esc(d.listen)}</code> → <code>${esc(d.target)}</code>`]; }
+    else {
+      n.forwards[n.forwards.findIndex((x) => x.name === name)] = d;
+      const ch = ["name", "note", "listen", "target"].filter((k) => (f[k] || "") !== (d[k] || "")).map((k) => `${k} ${esc(f[k] || "none")} → ${esc(d[k] || "none")}`);
+      summary = [`Forward <code>${esc(name)}</code>: ${ch.join(", ") || "no change"}`];
+    }
+    const notices = warns.target ? [["warn", esc(warns.target)]] : [];
+    if (isNew || d.target !== f.target) notices.push(["info", "Forward only to a service that uses TLS for its own name or authenticates its clients: any web page on a client machine can send to this port."]);
+    dlg.close();
+    openReview({ title: isNew ? `Review: add forward <span class="name-code">${esc(d.name)}</span>` : `Review: change forward <span class="name-code">${esc(name)}</span>`, next: n, summary, notices, back: () => dlg.showModal() });
+  });
+  dlg.showModal();
+  if (isNew) $("#f-fname").focus();
+  if (!isNew) check(false);
+}
+function deleteForward(name) {
+  const n = clone(M());
+  const f = n.forwards.find((x) => x.name === name);
+  n.forwards = n.forwards.filter((x) => x.name !== name);
+  if ($("#editor-dialog").open) $("#editor-dialog").close();
+  const t24 = TARGET24[splitHostPort(f.target).host];
+  openReview({ title: `Review: delete forward <span class="name-code">${esc(name)}</span>`, next: n, summary: [`Forward <code>${esc(name)}</code> removed: <code>${esc(f.listen)}</code> → <code>${esc(f.target)}</code>`],
+    notices: [["info", `Open connections continue. Until the next start its listener stays open and closes each new connection${(FSTATUS[f.listen] || {}).active ? `; ${FSTATUS[f.listen].active} are open now` : ""}.`]] });
+}
+function afterForwards() {
+  $$("[data-add-forward]").forEach((b) => b.addEventListener("click", () => forwardEditor(null)));
+  $$("[data-edit-forward]").forEach((b) => b.addEventListener("click", (e) => { e.preventDefault(); b.closest("details") && (b.closest("details").open = false); forwardEditor(b.dataset.editForward); }));
+  $$("[data-test-forward]").forEach((b) => b.addEventListener("click", () => { const f = M().forwards.find((x) => x.name === b.dataset.testForward); testState = { input: f.target, source: classOf(f.listen), channel: false }; }));
+}
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-del-forward]"); if (!b) return; const d = b.closest("details"); if (d) d.open = false; deleteForward(b.dataset.delForward); });
+
+/* ------------------------------------------------------------ RD Gateway */
+let rdShowForm = false;
+function rdStatusPanel(m) {
+  const lst = rdListener(m);
+  const rules = rdRules(m);
+  const reach = [];
+  rules.forEach(([r, i]) => reach.push(`Rule <a class="name-code" href="#rule/${encodeURIComponent(r.name)}">${esc(r.name)}</a> (#${i}) hands tunnels for ${(r.hosts || []).concat(r.domains || []).map((h) => `<code>${esc(h)}</code>`).join(", ")}${r.ports ? ` on port ${r.ports.join(", ")}` : ""}`));
+  if (lst.state) reach.push(`Its listener <code>${esc(lst.text)}</code>`);
+  const serving = rdState === "serving";
+  const head = serving
+    ? `<span class="rd-state ok">Serving</span><span class="badge ok">${icon("check")}${reach.length ? "Reachable" : "Unreachable"}</span>`
+    : `<span class="rd-state bad">Unavailable</span>`;
+  const unreachable = !rules.length && !lst.state;
+  return `<section class="panel rd-status" aria-labelledby="rds-h"><h2 id="rds-h" class="sr">Status</h2>
+    <div class="rd-head">${serving && unreachable ? `<span class="rd-state off">Serving, but unreachable</span>` : head}</div>
+    ${!serving ? `<div class="banner error">${icon("alert")}<div class="b-body"><strong>${esc(rdError)}.</strong><span>Until the certificate pair loads, a tunnel for its names gets 503 and the listener closes each connection. Forwards and the proxy serve on.</span></div></div>` : ""}
+    ${unreachable ? `<div class="notice warn">${icon("alert")}<div class="n-body"><span>The RD Gateway is unreachable: it has no listener and no rule hands tunnels to it.</span><span><a href="#rule-new?action=rd-gateway">Add a rule for ${esc(m.rd.names[0])}</a> with the RD Gateway action, or give it a listener below.</span></div></div>` : ""}
+    <dl class="kv rd-kv"><dt>Reached by</dt><dd>${reach.length ? reach.join("<br>") : "Nothing yet"}</dd>
+      <dt>Listener</dt><dd>${lst.state === "pending" ? `<code>${esc(lst.text)}</code> <span class="badge restart">Restart</span> <span class="hint">${lst.hint}</span>` : lst.state ? `<code>${esc(lst.text)}</code> <span class="state bound">${lst.hint}</span>` : `None <span class="hint">${lst.hint}</span>`}</dd>
+      <dt>Channels</dt><dd>Remote sessions may open ports ${m.rd.ports ? (m.rd.ports.length ? m.rd.ports.join(", ") : "none") : "3389"}; the <a href="#rules">rules</a> decide each target PC</dd>
+      <dt>Keepalive</dt><dd>Every ${esc(m.rd.keepalive || "1m")} on an idle session</dd></dl>
+    <div class="rd-trust">${icon("shield")}<span>Accepts any credentials; the source allowlist decides who can connect. <a href="#remote">Remote clients</a> allows ${(m.remote.sources || []).map((s) => `<code>${esc(s)}</code>`).join(", ") || "no sources"}.</span></div>
+    <dl class="panel tiles rd-tiles" aria-label="Counters"><div><dt>Open sessions</dt><dd>${sessions().length}</dd></div><div><dt>Sign-ins, ok</dt><dd>14</dd></div><div><dt>Sign-ins, failed</dt><dd>1</dd></div><div><dt>Session errors</dt><dd>1</dd></div></dl>
+  </section>`;
+}
+function rdSessions() {
+  const s = sessions();
+  return `<section class="section" id="sessions" aria-labelledby="sess-h"><div class="section-head"><h2 id="sess-h">Sessions</h2><p>Open gateway sessions and their channels; this page reloads every 5 s.</p></div>
+    ${s.length ? `<div class="panel tablewrap"><table class="data resp"><thead><tr><th>Target PC</th><th>Session</th><th>Client</th><th>Route</th><th class="n">Age</th><th class="n">Up</th><th class="n">Down</th></tr></thead><tbody>${s.map((x) => `<tr><td class="host lead-cell">${x.target ? esc(x.target) : `<span class="muted">No channel yet</span>`}</td><td data-label="Session"><span class="mono">${esc(x.id)}</span></td><td data-label="Client"><span class="mono">${esc(x.client)}</span> <span class="muted">${x.source}</span></td><td class="route">${x.target ? `${routeBadge(x.action)} <a class="flag" href="#rule/${esc(x.rule)}">${esc(x.rule)}</a>` : ""}</td><td class="n" data-label="Age">${x.age}</td><td class="n" data-label="Up">${fmtBytes(x.up)}</td><td class="n" data-label="Down">${fmtBytes(x.down)}</td></tr>`).join("")}</tbody></table>
+      <p class="privacy">Shows addresses and target names only. cuttle never records the user, domain, or computer name that a client sends.</p></div>`
+    : `<div class="empty"><h3>No open sessions</h3><p>A session appears here when a Remote Desktop client signs in through this gateway; its channels to target PCs show their routes and bytes.</p></div>`}</section>`;
+}
+function rdCertificate(m) {
+  if (rdState !== "serving") return `<section class="section" id="certificate" aria-labelledby="cert-h"><div class="section-head"><h2 id="cert-h">Certificate</h2></div><div class="empty"><h3>The certificate pair did not load</h3><p>${esc(rdError)}. Fix the file, then reload; or renew to replace the pair.</p><button class="btn" type="button" data-renew>${icon("refresh")}Renew certificate…</button></div></section>`;
+  const un = certUncovered();
+  const fp = fpGroups(cert.sha256);
+  const badges = [];
+  if (un.length) badges.push(`<span class="badge warn">${icon("alert")}Does not cover ${esc(un.join(", "))}</span>`);
+  if (cert.days <= 30) badges.push(`<span class="badge warn">${icon("alert")}Expires in ${cert.days} days</span>`);
+  if (!badges.length) badges.push(`<span class="badge ok">${icon("check")}Covers every name</span>`);
+  const mac = `<div class="cmd"><span class="c-lab">macOS <span>as the user who runs Windows App; macOS asks to confirm</span></span><div class="codebox"><pre class="code">security add-trusted-cert -r trustRoot -p ssl -k ~/Library/Keychains/login.keychain-db cuttle-rd-gateway.crt</pre>${copyButton("security add-trusted-cert -r trustRoot -p ssl -k ~/Library/Keychains/login.keychain-db cuttle-rd-gateway.crt", "the macOS command")}</div></div>`;
+  const win = `<div class="cmd"><span class="c-lab">Windows <span>as the user who runs mstsc; Windows asks to confirm</span></span><div class="codebox"><pre class="code">certutil -user -addstore Root cuttle-rd-gateway.crt</pre>${copyButton("certutil -user -addstore Root cuttle-rd-gateway.crt", "the Windows command")}</div></div>`;
+  return `<section class="section" id="certificate" aria-labelledby="cert-h"><div class="section-head"><h2 id="cert-h">Certificate</h2><p>Self-signed for the gateway names only; each client installs it once.</p></div>
+    <div class="panel">
+    ${renewed ? `<div class="notice renewed">${icon("info")}<span>Renewed ${esc(cert.created)}. Clients that installed the previous certificate refuse the gateway until they install this one.</span></div>` : ""}
+    <div class="cert-grid"><div><div class="panel-head flush"><h3>This certificate</h3><span class="namechips">${badges.join("")}</span></div>
+      <dl class="kv flush">
+        <dt>Covers</dt><dd><span class="namechips">${cert.names.map((n) => `<span class="chip ok">${icon("check")}${esc(n)}</span>`).join("")}${un.map((n) => `<span class="chip miss">${icon("x")}${esc(n)}</span>`).join("")}</span>${un.length ? `<span class="hint">names lists ${un.map((n) => `<code>${esc(n)}</code>`).join(", ")}, which this certificate does not cover. Renew to add ${un.length > 1 ? "them" : "it"}.</span>` : ""}</dd>
+        <dt>Valid</dt><dd>${cert.notBefore} to ${cert.notAfter}, <b class="num">${cert.days} days</b> left</dd>
+        <dt>SHA-256</dt><dd><span class="fp">${[0, 8, 16, 24].map((i) => `<span>${fp.slice(i, i + 8).join(" ")}</span>`).join("")}</span>${copyButton(fp.join(" "), "the fingerprint")}</dd>
+        <dt>Key</dt><dd>RSA 2048, created ${esc(cert.created)}</dd>
+      </dl></div>
+      <div><div class="panel-head flush"><h3>Install on each client</h3></div>
+        <div class="cmds"><p class="hint">Download the certificate, copy it to the client, and run the command there. It trusts the gateway names only.</p>${isWin() ? win + mac : mac + win}</div></div></div>
+    <div class="cert-actions"><a class="btn primary" href="#rd-gateway/certificate" data-download>${icon("download")}Download certificate</a>${readOnly() ? "" : `<button class="btn" type="button" data-renew>${icon("refresh")}Renew certificate…</button>`}<span class="hint">Saves <code>cuttle-rd-gateway.crt</code>. On ${thisMachine()}: <code>cuttle rd-gateway export</code>.</span></div>
+    </div></section>`;
+}
+function rdGuide(m) {
+  const name = m.rd.names[0];
+  const viaEdge = !rdListener(m).state;
+  const hostsLine = viaEdge ? `<pre class="code"># On the edge machine, whose forward listens on loopback:
+127.0.0.1 ${esc(name)}
+# On other machines, the address of the edge's LAN forward:
+&lt;forward address&gt; ${esc(name)}</pre>` : `<pre class="code">${esc(splitHostPort(m.rd.listen).host)} ${esc(name)}</pre>`;
+  const winFirst = isWin();
+  const tab = (v, label, on) => `<label><input type="radio" name="guide-client" value="${v}"${on ? " checked" : ""}><span>${label}</span></label>`;
+  return `<section class="section" id="clients" aria-labelledby="guide-h"><div class="section-head"><h2 id="guide-h">Client setup</h2><p>Once per client machine, then once per PC in the client.</p></div>
+    <div class="panel guide">
+      <div class="seg sm guide-tabs" role="radiogroup" aria-label="Client">${winFirst ? tab("mstsc", "mstsc on Windows", true) + tab("mac", "Windows App on macOS", false) : tab("mac", "Windows App on macOS", true) + tab("mstsc", "mstsc on Windows", false)}</div>
+      <ol class="steps">
+        <li><b>Map the gateway name</b><div><span>Add a hosts entry as an administrator, in <code class="g-mac">/etc/hosts</code><code class="g-win">C:\\Windows\\System32\\drivers\\etc\\hosts</code>. ${viaEdge ? "Clients reach this gateway through an edge instance's forward, so the name points to that edge:" : "Clients reach this gateway on its own listener:"}</span>${hostsLine}</div></li>
+        <li><b>Trust the certificate</b><div><span>Download it above and run <span class="g-mac">the macOS command</span><span class="g-win">the Windows command</span> under <a href="#rd-gateway/certificate">Install on each client</a>.</span></div></li>
+        <li class="g-mac"><b>Add the gateway in Windows App</b><div><span><span class="ui">Settings › Gateways › +</span>: gateway name <code>${esc(name)}</code>, credential <span class="ui">Use PC Credential</span>.</span><span>For each PC: <span class="ui">Edit › General › Gateway</span>: that gateway, and clear <span class="ui">Bypass for local addresses</span>. Name the PC by its fully qualified name, such as <code>pc1.internal.example</code>.</span></div></li>
+        <li class="g-win"><b>Set the gateway in mstsc</b><div><span><span class="ui">Show Options › Advanced › Settings</span>: <span class="ui">Use these RD Gateway server settings</span>, server name <code>${esc(name)}</code>, logon method <span class="ui">Ask for password (NTLM)</span>.</span><span>Clear <span class="ui">Bypass RD Gateway server for local addresses</span>, and check <span class="ui">Use my RD Gateway credentials for the remote computer</span> for one prompt. Sign in as <code>.\\user</code> or <code>PC\\user</code>; the gateway accepts any credentials.</span>
+          <details class="disclosure"><summary>The same settings in an <code>.rdp</code> file</summary><div class="codebox"><pre class="code">gatewayhostname:s:${esc(name)}
+gatewayusagemethod:i:1
+gatewaycredentialssource:i:0
+gatewayprofileusagemethod:i:1
+promptcredentialonce:i:1</pre>${copyButton(`gatewayhostname:s:${name}\ngatewayusagemethod:i:1\ngatewaycredentialssource:i:0\ngatewayprofileusagemethod:i:1\npromptcredentialonce:i:1`, "the .rdp lines")}</div></details></div></li>
+        <li><b>Connect to a PC</b><div><span>Use the PC's fully qualified name or address. A refused PC reports <code>0x800759DA</code>; check its route with <a href="#rules?channel">Test a URL as a channel</a>.</span></div></li>
+      </ol></div></section>`;
+}
+function rdSettings(m) {
+  const rd = m.rd || { names: [] };
+  const on = !!m.rd || rdShowForm;
+  const ro = readOnly() ? " disabled" : "";
+  const portsMode = !rd.ports ? "default" : rd.ports.length ? "these" : "none";
+  return `<section class="section" id="settings" aria-labelledby="set-h"><div class="section-head"><h2 id="set-h">Settings</h2><p><code>[rd_gateway]</code> in the configuration file.</p></div>
+    <div id="rd-issues"></div>
+    <form class="settings-form panel panel-pad" id="rd-form" novalidate>
+    <fieldset class="fsec"${ro}><header><h2>On or off</h2><p>Whether this instance serves Remote Desktop clients.</p></header><div class="fields">
+      <div class="field" id="field-on"><label class="check"><input type="checkbox" id="f-on"${on ? " checked" : ""}><span>Turn on the RD Gateway</span><span class="hint">Turning it off refuses new sessions at once; open sessions continue. Rules with the RD Gateway action must change first.</span></label><div class="f-issues" id="on-issues"></div></div></div></fieldset>
+    <fieldset class="fsec rd-on"${ro}${on ? "" : " disabled"}><header><h2>Names</h2><p>Also the certificate's names.</p></header><div class="fields">
+      <div class="field" id="field-names"><label for="f-names">Names</label><textarea class="input list" id="f-names" rows="2" spellcheck="false" placeholder="rdg.internal.example" aria-describedby="f-names-hint names-issues">${esc(rd.names.join("\n"))}</textarea><div class="hint" id="f-names-hint">The DNS names clients type as their gateway. A hosts entry on each client maps the name to this machine or to the edge that forwards to it.</div><div class="f-issues" id="names-issues"></div></div></div></fieldset>
+    <fieldset class="fsec rd-on"${ro}${on ? "" : " disabled"}><header><h2>Listener</h2><p>Optional. Edges reach the gateway through a rule instead.</p></header><div class="fields">
+      <div class="field" id="field-rlisten"><label for="f-rlisten">Listener <span class="badge restart">Restart</span></label><input class="input mono" id="f-rlisten" value="${esc(rd.listen || "")}" placeholder="None: reached through rules only" autocomplete="off" spellcheck="false" aria-describedby="f-rlisten-hint rlisten-issues"><div class="hint" id="f-rlisten-hint">Applies at the next start. An <code>IP:port</code> of its own, for clients that reach ${thisMachine()} directly.</div><div class="f-issues" id="rlisten-issues"></div></div></div></fieldset>
+    <fieldset class="fsec rd-on"${ro}${on ? "" : " disabled"}><header><h2>Channels and keepalive</h2><p>Channels are decided by the <a href="#rules">rules</a>, like a <code>CONNECT</code> to the target PC.</p></header><div class="fields">
+      <div class="field choice ports-choice" id="field-rports"><span class="label" id="f-rports-l">Target ports for remote sessions</span>
+        <div class="rcards one" role="radiogroup" aria-labelledby="f-rports-l">
+          <label class="rcard"><input type="radio" name="rports" value="default"${portsMode === "default" ? " checked" : ""}><b>Default (3389)</b><span class="hint">The Remote Desktop port.</span></label>
+          <label class="rcard"><input type="radio" name="rports" value="these"${portsMode === "these" ? " checked" : ""}><b>These ports</b><span class="hint">Only the ports listed.</span></label>
+          <label class="rcard"><input type="radio" name="rports" value="none"${portsMode === "none" ? " checked" : ""}><b>No ports</b><span class="hint">Every remote channel is refused; local sessions still connect.</span></label></div>
+        <div class="choice-sub"><textarea class="input list" id="f-rports" rows="1" aria-label="Ports" placeholder="3389, 3390">${esc((rd.ports || []).join("\n"))}</textarea></div>
+        <div class="hint">Local sessions have no port limit, as local clients have none.</div><div class="f-issues" id="rports-issues"></div></div>
+      <div class="field" id="field-keepalive"><label for="f-keepalive">Keepalive</label><input class="input mono" id="f-keepalive" value="${esc(rd.keepalive || "")}" placeholder="1m, the default" autocomplete="off" spellcheck="false" aria-describedby="f-keepalive-hint keepalive-issues"><div class="hint" id="f-keepalive-hint">Sent on an idle session so that every hop keeps its connections open. Keep each hop's <code>proxy.idle_timeout</code> longer. <code>0s</code> turns it off.</div><div class="f-issues" id="keepalive-issues"></div></div>
+    </div></fieldset>
+    ${readOnly() ? "" : `<div class="form-foot"><button type="submit" class="btn primary">Review changes</button><button type="button" class="btn" id="rd-check">Check</button><span class="spacer"></span><span class="hint">Nothing is written until you apply the review.</span></div>`}
+    </form></section>`;
+}
+function screenRD(sub) {
+  const m = M();
+  const head = pageHead("RD Gateway", `A Remote Desktop gateway on ${thisMachine()}: clients sign in to it, and it opens each channel to a target PC through the rules. Each PC still asks for its own login.`,
+    m.rd ? `<a class="btn" href="#rd-gateway/clients">Client setup</a>` : "");
+  if (!m.rd) {
+    return head + `<div class="empty rd-off"><h3>The RD Gateway is off</h3><p>Turn it on to serve <code>mstsc</code> and Windows App on this instance: it runs TLS with a certificate of its own, accepts any credentials, and opens each channel through the rules. On an edge instance, a forward to the gateway's name is usually all you need.</p>
+      <div class="actions">${readOnly() ? "" : `<button class="btn primary" type="button" id="rd-turn-on">Turn on the RD Gateway</button>`}<a class="btn" href="#forwards">Open Forwards</a></div></div>` + (rdShowForm ? rdSettings(m) : "");
+  }
+  return head + rdStatusPanel(m) + rdSessions() + rdCertificate(m) + rdGuide(m) + rdSettings(m);
+}
+function rdDraft() {
+  if (!$("#f-on").checked) return null;
+  const d = { names: listVal($("#f-names").value) };
+  const l = $("#f-rlisten").value.trim(); if (l) d.listen = l;
+  const pm = $("input[name=rports]:checked").value;
+  if (pm === "these") d.ports = listVal($("#f-rports").value).map((x) => (/^\d+$/.test(x) ? Number(x) : x));
+  if (pm === "none") d.ports = [];
+  const k = $("#f-keepalive").value.trim(); if (k) d.keepalive = k;
+  return d;
+}
+function rdCheck(final) {
+  if (!document.getElementById("rd-form")) return { d: null, errs: [], warns: [] };
+  const m = M(), d = rdDraft(), errs = [], warns = [];
+  const set = (id, label, e, w) => { fieldMsgs(id, e, w); e.forEach((x) => errs.push([id, label, x])); };
+  if (!d) {
+    const users = rdRules(m);
+    const oe = users.map(([r]) => `rule ${r.name} uses action = "rd-gateway", which needs [rd_gateway]; change its action first`);
+    set("on", "Turn on the RD Gateway", oe, []);
+    return { d, errs, warns };
+  }
+  fieldMsgs("on", []);
+  const ne = [], nw = [];
+  if (!d.names.length) ne.push(final ? 'required; for example names = ["rdg.internal.example"]' : "");
+  const seen = new Set();
+  d.names.forEach((n) => {
+    if (isIP(n)) ne.push(`"${n}" is an IP address; names are DNS names, which a hosts entry can map to the edge`);
+    else if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(n)) ne.push(`"${n}": invalid authority`);
+    else if (n === "localhost" || !n.includes(".")) nw.push(`"${n}": clients may refuse a gateway name that is not fully qualified; use a DNS name that a hosts entry maps to the edge`);
+    if (seen.has(n)) ne.push(`duplicate name "${n}"`); seen.add(n);
+  });
+  set("names", "Names", ne.filter(Boolean), nw);
+  let le = [];
+  if (d.listen) {
+    const hp = splitHostPort(d.listen);
+    if (!hp.port || !isIP(hp.host)) le = [`"${d.listen}" is not an IP:port literal; host names are not allowed`];
+    else if (hp.host === "0.0.0.0") le = [`"${d.listen}" is a wildcard address; listen on explicit addresses only`];
+    else if (m.proxy.listen.includes(d.listen)) le = [`${d.listen} equals a proxy listener`];
+    else if (m.forwards.some((f) => f.listen === d.listen)) le = [`${d.listen} equals a forward's listener`];
+  }
+  set("rlisten", "Listener", le, []);
+  const pe = (d.ports || []).filter((p) => !(Number.isInteger(p) && p >= 1 && p <= 65535)).map((p) => `port ${p} is out of range 1-65535`);
+  set("rports", "Target ports", pe, []);
+  const ke = d.keepalive && !/^(\d+(ms|s|m|h))+$/.test(d.keepalive) ? [`"${d.keepalive}" is not a duration such as 1m or 30s`] : [];
+  set("keepalive", "Keepalive", ke, []);
+  if (!rdRules(m).length && !d.listen) warns.push("the RD Gateway is unreachable: it has no listener and no rule hands tunnels to it");
+  return { d, errs, warns };
+}
+function afterRD(sub) {
+  const m = M();
+  const turn = $("#rd-turn-on");
+  if (turn) turn.addEventListener("click", () => { rdShowForm = true; route(); const n = $("#f-names"); if (n) { n.focus(); n.scrollIntoView({ block: "center" }); } showSavebar("Unsaved changes to the RD Gateway", reviewRD, () => { rdShowForm = false; route(); }); });
+  const form = $("#rd-form");
+  if (form) {
+    const on = $("#f-on");
+    on.addEventListener("change", () => $$(".rd-on", form).forEach((fs) => { fs.disabled = !on.checked; }));
+    form.addEventListener("input", () => { if (!readOnly()) showSavebar("Unsaved changes to the RD Gateway", reviewRD, () => route()); clearTimeout(rdCheck.t); rdCheck.t = setTimeout(() => rdCheck(false), 400); });
+    form.addEventListener("change", () => { if (!readOnly()) showSavebar("Unsaved changes to the RD Gateway", reviewRD, () => route()); });
+    form.addEventListener("submit", (e) => { e.preventDefault(); reviewRD(); });
+    const chk = $("#rd-check"); if (chk) chk.addEventListener("click", () => { const r = rdCheck(true); $("#rd-issues").innerHTML = errorSummary(r.errs) || (r.warns.length ? `<div class="notices">${r.warns.map((w) => `<div class="notice warn">${icon("alert")}<span>${esc(w)}</span></div>`).join("")}</div>` : `<div class="notice">${icon("check")}<span>No errors.</span></div>`); });
+  }
+  $$("[data-renew]").forEach((b) => b.addEventListener("click", openRenew));
+  $$("[data-download]").forEach((b) => b.addEventListener("click", (e) => { e.preventDefault(); toast("ok", "Downloaded cuttle-rd-gateway.crt", ["The product serves GET /rd-gateway/certificate.pem to a signed-in session as this file."]); }));
+  if (sub) { const t = document.getElementById(sub); if (t) setTimeout(() => t.scrollIntoView({ block: "start" }), 0); }
+}
+function reviewRD() {
+  const r = rdCheck(true);
+  if (r.errs.length) { $("#rd-issues").innerHTML = errorSummary(r.errs); const s = $("#rd-issues .error-summary"); if (s) { s.scrollIntoView({ block: "center" }); s.focus(); } return; }
+  $("#rd-issues").innerHTML = "";
+  const m = M(), n = clone(m);
+  n.rd = r.d;
+  const summary = [];
+  if (!m.rd && n.rd) summary.push(`<code>[rd_gateway]</code> added: names ${n.rd.names.map((x) => `<code>${esc(x)}</code>`).join(", ")}`);
+  else if (m.rd && !n.rd) summary.push("<code>[rd_gateway]</code> removed: the RD Gateway turns off");
+  else ORDER.rd.forEach((k) => { const a = JSON.stringify(m.rd[k]), b = JSON.stringify(n.rd[k]); if (a !== b) summary.push(`<code>rd_gateway.${k}</code>: ${esc(m.rd[k] === undefined ? "default" : [].concat(m.rd[k]).join(", ") || "none")} → ${esc(n.rd[k] === undefined ? "default" : [].concat(n.rd[k]).join(", ") || "none")}`); });
+  const notices = r.warns.map((w) => ["warn", esc(w)]);
+  if (n.rd && m.rd && JSON.stringify(m.rd.names) !== JSON.stringify(n.rd.names)) notices.push(["warn", `The certificate keeps its names until you renew it; clients that use a new name refuse the gateway until then. Renewing means installing the new certificate on every client.`]);
+  if (!m.rd && n.rd) notices.push(["info", "cuttle creates the certificate for these names when it reloads; download it from this page afterwards."]);
+  openReview({ title: "Review: change the RD Gateway", next: n, summary, notices, back: () => {}, done: !m.rd ? "Saved and reloaded. The RD Gateway is on." : undefined });
+}
+function openRenew() {
+  const m = M();
+  const differs = protoState === "cert-names";
+  $("#renew-body").innerHTML = `<dl class="kv flush"><dt>Names</dt><dd>${m.rd.names.map((n) => `<code>${esc(n)}</code>`).join(", ")}</dd><dt>Valid</dt><dd>825 days from now</dd></dl>
+    <div class="notice warn">${icon("alert")}<div class="n-body"><strong>Every client must install the new certificate.</strong><span>Until a client installs it, that client refuses the gateway. Download it here afterwards and run the install command on each Windows PC and Mac.</span></div></div>
+    <ul><li>The reload applies <code>config.toml</code> as it is on disk, with any edit saved since the last reload. If the file has errors, the reload is refused and the current certificate stays in use.</li><li>Open sessions continue with the current certificate.</li></ul>
+    ${differs ? `<div class="notice">${icon("info")}<span>The file changed since cuttle loaded it; this reload applies that change too.</span></div>` : ""}`;
+  $("#renew-dialog").showModal();
+  $("#renew-dialog .btn.quiet").focus();
+}
+$("#renew-go").addEventListener("click", () => {
+  $("#renew-dialog").close();
+  certs[inst] = { cert: Object.assign(clone(cert), CERT_NEW, { names: M().rd.names.slice() }), state: "serving", error: "", renewed: true };
+  route();
+  toast("warn", "Certificate renewed and reloaded.", [`New SHA-256 <code>${fpGroups(cert.sha256).slice(0, 4).join(" ")} …</code>. Install it on every client.`]);
+  setTimeout(() => { const c = $("#certificate"); if (c) c.scrollIntoView({ block: "start" }); }, 0);
+});
+
+/* ---------------------------------------------------------- placeholders */
+function screenPlaceholder(title, lead, text) {
+  return pageHead(title, lead) + `<div class="empty"><h3>Unchanged by M6.4</h3><p>${text}</p></div>`;
+}
+
+/* ================================================================ router */
+function route() {
+  if (!certs[inst]) certs[inst] = { cert: clone(CERT_OK), state: "serving", error: "", renewed: false };
+  ({ cert, state: rdState, error: rdError, renewed } = certs[inst]);
+  const h = decodeURIComponent((location.hash || "#rd-gateway").slice(1));
+  const [path, query] = h.split("?");
+  const parts = path.split("/");
+  let html, after = null, navId = parts[0];
+  if (path !== "rd-gateway" && !path.startsWith("rd-gateway/")) rdShowForm = false;
+  hideSavebar();
+  if (path === "overview") html = screenOverview();
+  else if (path === "domains") { html = screenDomains(); after = afterDomains; }
+  else if (path === "live") html = screenLive();
+  else if (path === "rules") { if (query === "channel") testState = { input: "pc1.internal.example:3389", source: "remote", channel: true }; html = screenRules(); after = afterRules; }
+  else if (parts[0] === "rule") { html = screenRuleEdit(parts.slice(1).join("/")); after = () => afterRuleEdit(parts.slice(1).join("/")); navId = "rules"; }
+  else if (path === "rule-new") { html = screenRuleEdit(null, query); after = () => afterRuleEdit(null); navId = "rules"; }
+  else if (path === "forwards") { html = screenForwards(); after = afterForwards; }
+  else if (parts[0] === "rd-gateway") { html = screenRD(parts[1]); after = () => afterRD(parts[1]); }
+  else if (path === "upstreams") html = screenPlaceholder("Upstreams", "Proxies that carry the requests of <code>upstream:&lt;name&gt;</code> routes.", "The upstreams page of design 0009 D3.5. A forward's or a channel's upstream route uses it as a CONNECT does.");
+  else if (path === "interfaces") html = screenPlaceholder("Interfaces", "Interface definitions and the interfaces detected on this Mac.", "Forwards and channels follow the interface plans of their routes, as tunnels do.");
+  else if (path === "proxy") html = screenPlaceholder("Proxy", "How clients reach cuttle and what happens to requests that no rule matches.", "proxy.idle_timeout also closes an idle forward; keep it longer than the RD Gateway's keepalive on every hop.");
+  else if (path === "remote") html = screenPlaceholder("Remote clients", "Other machines that may use this instance.", "proxy.remote.sources also admits the clients of forwards and of the RD Gateway's listener, before any byte is read.");
+  else if (path === "general") html = screenPlaceholder("General", "Instance name, admin listener, statistics, and log level.", "Unchanged.");
+  else if (path === "account") html = screenPlaceholder("Account", "Password and sessions.", "Unchanged.");
+  else if (path === "advanced") html = screenPlaceholder("Advanced", "The configuration file as TOML text, and its previous version.", "Unchanged; [[forward]] and [rd_gateway] stay editable here.");
+  else { html = screenRD(); after = () => afterRD(); navId = "rd-gateway"; }
+  renderBanners(navId);
+  $("#page").innerHTML = html;
+  const title = ($("#page h1") || { textContent: "cuttle" }).textContent;
+  document.title = `${title} · cuttle (prototype)`;
+  $("#top-title").textContent = title;
+  $("#brand-name").textContent = M().name;
+  renderNav(navId);
+  const det = $(".topbar details"); if (det) det.open = false;
+  if (after) after();
+}
+window.addEventListener("hashchange", () => { route(); $("#main").focus({ preventScroll: true }); if (!location.hash.includes("/")) window.scrollTo(0, 0); });
+
+/* ========================================================= prototype bar */
+function applyState() {
+  models = { edge: clone(INITIAL.edge), gateway: clone(INITIAL.gateway) };
+  started = clone(STARTED);
+  restartKeys = { edge: [], gateway: [] };
+  certs = { gateway: { cert: clone(CERT_OK), state: "serving", error: "", renewed: false } }; rdShowForm = false;
+  testState = { input: "", source: "remote", channel: false };
+  if (protoState === "restart") {
+    models.edge.forwards = models.edge.forwards.filter((f) => f.name !== "ssh-build");
+    models.edge.forwards.push({ name: "rdg-alt", note: "Second loopback port for a test client", listen: "127.0.0.1:8443", target: "rdg.internal.example:443" });
+    models.gateway.rd.listen = "10.8.0.6:443";
+  }
+  if (protoState === "cert-soon") certs.gateway.cert = clone(CERT_SOON);
+  if (protoState === "cert-names") models.gateway.rd.names.push("rdg.office.example");
+  if (protoState === "unavailable") Object.assign(certs.gateway, { state: "unavailable", error: "Cannot load the certificate pair: key.pem is readable by its group (mode 0640); make it private with chmod 600" });
+  if (protoState === "empty") {
+    models.edge.forwards = []; started.edge.forwards = [];
+    models.gateway.rd = null; models.gateway.rules = models.gateway.rules.filter((r) => r.action !== "rd-gateway");
+  }
+  ["edge", "gateway"].forEach((k) => { disks[k] = encode(models[k]); });
+  restartKeys = { edge: computeRestart("edge"), gateway: computeRestart("gateway") };
+  route();
+}
+function computeRestart(k) { const keep = inst; inst = k; const r = restartFor(models[k]); inst = keep; return r; }
+$("#proto-state").addEventListener("change", (e) => { protoState = e.target.value; applyState(); });
+$("#proto-inst").addEventListener("change", (e) => { inst = e.target.value; route(); });
+$("#proto-os").addEventListener("change", (e) => { os = e.target.value; route(); });
+$("#proto-theme").addEventListener("change", (e) => { if (e.target.value) document.documentElement.dataset.theme = e.target.value; else delete document.documentElement.dataset.theme; });
+
+/* ================================================================= start */
+(function start() {
+  const p = new URLSearchParams(location.search);
+  if (p.get("inst")) { inst = p.get("inst"); $("#proto-inst").value = inst; }
+  if (p.get("state")) { protoState = p.get("state"); $("#proto-state").value = protoState; }
+  if (p.get("os")) { os = p.get("os"); $("#proto-os").value = os; }
+  if (p.get("theme")) { document.documentElement.dataset.theme = p.get("theme"); $("#proto-theme").value = p.get("theme"); }
+  applyState();
+  const open = p.get("open");
+  if (open === "forward-new") forwardEditor(null);
+  if (open === "forward-edit") forwardEditor("rdg");
+  if (open === "forward-errors") { forwardEditor(null); $("#f-fname").value = "RDG"; $("#f-listen").value = "0.0.0.0:443"; $("#f-target").value = "rdg.internal.example"; $("#fwd-form").requestSubmit(); }
+  if (open === "forward-review") { forwardEditor(null); $("#f-fname").value = "rdg-alt"; $("#f-listen").value = "127.0.0.1:8443"; $("#f-target").value = "rdg.internal.example:443"; $("#fwd-form").requestSubmit(); }
+  if (open === "renew") openRenew();
+  if (open === "rd-errors") { $("#f-names").value = "rdg.internal.example\n10.8.0.6\nrdg"; $("#f-keepalive").value = "1 minute"; reviewRD(); }
+  if (open === "test-channel") { const i = $("#rt-url"); i.value = p.get("q") || "pc1.internal.example:3389"; const c = $("#rt-channel"); if (c) c.checked = true; $("#rt-form").requestSubmit(); }
+  if (open === "test-url") { const i = $("#rt-url"); i.value = p.get("q") || "https://rdg.internal.example/"; $("#rt-form").requestSubmit(); }
+  if (open === "menu") { const d = $("details.menu-details"); if (d) d.open = true; }
+  if (open === "toast") toast("warn", "Saved and reloaded. Restart required.", ["<code>forward</code> applies at the next start: <code>brew services restart cuttle</code>"]);
+})();
+</script>
+</body>
+</html>
