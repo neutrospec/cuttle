@@ -44,18 +44,25 @@ A closed task becomes one line under Closed:
 ### TASK-0053 — M6.3 `rd-gateway` handoff
 
 - Milestone: M6.3 (design 0013)
-- Status: review
-- Iteration: 1/3
-- Workers: implementer on `t3/rd-gateway-rule-handoff`; fresh reviewer
+- Status: implement (review fix round)
+- Iteration: 2/3
+- Workers: implementer on `t3/rd-gateway-rule-handoff`; a fresh
+  reviewer re-checks the fixes
 - Base: `5c67116` and this entry
 - Candidate: `7edbbab` and `4ca1d99` (records of 0002, 0003, 0004,
   0005, 0006, and 0009), tree `10e334a`
 - Evidence: `scripts/gate t0`, `scripts/gate t1`, and
   `scripts/admin-check` pass on `10e334a` with go1.27.4 and Chrome
   158.0.8127.37; eight mutation proofs each fail their target test
-- Findings: none
-- Next action: reviewer — review the candidate against 0013 M6.3 and
-  RH1–RH6
+- Findings: the iteration 1 review returned the change: F1 (blocking:
+  the statistics `action` CHECK rejects `rd-gateway`, so every flush
+  rolls back from the first handoff on; the orchestrator decided a
+  schema step to `user_version` 2 that widens the CHECK) and F2 (major:
+  the stats filter rejects `rd-gateway`, so the Overview fails); F3
+  (minor, a test of the remote class through a forward handoff), F4 and
+  F6 (nits) are folded in; F5 goes to OI-0006
+- Next action: implementer — fix F1–F4 and F6 with tests and the
+  0013 and 0005 record changes
 
 ### TASK-0054 — M6.4 admin pages and the RD Gateway guide
 
