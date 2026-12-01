@@ -21,6 +21,9 @@ const (
 	OutcomesTotal            = "outcomes_total"
 	BytesTotal               = "bytes_total"
 	UpstreamOutcomesTotal    = "upstream_outcomes_total"
+	// ForwardsActive counts the open connections accepted on forward
+	// listeners (design 0013 D13).
+	ForwardsActive = "forwards_active"
 	// DecisionLookupsTotal counts decision lookups by result: ok,
 	// not_found, no_address, timeout, error, or canceled (design 0010
 	// D10).

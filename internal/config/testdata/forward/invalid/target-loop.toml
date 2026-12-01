@@ -1,0 +1,15 @@
+# want: 10 forward[1].target: 127.0.0.1:8443 is this instance's forward listener 127.0.0.1:8443, which would loop
+# want: 15 forward[2].target: localhost:8443 is this instance's forward listener 127.0.0.1:8443, which would loop
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[forward]]
+name = "self"
+listen = "127.0.0.1:8443"
+target = "127.0.0.1:8443"
+
+[[forward]]
+name = "other"
+listen = "127.0.0.1:8444"
+target = "localhost:8443"

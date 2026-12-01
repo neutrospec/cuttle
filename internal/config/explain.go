@@ -53,6 +53,9 @@ type Explanation struct {
 	// MatchedAddr is the first address that matched the deciding rule's
 	// address condition, inside MatchedPrefix; invalid otherwise.
 	MatchedAddr netip.Addr
+	// Forward is the name of the forward whose target is explained, or ""
+	// (design 0013 D13).
+	Forward string
 }
 
 // AddressVerdict is the destination address check of a direct route. For
@@ -162,6 +165,43 @@ func ExplainLookup(ctx context.Context, cfg *Config, target string, source polic
 	if err != nil {
 		return Explanation{}, err
 	}
+	return explain(cfg, t, kind, source, lookupInput(ctx, t, lookup)), nil
+}
+
+// ExplainForward explains forward f's target as the proxy decides a
+// connection to its listener from a client of class source: a CONNECT to
+// the target with kind forward, which has no port policy (design 0013
+// D2, D13). addrs are as for Explain.
+func ExplainForward(cfg *Config, f Forward, source policy.SourceClass, addrs []netip.Addr) (Explanation, error) {
+	t, err := authority.ParseConnect(f.Target)
+	if err != nil {
+		return Explanation{}, err
+	}
+	in := explainInput{}
+	if len(addrs) > 0 && !t.IsIP() {
+		in = explainInput{addrs: addrs, given: true}
+	}
+	e := explain(cfg, t, policy.KindForward, source, in)
+	e.Forward = f.Name
+	return e, nil
+}
+
+// ExplainForwardLookup is ExplainForward with the addresses of one lookup
+// of a name target through lookup, as ExplainLookup.
+func ExplainForwardLookup(ctx context.Context, cfg *Config, f Forward, source policy.SourceClass,
+	lookup func(ctx context.Context, host string) ([]netip.Addr, error)) (Explanation, error) {
+	t, err := authority.ParseConnect(f.Target)
+	if err != nil {
+		return Explanation{}, err
+	}
+	e := explain(cfg, t, policy.KindForward, source, lookupInput(ctx, t, lookup))
+	e.Forward = f.Name
+	return e, nil
+}
+
+// lookupInput looks a name target up once through lookup; an IP literal
+// is not looked up.
+func lookupInput(ctx context.Context, t authority.Authority, lookup func(ctx context.Context, host string) ([]netip.Addr, error)) explainInput {
 	in := explainInput{}
 	if !t.IsIP() {
 		in.lookedUp = true
@@ -173,7 +213,7 @@ func ExplainLookup(ctx context.Context, cfg *Config, target string, source polic
 			in.addrs = nil
 		}
 	}
-	return explain(cfg, t, kind, source, in), nil
+	return in
 }
 
 // explainInput holds the addresses an explanation decides with.
@@ -423,8 +463,13 @@ func (e Explanation) AddressText() string {
 	return "checked after resolution; allows " + joinAnd(v.Classes) + " addresses"
 }
 
-// TargetText is the target line: the normalized target, its kind, and the
-// client class.
+// TargetText is the target line: the normalized target, its kind, with
+// the forward's name for a forward (design 0013 D13), and the client
+// class.
 func (e Explanation) TargetText() string {
-	return fmt.Sprintf("%s (%s, %s client)", e.Target, e.Kind, e.Source)
+	kind := e.Kind.String()
+	if e.Forward != "" {
+		kind += " " + e.Forward
+	}
+	return fmt.Sprintf("%s (%s, %s client)", e.Target, kind, e.Source)
 }

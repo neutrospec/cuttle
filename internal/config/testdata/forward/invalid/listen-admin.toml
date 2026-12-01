@@ -1,0 +1,12 @@
+# want: 11 forward[1].listen: 127.0.0.1:3129 equals admin.listen
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[admin]
+listen = "127.0.0.1:3129"
+
+[[forward]]
+name = "rdg"
+listen = "127.0.0.1:3129"
+target = "rdg.internal.example:443"

@@ -57,6 +57,12 @@ name = "wifi"
 device = "en0"
 kind = "wifi"
 
+[[forward]]
+target = 'RDG.internal.example:443'
+note = "RD Gateway \"edge\" forward"
+listen = "127.0.0.1:18443"
+name = "rdg"
+
 # An unnamed rule gets rule-1, which the canonical form writes.
 [[rule]]
 domains = [

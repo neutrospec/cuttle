@@ -1,0 +1,9 @@
+# want: 8 forward[1].listen: "localhost:8443" is not an IP:port literal; host names are not allowed
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[forward]]
+name = "rdg"
+listen = "localhost:8443"
+target = "rdg.internal.example:443"

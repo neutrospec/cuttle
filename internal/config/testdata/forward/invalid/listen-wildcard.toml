@@ -1,0 +1,18 @@
+# want: 12 forward[1].listen: "0.0.0.0:8443" is a wildcard address; listen on explicit addresses only
+# want: 17 forward[2].listen: "[::]:8443" is a wildcard address
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[proxy.remote]
+sources = ["192.0.2.0/24"]
+
+[[forward]]
+name = "rdg"
+listen = "0.0.0.0:8443"
+target = "rdg.internal.example:443"
+
+[[forward]]
+name = "rdg6"
+listen = "[::]:8443"
+target = "rdg.internal.example:443"

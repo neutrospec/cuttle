@@ -1,0 +1,10 @@
+# want: 10 forward[1].sources: unknown key
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[forward]]
+name = "rdg"
+listen = "127.0.0.1:8443"
+target = "rdg.internal.example:443"
+sources = ["192.0.2.0/24"]

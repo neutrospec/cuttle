@@ -35,6 +35,9 @@ type Config struct {
 	// Interfaces are the [[interface]] definitions in file order (design
 	// 0008 D2).
 	Interfaces []Interface
+	// Forwards are the [[forward]] entries in file order (design 0013
+	// D2, D12).
+	Forwards []Forward
 
 	// SHA256 is the hex digest of the file content.
 	SHA256 string
@@ -119,6 +122,56 @@ type Interface struct {
 	Kind   string           // wired, wifi, cellular, or "" when unset
 }
 
+// Forward is one [[forward]] entry (design 0013 D2, D12): a listener
+// whose every accepted connection becomes one byte stream to Target,
+// routed as a CONNECT to it would be.
+type Forward struct {
+	Name string
+	// Note is the optional note, which changes no behavior (design 0009
+	// D6).
+	Note string
+	// Listen is the listener's address; it applies at the next start.
+	Listen netip.AddrPort
+	// Target is the destination as a normalized authority, host:port
+	// (design 0002 D3).
+	Target string
+}
+
+// Class returns the source class of the forward's listener: local for a
+// loopback listener and remote otherwise. It is the class that
+// `cuttle explain --forward` and the validator's block warning assume;
+// the proxy classifies each accepted connection by its peer (design 0013
+// D2, D12, D13).
+func (f Forward) Class() policy.SourceClass {
+	if f.Listen.Addr().IsLoopback() {
+		return policy.SourceLocal
+	}
+	return policy.SourceRemote
+}
+
+// Forward returns the named forward.
+func (c *Config) Forward(name string) (Forward, bool) {
+	for _, f := range c.Forwards {
+		if f.Name == name {
+			return f, true
+		}
+	}
+	return Forward{}, false
+}
+
+// ForwardAt returns the forward whose listener is at addr. A forward's
+// listener keeps its address until the next start, so a reload finds the
+// entry that serves it by that address; its name and target apply to the
+// next connection (design 0013 D12).
+func (c *Config) ForwardAt(addr netip.AddrPort) (Forward, bool) {
+	for _, f := range c.Forwards {
+		if f.Listen == addr {
+			return f, true
+		}
+	}
+	return Forward{}, false
+}
+
 // Def returns the definition for the interface monitor.
 func (i Interface) Def() iface.Def {
 	k, _ := iface.ParseKind(i.Kind)
@@ -173,8 +226,9 @@ func (c *Config) PolicySettings() policy.Settings {
 }
 
 // RestartRequired lists the restart-only keys whose values in next differ
-// from the running ones (design 0004 D3, D6 step 5): proxy.listen and
-// admin.listen.
+// from the running ones (design 0004 D3, D6 step 5): proxy.listen,
+// admin.listen, and forward when the set of forward listeners differs
+// (design 0013 D12).
 func RestartRequired(running, next *Config) []string {
 	out := []string{}
 	if !slices.Equal(running.Proxy.Listen, next.Proxy.Listen) {
@@ -183,7 +237,20 @@ func RestartRequired(running, next *Config) []string {
 	if running.Admin.Listen != next.Admin.Listen {
 		out = append(out, "admin.listen")
 	}
+	if !slices.Equal(forwardListens(running), forwardListens(next)) {
+		out = append(out, "forward")
+	}
 	return out
+}
+
+// forwardListens returns the set of forward listener addresses, sorted.
+func forwardListens(c *Config) []netip.AddrPort {
+	out := make([]netip.AddrPort, len(c.Forwards))
+	for i, f := range c.Forwards {
+		out[i] = f.Listen
+	}
+	slices.SortFunc(out, func(a, b netip.AddrPort) int { return a.Compare(b) })
+	return slices.Compact(out)
 }
 
 // Upstream returns the named upstream.

@@ -105,16 +105,19 @@ func (a *addrFlags) Set(s string) error {
 	return nil
 }
 
-const explainUsage = "usage: cuttle explain [--config PATH] [--remote] [--address IP]... [--resolve] TARGET"
+const explainUsage = "usage: cuttle explain [--config PATH] [--remote] [--address IP]... [--resolve] TARGET\n" +
+	"       cuttle explain [--config PATH] [--remote] [--address IP]... [--resolve] --forward NAME"
 
 // explainNetwork is the Network of cuttle explain --resolve: the system
 // resolver, which cuttle serve uses too. Tests replace it, so that they
 // use no real DNS (design 0007 D3).
 var explainNetwork netx.Network = netx.System{}
 
-// cmdExplain prints how the configuration routes a target. Where p has no
-// interface selection, no list can be in force, so its interfaces line is
-// always system routing (design 0011 D9).
+// cmdExplain prints how the configuration routes a target, or with
+// --forward the target of a forward for its listener's class, which
+// --remote overrides (design 0013 D13). Where p has no interface
+// selection, no list can be in force, so its interfaces line is always
+// system routing (design 0011 D9).
 func cmdExplain(p sysx.Platform, args []string, lookup env, stdout, stderr io.Writer) int {
 	fl := newFlags("explain", stderr)
 	cfgFlag := fl.String("config", "", "configuration file `PATH`")
@@ -122,23 +125,26 @@ func cmdExplain(p sysx.Platform, args []string, lookup env, stdout, stderr io.Wr
 	var addrs addrFlags
 	fl.Var(&addrs, "address", "an address of the target, `IP`, given without DNS; repeatable")
 	resolve := fl.Bool("resolve", false, "look the target up once through the system resolver; never connects")
-	if fl.Parse(args) != nil || fl.NArg() != 1 {
+	forward := fl.String("forward", "", "explain the target of the forward named `NAME`")
+	if fl.Parse(args) != nil || (*forward == "") != (fl.NArg() == 1) || fl.NArg() > 1 {
 		fmt.Fprintln(stderr, explainUsage)
 		return exitUsage
 	}
-	t, _, err := config.ParseTarget(fl.Arg(0))
-	if err != nil {
-		fmt.Fprintf(stderr, "cuttle: %v\n", err)
-		return exitUsage
-	}
-	// The addresses of a name, given or looked up (design 0010 D9).
-	switch {
-	case len(addrs) > 0 && *resolve:
+	if len(addrs) > 0 && *resolve {
 		fmt.Fprintln(stderr, "cuttle: --address and --resolve exclude each other")
 		return exitUsage
-	case (len(addrs) > 0 || *resolve) && t.IsIP():
-		fmt.Fprintln(stderr, "cuttle: --address and --resolve apply to a name, not to an IP-literal target")
-		return exitUsage
+	}
+	if *forward == "" {
+		t, _, err := config.ParseTarget(fl.Arg(0))
+		if err != nil {
+			fmt.Fprintf(stderr, "cuttle: %v\n", err)
+			return exitUsage
+		}
+		// The addresses of a name, given or looked up (design 0010 D9).
+		if (len(addrs) > 0 || *resolve) && t.IsIP() {
+			fmt.Fprintln(stderr, "cuttle: --address and --resolve apply to a name, not to an IP-literal target")
+			return exitUsage
+		}
 	}
 	path, err := configPath(*cfgFlag, lookup)
 	if err != nil {
@@ -160,15 +166,37 @@ func cmdExplain(p sysx.Platform, args []string, lookup env, stdout, stderr io.Wr
 	if *remote {
 		src = policy.SourceRemote
 	}
+	var fwd config.Forward
+	if *forward != "" {
+		var ok bool
+		if fwd, ok = cfg.Forward(*forward); !ok {
+			fmt.Fprintf(stderr, "cuttle: %s has no forward named %q\n", path, *forward)
+			return exitFailure
+		}
+		if !*remote {
+			src = fwd.Class()
+		}
+		if t, _, _ := config.ParseTarget(fwd.Target); (len(addrs) > 0 || *resolve) && t.IsIP() {
+			fmt.Fprintln(stderr, "cuttle: --address and --resolve apply to a name, not to an IP-literal target")
+			return exitUsage
+		}
+	}
 	// The same explanation as the admin's Test a URL (design 0009 D8). The
 	// lookup of --resolve goes through the Network that cuttle serve uses,
 	// bounded by proxy.connect_timeout (design 0010 D9).
 	var e config.Explanation
-	if *resolve {
+	switch {
+	case *forward != "" && *resolve:
+		ctx, cancel := context.WithTimeout(context.Background(), cfg.Proxy.ConnectTimeout)
+		defer cancel()
+		e, err = config.ExplainForwardLookup(ctx, cfg, fwd, src, explainNetwork.LookupNetIP)
+	case *forward != "":
+		e, err = config.ExplainForward(cfg, fwd, src, addrs)
+	case *resolve:
 		ctx, cancel := context.WithTimeout(context.Background(), cfg.Proxy.ConnectTimeout)
 		defer cancel()
 		e, err = config.ExplainLookup(ctx, cfg, fl.Arg(0), src, explainNetwork.LookupNetIP)
-	} else {
+	default:
 		e, err = config.Explain(cfg, fl.Arg(0), src, addrs)
 	}
 	if err != nil {

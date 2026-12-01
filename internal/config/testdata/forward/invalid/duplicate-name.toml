@@ -1,0 +1,14 @@
+# want: 12 forward[2].name: duplicate forward name "rdg"
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[forward]]
+name = "rdg"
+listen = "127.0.0.1:8443"
+target = "rdg.internal.example:443"
+
+[[forward]]
+name = "rdg"
+listen = "127.0.0.1:8444"
+target = "ssh.internal.example:22"

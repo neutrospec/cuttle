@@ -153,7 +153,10 @@ type Status struct {
 	// order with their state; it is empty without definitions and never
 	// holds a MAC address (design 0008 D15).
 	Interfaces []Interface `json:"interfaces"`
-	Config     Config      `json:"config"`
+	// Forwards lists the forward listeners the instance started with
+	// (design 0013 D13).
+	Forwards []Forward `json:"forwards"`
+	Config   Config    `json:"config"`
 	// Counters holds every live counter by key, such as
 	// bytes_total{action="direct",direction="up"} (design 0002 D7).
 	Counters map[string]int64 `json:"counters"`
@@ -195,6 +198,20 @@ type Listener struct {
 	State   string    `json:"state"` // bound or retrying
 	Error   string    `json:"error,omitempty"`
 	Since   time.Time `json:"since"`
+}
+
+// Forward is one forward listener (design 0013 D13): the name and target
+// of the entry in effect for its address, and the listener's state.
+type Forward struct {
+	Name   string `json:"name"`
+	Listen string `json:"listen"`
+	Target string `json:"target"`
+	// State is bound, retrying, or removed for a listener whose entry a
+	// reload removed, which closes new connections until the next start.
+	State  string    `json:"state"`
+	Error  string    `json:"error,omitempty"`
+	Since  time.Time `json:"since"`
+	Active int64     `json:"active"`
 }
 
 // Upstream is one upstream's reachability (design 0003 D8).
@@ -247,8 +264,11 @@ type Config struct {
 
 // Tunnel is one active tunnel or upgraded connection (design 0002 D7).
 type Tunnel struct {
-	Target   string `json:"target"`
-	Kind     string `json:"kind"` // connect, or upgrade after a 101
+	Target string `json:"target"`
+	// Kind is connect, forward (design 0013 D13), or upgrade after a 101.
+	Kind string `json:"kind"`
+	// Forward is the forward's name for kind forward.
+	Forward  string `json:"forward,omitempty"`
 	Action   string `json:"action"`
 	Upstream string `json:"upstream,omitempty"`
 	Source   string `json:"source"`

@@ -174,6 +174,9 @@ type validator struct {
 	// proxy.interface_recheck_max, so that its warning is never about
 	// the default (design 0012 D11).
 	recheckMaxSet bool
+	// forwardIdx holds, for each entry of Config.Forwards, its index in
+	// the array as written.
+	forwardIdx []int
 }
 
 // patternIdx holds the written indexes of a rule's accepted hosts,
@@ -482,7 +485,7 @@ func (v *validator) cidrs(m map[string]any, base, key string) []prefixElem {
 
 func (v *validator) config(raw map[string]any) *Config {
 	c := &Config{}
-	v.known(raw, "", "name", "proxy", "upstream", "rule", "admin", "stats", "log", "interface")
+	v.known(raw, "", "name", "proxy", "upstream", "rule", "admin", "stats", "log", "interface", "forward")
 	v.interfaces(raw, c)
 
 	if name, ok := v.str(raw, "", "name"); ok {
@@ -556,6 +559,7 @@ func (v *validator) config(raw map[string]any) *Config {
 	v.proxy(raw, c, upstreamNames)
 	v.rules(raw, c, upstreamNames)
 	v.admin(raw, c)
+	v.forwards(raw, c)
 
 	c.Stats = Stats{RetentionDays: 30, MaxHostsPerHour: 1000}
 	if sm, ok := v.table(raw, "", "stats"); ok {
@@ -884,6 +888,7 @@ func (v *validator) crossChecks(c *Config) {
 	v.ruleWarnings(c)
 	v.remotePrivateWarnings(c)
 	v.interfaceWarnings(c)
+	v.forwardWarnings(c)
 
 	// Upstreams that no action uses.
 	used := map[string]bool{}
@@ -1464,5 +1469,131 @@ func (v *validator) interfaceWarnings(c *Config) {
 	// cap gets no warning about a key it does not have.
 	if anyList && v.recheckMaxSet && c.Proxy.InterfaceDemotion > 0 && c.Proxy.InterfaceRecheckMax < c.Proxy.InterfaceDemotion {
 		v.warnf("proxy.interface_recheck_max", "is below proxy.interface_demotion, which is used as the cap instead")
+	}
+}
+
+// forwards reads the [[forward]] entries (design 0013 D2, D12). It runs
+// after proxy and admin, whose listeners a forward's listener must not
+// equal.
+func (v *validator) forwards(raw map[string]any, c *Config) {
+	names := map[string]bool{}
+	for _, te := range v.tables(raw, "forward") {
+		fm := te.m
+		base := elem("forward", te.i)
+		v.known(fm, base, "name", "listen", "target", "note")
+		v.note(fm, base)
+		f := Forward{}
+		if name, ok := v.str(fm, base, "name"); ok {
+			switch {
+			case !upstreamNameRe.MatchString(name):
+				v.errf(sub(base, "name"), "%q does not match ^[a-z][a-z0-9-]{0,31}$", name)
+			case name == NewPageName:
+				v.errf(sub(base, "name"), "%q "+newNameMsg, name)
+			case names[name]:
+				v.errf(sub(base, "name"), "duplicate forward name %q", name)
+			default:
+				f.Name = name
+				names[name] = true
+			}
+		} else if _, present := fm["name"]; !present {
+			v.errf(sub(base, "name"), "required")
+		}
+		if note, ok := fm["note"].(string); ok {
+			f.Note = note
+		}
+		if s, ok := v.str(fm, base, "listen"); ok {
+			f.Listen = v.forwardListen(c, s, sub(base, "listen"))
+		} else if _, present := fm["listen"]; !present {
+			v.errf(sub(base, "listen"), "required; for example listen = \"127.0.0.1:8443\"")
+		}
+		if s, ok := v.str(fm, base, "target"); ok {
+			if a, err := authority.ParseConnect(s); err != nil {
+				v.errf(sub(base, "target"), "%q is not host:port (%s)", s, err.(*authority.Error).Reason)
+			} else {
+				f.Target = a.String()
+			}
+		} else if _, present := fm["target"]; !present {
+			v.errf(sub(base, "target"), "required; for example target = \"rdg.internal.example:443\"")
+		}
+		c.Forwards = append(c.Forwards, f)
+		v.forwardIdx = append(v.forwardIdx, te.i)
+	}
+	// A target that names a forward listener of this instance by its IP
+	// literal, or by localhost with a loopback listener, would loop.
+	for i, f := range c.Forwards {
+		if f.Target == "" {
+			continue
+		}
+		a, err := authority.ParseConnect(f.Target)
+		if err != nil {
+			continue
+		}
+		for _, o := range c.Forwards {
+			if o.Listen.IsValid() && a.Port == o.Listen.Port() &&
+				((a.IsIP() && a.Addr == o.Listen.Addr()) || (a.Host == "localhost" && o.Listen.Addr().IsLoopback())) {
+				v.errf(sub(elem("forward", v.forwardIdx[i]), "target"), "%s is this instance's forward listener %s, which would loop", f.Target, o.Listen)
+				break
+			}
+		}
+	}
+}
+
+// forwardListen checks a forward's listen address at path (design 0013
+// D12): an IP:port literal as proxy.listen takes it, never a wildcard,
+// different from every proxy, admin, and earlier forward listener, and on
+// a non-loopback address only with proxy.remote.sources. It returns the
+// zero value when the address is refused.
+func (v *validator) forwardListen(c *Config, s, path string) netip.AddrPort {
+	ap, err := netip.ParseAddrPort(s)
+	switch {
+	case err != nil:
+		v.errf(path, "%q is not an IP:port literal; host names are not allowed", s)
+		return netip.AddrPort{}
+	case ap.Addr().Zone() != "":
+		v.errf(path, "%q has a zone; use an address without one", s)
+		return netip.AddrPort{}
+	case ap.Addr().Unmap().IsUnspecified():
+		v.errf(path, "%q is a wildcard address; listen on explicit addresses only", s)
+		return netip.AddrPort{}
+	case ap.Port() == 0:
+		v.errf(path, "%q needs a port 1-65535", s)
+		return netip.AddrPort{}
+	}
+	ap = unmapAP(ap)
+	switch {
+	case slices.Contains(c.Proxy.Listen, ap):
+		v.errf(path, "%s equals a proxy listener", ap)
+	case c.Admin.Listen.IsValid() && c.Admin.Listen == ap:
+		v.errf(path, "%s equals admin.listen", ap)
+	case slices.ContainsFunc(c.Forwards, func(f Forward) bool { return f.Listen == ap }):
+		v.errf(path, "%s equals another forward's listener", ap)
+	case !ap.Addr().IsLoopback() && len(c.Proxy.Remote.Sources) == 0:
+		v.errf(path, "non-loopback listener %s needs proxy.remote.sources", ap)
+	default:
+		return ap
+	}
+	return netip.AddrPort{}
+}
+
+// forwardWarnings reports each forward whose target the rules and the
+// default send to block for its listener's class, decided without a
+// lookup; a target that reaches an address rule first gets no warning
+// (design 0013 D12).
+func (v *validator) forwardWarnings(c *Config) {
+	p := policy.New(c.PolicySettings())
+	for i, f := range c.Forwards {
+		if f.Target == "" || !f.Listen.IsValid() {
+			continue
+		}
+		t, err := authority.ParseConnect(f.Target)
+		if err != nil {
+			continue
+		}
+		d := p.Decide(t, policy.KindForward, f.Class(), nil)
+		if d.Looked || d.Action != policy.ActionBlock {
+			continue
+		}
+		v.warnf(sub(elem("forward", v.forwardIdx[i]), "target"),
+			"%s is blocked for a %s client of this listener (rule %s); every connection to it will be closed", f.Target, f.Class(), d.Rule)
 	}
 }

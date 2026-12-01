@@ -282,6 +282,34 @@ func (s *serveState) run(stderr io.Writer, listen func(network, address string) 
 		}
 		listeners = append(listeners, l)
 	}
+	// The forward listeners follow the same rules (design 0013 D2).
+	var forwards []proxy.ForwardListener
+	for _, f := range cfg.Forwards {
+		l, err := listen("tcp", f.Listen.String())
+		if err != nil {
+			if f.Listen.Addr().IsLoopback() {
+				for _, fl := range forwards {
+					if fl.Listener != nil {
+						fl.Listener.Close()
+					}
+				}
+				closeAll()
+				return fail("bind forward "+f.Name+" "+f.Listen.String(), err)
+			}
+			s.log.Warn("listener retrying", "address", f.Listen.String(), "error", err.Error(), "retry", retryInterval.String(),
+				"forward", f.Name)
+			forwards = append(forwards, proxy.ForwardListener{Name: f.Name, Listen: f.Listen, Err: err})
+			continue
+		}
+		forwards = append(forwards, proxy.ForwardListener{Name: f.Name, Listen: f.Listen, Listener: l})
+	}
+	closeForwards := func() {
+		for _, fl := range forwards {
+			if fl.Listener != nil {
+				fl.Listener.Close()
+			}
+		}
+	}
 	var network netx.Network = netx.System{}
 	if s.network != nil {
 		network = s.network
@@ -293,6 +321,7 @@ func (s *serveState) run(stderr io.Writer, listen func(network, address string) 
 		Timers:        s.timers,
 		Listeners:     listeners,
 		Retry:         retry,
+		Forwards:      forwards,
 		Bind:          listen,
 		RetryInterval: retryInterval,
 		Logger:        s.log,
@@ -302,6 +331,7 @@ func (s *serveState) run(stderr io.Writer, listen func(network, address string) 
 	selfDeps(&deps, s.selfAddrs, netx.InterfaceAddrs)
 	p, err := proxy.New(cfg, deps)
 	if err != nil {
+		closeForwards()
 		closeAll()
 		return fail("start", err)
 	}
@@ -535,6 +565,7 @@ func (s *serveState) Status() control.Status {
 		Admin:      adm,
 		Upstreams:  []control.Upstream{},
 		Interfaces: []control.Interface{},
+		Forwards:   []control.Forward{},
 		Config: control.Config{
 			Path: s.cfgPath, SHA256: cfg.SHA256, LoadedAt: loadedAt.UTC(),
 			RestartRequired: append([]string{}, rr...), LastReloadError: lastErr,
@@ -571,9 +602,14 @@ func (s *serveState) Status() control.Status {
 		ci.RechecksFailed = i.RechecksFailed
 		st.Interfaces = append(st.Interfaces, ci)
 	}
+	for _, f := range s.p.Forwards() {
+		st.Forwards = append(st.Forwards, control.Forward{Name: f.Name, Listen: f.Listen, Target: f.Target, State: f.State,
+			Error: f.Error, Since: f.Since.UTC(), Active: f.Active})
+	}
 	for _, t := range s.p.Tunnels() {
-		st.Tunnels = append(st.Tunnels, control.Tunnel{Target: t.Target, Kind: t.Kind, Action: t.Action, Upstream: t.Upstream,
-			Source: t.Source, Interface: t.Interface, AgeS: int64(now.Sub(t.Started) / time.Second), Up: t.Up, Down: t.Down})
+		st.Tunnels = append(st.Tunnels, control.Tunnel{Target: t.Target, Kind: t.Kind, Forward: t.Forward, Action: t.Action,
+			Upstream: t.Upstream, Source: t.Source, Interface: t.Interface, AgeS: int64(now.Sub(t.Started) / time.Second),
+			Up: t.Up, Down: t.Down})
 	}
 	if n, ok := sysx.OpenFileLimit(); ok {
 		st.RlimitNofile = n

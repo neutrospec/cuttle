@@ -28,6 +28,10 @@ var (
 		`# Upstream proxies. disclosure: "via" for another cuttle instance,`,
 		`# "none" for an egress proxy.`,
 	}
+	forwardComment = []string{
+		"# Forwards: each connection to listen goes to target, routed by the",
+		"# rules as a CONNECT to it.",
+	}
 	ruleComment = []string{"# Rules, tried in this order; the first match wins."}
 )
 
@@ -36,7 +40,8 @@ const maxLineWidth = 80
 
 // Encode writes d in the canonical form of design 0009 D6: the header
 // comment, name, [proxy], [proxy.remote], [admin], [stats], [log], then the
-// [[interface]], [[upstream]], and [[rule]] entries, each table with its
+// [[interface]], [[upstream]], [[forward]] (design 0013 D12), and [[rule]]
+// entries, each table with its
 // keys in schema order and only the keys d sets. A table without a set key
 // is left out, but every entry of an array of tables is written, even an
 // empty one, so that an incomplete draft still shows as an error rather
@@ -113,6 +118,22 @@ func (d *Doc) Encode() []byte {
 			e.strs("interfaces", u.Interfaces)
 			e.optBool("bind_private", u.BindPrivate)
 			e.optBool("failover_private", u.FailoverPrivate)
+		})
+		comment = nil
+	}
+	comment = forwardComment
+	for _, f := range d.Forwards {
+		e.entry(comment, "[[forward]]", func() {
+			if f.Name != "" {
+				e.str("name", f.Name)
+			}
+			if f.Listen != "" {
+				e.str("listen", f.Listen)
+			}
+			if f.Target != "" {
+				e.str("target", f.Target)
+			}
+			e.optStr("note", f.Note)
 		})
 		comment = nil
 	}

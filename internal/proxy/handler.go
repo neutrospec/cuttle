@@ -52,6 +52,9 @@ type exchange struct {
 	unclassified bool
 	kind         policy.Kind
 	snap         *snapshot
+	// forward is the name of the forward whose connection this is, for
+	// kind forward (design 0013 D2, D13).
+	forward string
 
 	target  string // normalized authority, empty when the target was refused
 	http    authority.HTTPTarget
@@ -91,6 +94,17 @@ type exchange struct {
 	// over (design 0008 D15). ifname is set before any byte is counted.
 	ifname  atomic.Pointer[string]
 	skipped atomic.Pointer[string]
+}
+
+// goneOutcome is the outcome of a decision whose context ended before its
+// route was established: a CONNECT or plain-HTTP client that left, or a
+// forward's connection that shutdown ended, since nothing is read from a
+// forward's client before the relay (design 0013 D2, Failure behavior).
+func (ex *exchange) goneOutcome() string {
+	if ex.kind == policy.KindForward {
+		return OutcomeShutdown
+	}
+	return OutcomeClientClosed
 }
 
 // ifaceName returns the exchange's interface field.
@@ -223,7 +237,10 @@ func (p *Proxy) decide(ctx context.Context, ex *exchange, t authority.Authority)
 		p.live.Add(1, stats.DecisionLookupsTotal, "result", ex.lookup)
 	}
 	if ex.lookup == netx.LookupCanceled {
-		ex.outcome, ex.detail = OutcomeClientClosed, "client left during the lookup"
+		ex.outcome, ex.detail = ex.goneOutcome(), "client left during the lookup"
+		if ex.kind == policy.KindForward {
+			ex.detail = "shutdown during the lookup"
+		}
 		p.finish(ex)
 		return false
 	}
@@ -317,7 +334,7 @@ func (p *Proxy) dialFailure(w http.ResponseWriter, ex *exchange, err error) {
 	}
 	ex.skipped.Store(&de.Skipped)
 	if de.ClientGone {
-		ex.outcome, ex.detail = OutcomeClientClosed, de.Detail
+		ex.outcome, ex.detail = ex.goneOutcome(), de.Detail
 		p.finish(ex)
 		return
 	}
@@ -426,9 +443,10 @@ func (p *Proxy) finish(ex *exchange) {
 		p.live.Add(1, stats.UpstreamOutcomesTotal, "upstream", ex.d.Upstream, "outcome", ex.outcome)
 	}
 	// Statistics record decisions with a host; malformed requests and
-	// refused targets have none (design 0005 D1).
+	// refused targets have none (design 0005 D1). Forwards count as
+	// connects (design 0013 D13).
 	if ex.decided {
-		p.rec.Complete(ex, ex.kind == policy.KindConnect, failedOutcomes[ex.outcome])
+		p.rec.Complete(ex, ex.kind == policy.KindConnect || ex.kind == policy.KindForward, failedOutcomes[ex.outcome])
 	}
 	if !ex.decided {
 		action = ""
@@ -438,12 +456,17 @@ func (p *Proxy) finish(ex *exchange) {
 		slog.String("client", ex.client),
 		slog.String("source", sourceLabel(ex)),
 		slog.String("kind", ex.kind.String()),
+	}
+	if ex.forward != "" {
+		attrs = append(attrs, slog.String("forward", ex.forward))
+	}
+	attrs = append(attrs,
 		slog.String("target", ex.target),
 		slog.String("rule", ex.d.Rule),
 		slog.String("action", action),
 		slog.String("upstream", ex.d.Upstream),
 		slog.String("interface", p.decisionInterface(ex)),
-	}
+	)
 	if s := ex.skippedField(); s != "" {
 		attrs = append(attrs, slog.String("skipped", s))
 	}

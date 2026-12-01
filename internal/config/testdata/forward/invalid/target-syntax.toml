@@ -1,0 +1,15 @@
+# want: 10 forward[1].target: "rdg.internal.example" is not host:port
+# want: 15 forward[2].target: "https://www.example.com/" is not host:port
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[forward]]
+name = "rdg"
+listen = "127.0.0.1:8443"
+target = "rdg.internal.example"
+
+[[forward]]
+name = "web"
+listen = "127.0.0.1:8444"
+target = "https://www.example.com/"

@@ -130,6 +130,29 @@ func TestPolicyTable(t *testing.T) {
 			t.Errorf("kind not carried")
 		}
 	}
+
+	// A forward's connection has no port policy, for remote clients too;
+	// the rest of the evaluation is a CONNECT's (design 0013 D2).
+	for _, c := range []struct {
+		target string
+		src    SourceClass
+		rule   string
+		route  string
+	}{
+		{"wiki.internal.example:22", SourceRemote, "restricted", "upstream:gateway"},
+		{"unmatched.example:3389", SourceRemote, "remote-default", "block"},
+		{"public.example:8443", SourceRemote, "remote-direct", "block"},
+		{"ports.example:22", SourceLocal, "ssh-only", "block"},
+		{"example.net:22", SourceLocal, "default", "direct"},
+	} {
+		d := p.Decide(mustConnect(t, c.target), KindForward, c.src, nil)
+		if d.Rule != c.rule || d.Route().String() != c.route || d.Kind != KindForward {
+			t.Errorf("forward %s %s: got %q %s kind %s", c.src, c.target, d.Rule, d.Route(), d.Kind)
+		}
+	}
+	if KindForward.String() != "forward" || KindConnect.String() != "connect" || KindHTTP.String() != "http" {
+		t.Errorf("kind names %s %s %s", KindForward, KindConnect, KindHTTP)
+	}
 }
 
 func TestParseRoute(t *testing.T) {

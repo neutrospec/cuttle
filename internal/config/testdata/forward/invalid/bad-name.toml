@@ -1,0 +1,9 @@
+# want: 7 forward[1].name: "RDG" does not match ^[a-z][a-z0-9-]{0,31}$
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[forward]]
+name = "RDG"
+listen = "127.0.0.1:8443"
+target = "rdg.internal.example:443"

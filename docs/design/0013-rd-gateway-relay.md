@@ -856,7 +856,7 @@ OUT connection's peer.
 | --- | --- |
 | `decisions_total` | `kind` gains `forward` and `channel` |
 | `bytes_total` | `action` gains `rd-gateway`; channels and forwards count like tunnels |
-| `forwards_active` | — |
+| `forwards_active` | —; open connections of forward listeners, from accept to close |
 | `rd_gateway_sessions_active` | — |
 | `rd_gateway_auth_total` | `result` = `ok`, `failed` |
 | `rd_gateway_session_errors_total` | `reason` = `pairing`, `protocol`, `setup_timeout` |
@@ -887,7 +887,11 @@ and starts another, as two hops would.
                "sessions_active": 1}
 ```
 
-`rd_gateway.state` is `off` without the table, `serving`, or
+Each entry of `forwards` is a listener the instance started with, under
+the name and target of the entry in effect for its address; its `state`
+is that of a proxy listener, or `removed` once a reload removed its
+entry, and an entry that a reload added has none until the next start
+(D12). `rd_gateway.state` is `off` without the table, `serving`, or
 `unavailable` with `error`; the listener's state is that of a proxy
 listener, or `none`. Entries of `tunnels` gain kinds `forward` and
 `channel`, with `forward` and `session` fields where they apply. The
@@ -1275,7 +1279,7 @@ type Forward struct {
     Name   string         // name
     Note   string         // note
     Listen netip.AddrPort // listen; restart only
-    Target string         // target, host:port as written
+    Target string         // target, the normalized host:port
 }
 
 type RDGateway struct {
@@ -1403,7 +1407,8 @@ func (s *CertStore) Load() (tls.Certificate, *x509.Certificate, error)
 func (s *CertStore) Create(names []string, now time.Time, rand io.Reader) error
 ```
 
-- `internal/proxy` gains the forward listeners (`forward.go`), the
+- `internal/proxy` gains the forward listeners (`tcpforward.go`, since
+  `forward.go` holds the plain-HTTP forwarding), the
   `rd-gateway` action and its handoff, and the opener that decides and
   dials channels with the exchange, decision line, accounting, and
   shutdown tracking that tunnels use (`rdgateway.go`). The synthetic

@@ -1,0 +1,8 @@
+# want: 6 forward[1].name: required
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[forward]]
+listen = "127.0.0.1:8443"
+target = "rdg.internal.example:443"

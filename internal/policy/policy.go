@@ -20,11 +20,18 @@ type Kind int
 const (
 	KindConnect Kind = iota
 	KindHTTP
+	// KindForward is a forward's connection, decided as a CONNECT to its
+	// target without a port policy: the operator named the port (design
+	// 0013 D2).
+	KindForward
 )
 
 func (k Kind) String() string {
-	if k == KindHTTP {
+	switch k {
+	case KindHTTP:
 		return "http"
+	case KindForward:
+		return "forward"
 	}
 	return "connect"
 }
@@ -219,10 +226,12 @@ func New(s Settings) *Policy {
 // with an address condition, it calls lookup once and keeps the result
 // for every later rule and for the dial (design 0010 D3, D5). A nil
 // lookup behaves as one that returns ErrNotResolved. For a given lookup
-// result the decision is deterministic.
+// result the decision is deterministic. proxy.remote.ports applies to
+// remote KindConnect and KindHTTP decisions; KindForward has no port
+// policy (design 0013 D2), and local sources have none.
 func (p *Policy) Decide(t authority.Authority, k Kind, s SourceClass, lookup Lookup) Decision {
 	d := Decision{Target: t, Kind: k, Source: s}
-	if s == SourceRemote && !slices.Contains(p.s.RemotePorts, t.Port) {
+	if s == SourceRemote && k != KindForward && !slices.Contains(p.s.RemotePorts, t.Port) {
 		d.Rule, d.Action = RulePort, ActionBlock
 		return d
 	}

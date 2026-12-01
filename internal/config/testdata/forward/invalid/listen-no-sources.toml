@@ -1,0 +1,9 @@
+# want: 8 forward[1].listen: non-loopback listener 192.0.2.20:443 needs proxy.remote.sources
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[forward]]
+name = "rdg-lan"
+listen = "192.0.2.20:443"
+target = "rdg.internal.example:443"

@@ -104,6 +104,20 @@ type Deps struct {
 	// Timers drives the debounce and safety re-reads of the interface
 	// table; nil means real timers. Tests inject a timer.
 	Timers iface.Timers
+	// Forwards are the listeners of the [[forward]] entries the instance
+	// started with, bound or to retry with Bind (design 0013 D2).
+	Forwards []ForwardListener
+}
+
+// ForwardListener is the listener of one [[forward]] entry at startup: a
+// bound listener, or the bind error of a non-loopback address that the
+// proxy retries every RetryInterval (design 0003 D9, 0013 D2).
+type ForwardListener struct {
+	Name   string         // the entry's name at startup, for logs
+	Listen netip.AddrPort // the configured address, which finds the entry
+	// Listener is the bound listener, or nil to retry with Deps.Bind.
+	Listener net.Listener
+	Err      error // the bind error while retrying
 }
 
 // RetryListener is a listener address that could not bind at startup.
@@ -120,6 +134,10 @@ type RetryListener struct {
 const (
 	ListenerBound    = "bound"
 	ListenerRetrying = "retrying"
+	// ListenerRemoved is a forward listener whose entry a reload removed;
+	// it closes each new connection until the next start (design 0013
+	// D12).
+	ListenerRemoved = "removed"
 )
 
 // ListenerStatus is one proxy listener for status displays.
@@ -161,6 +179,14 @@ type Proxy struct {
 	lmu       sync.Mutex
 	lstates   []*listenerState
 	listeners []netip.AddrPort
+	// fwds are the forward listeners, in the order of Deps.Forwards; their
+	// states are guarded by lmu (design 0013 D2).
+	fwds []*forwardListener
+	// fwdCtx ends the decisions and dials of forward connections at
+	// shutdown, which nothing read from their clients could end (design
+	// 0013 Failure behavior).
+	fwdCtx    context.Context
+	fwdCancel context.CancelFunc
 	serving   sync.WaitGroup
 	serveErr  error
 	done      chan struct{} // closed when shutdown starts
@@ -332,7 +358,8 @@ func New(cfg *config.Config, deps Deps) (*Proxy, error) {
 	if len(deps.Listeners)+len(deps.Retry) == 0 {
 		return nil, errors.New("proxy: no listeners")
 	}
-	if len(deps.Retry) > 0 && deps.Bind == nil {
+	retryForward := slices.ContainsFunc(deps.Forwards, func(f ForwardListener) bool { return f.Listener == nil })
+	if (len(deps.Retry) > 0 || retryForward) && deps.Bind == nil {
 		return nil, errors.New("proxy: Deps.Bind is required to retry listeners")
 	}
 	if deps.RetryInterval <= 0 {
@@ -371,6 +398,8 @@ func New(cfg *config.Config, deps Deps) (*Proxy, error) {
 	for _, l := range deps.Listeners {
 		p.addBoundLocked(l)
 	}
+	p.fwds = forwardListeners(deps.Forwards, time.Now())
+	p.fwdCtx, p.fwdCancel = context.WithCancel(context.Background())
 	ups := map[string]*upstream{}
 	for _, u := range cfg.Upstreams {
 		up, err := p.newUpstream(u)
@@ -730,12 +759,24 @@ func (p *Proxy) Live() *stats.Live { return p.live }
 // other than http.ErrServerClosed.
 func (p *Proxy) Serve() error {
 	p.lmu.Lock()
+	serveProxy := func(l net.Listener) {
+		p.addBoundLocked(l)
+		p.serveLocked(l)
+	}
 	for _, st := range p.lstates {
 		if st.ln != nil {
 			p.serveLocked(st.ln)
 		} else {
 			p.serving.Add(1)
-			go p.retry(st)
+			go p.retry(st, serveProxy)
+		}
+	}
+	for _, f := range p.fwds {
+		if f.st.ln != nil {
+			p.serveForwardLocked(f, f.st.ln)
+		} else {
+			p.serving.Add(1)
+			go p.retry(f.st, func(l net.Listener) { p.serveForwardLocked(f, l) }, "forward", f.name)
 		}
 	}
 	p.lmu.Unlock()
@@ -762,8 +803,10 @@ func (p *Proxy) serveLocked(l net.Listener) {
 }
 
 // retry binds a listener that failed at startup every RetryInterval until
-// it binds or shutdown starts, then serves it (design 0003 D9).
-func (p *Proxy) retry(st *listenerState) {
+// it binds or shutdown starts, then serves it with serve, called with lmu
+// held; attrs are added to its log lines, such as a forward's name
+// (design 0003 D9, 0013 D13).
+func (p *Proxy) retry(st *listenerState, serve func(net.Listener), attrs ...any) {
 	defer p.serving.Done()
 	tick := time.NewTicker(p.deps.RetryInterval)
 	defer tick.Stop()
@@ -778,7 +821,7 @@ func (p *Proxy) retry(st *listenerState) {
 		if err != nil {
 			st.err = err.Error()
 			p.lmu.Unlock()
-			p.log.Debug("listener still retrying", "address", st.addr, "error", err.Error())
+			p.log.Debug("listener still retrying", append([]any{"address", st.addr, "error", err.Error()}, attrs...)...)
 			continue
 		}
 		select {
@@ -789,10 +832,9 @@ func (p *Proxy) retry(st *listenerState) {
 		default:
 		}
 		st.state, st.err, st.since, st.ln = ListenerBound, "", time.Now(), l
-		p.addBoundLocked(l)
-		p.serveLocked(l)
+		serve(l)
 		p.lmu.Unlock()
-		p.log.Info("listener bound", "address", st.addr, "listener", l.Addr().String())
+		p.log.Info("listener bound", append([]any{"address", st.addr, "listener", l.Addr().String()}, attrs...)...)
 		return
 	}
 }
@@ -813,11 +855,17 @@ func (p *Proxy) ShutdownWithin(ctx context.Context, handlers time.Duration) erro
 	p.closing = true
 	p.mu.Unlock()
 	p.doneOnce.Do(func() { close(p.done) })
+	// Step 1: the forward listeners close with the proxy listeners (design
+	// 0013 Failure behavior).
+	p.closeForwardListeners()
 	err := p.srv.Shutdown(ctx)
 	if err != nil {
 		p.forced.Store(true)
 		p.srv.Close()
 	}
+	// Step 4: forward connections still deciding or dialing end with
+	// outcome shutdown, and every tracked connection closes.
+	p.fwdCancel()
 	p.mu.Lock()
 	ts := make([]tracked, 0, len(p.tunnels))
 	for t := range p.tunnels {
@@ -842,8 +890,10 @@ const MaxTunnelList = 500
 // TunnelStatus is one active tunnel or upgraded connection for status
 // displays (design 0002 D7, 0006 D4).
 type TunnelStatus struct {
-	Target   string // normalized authority
-	Kind     string // "connect", or "upgrade" for a connection upgraded after a 101
+	Target string // normalized authority
+	Kind   string // "connect", "forward" (design 0013 D13), or "upgrade" for a connection upgraded after a 101
+	// Forward is the forward's name for kind forward.
+	Forward  string
 	Action   string // direct or upstream
 	Upstream string
 	Source   string // local or remote

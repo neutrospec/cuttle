@@ -1,0 +1,46 @@
+# Forwards for local and remote clients, with notes; no warnings.
+name = "cuttle-edge"
+
+[proxy]
+listen = ["127.0.0.1:3128"]
+default = "direct"
+
+[proxy.remote]
+sources = ["192.0.2.30/32"]
+default = "upstream:gateway"
+
+[[upstream]]
+name = "gateway"
+address = "10.8.0.6:3128"
+disclosure = "via"
+
+[[forward]]
+name = "rdg"
+note = "Windows App on this machine"
+listen = "127.0.0.1:443"
+target = "RDG.Internal.Example:443"
+
+[[forward]]
+target = "rdg.internal.example:443"
+listen = "192.0.2.20:443"
+name = "rdg-lan"
+
+[[forward]]
+name = "ssh"
+listen = "[::1]:2222"
+target = "[2001:db8::22]:22"
+
+[[forward]]
+name = "addr"
+listen = "127.0.0.1:2223"
+target = "files.internal.example:445"
+
+[[rule]]
+name = "restricted"
+domains = ["internal.example"]
+action = "upstream:gateway"
+
+[[rule]]
+name = "by-address"
+resolved_cidrs = ["10.20.0.0/16"]
+action = "block"

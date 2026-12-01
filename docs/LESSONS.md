@@ -707,3 +707,25 @@ removes entries. Append new entries at the end, oldest first.
   X.Y.Z`, check every claim and every wrapped paragraph after each Edit,
   and only then stage, run `git write-tree`, and start the gates. Record
   the tree before and after the gate run to show that it did not change.
+
+### 2026-12-01 — implementer — decision lines of forwards that never close
+
+- Task: TASK-0051, proxy and binary tests of `[[forward]]` that wait for
+  a forward's decision line after the client is done.
+- Attempts: 3 failures of the same kind.
+- What failed: a forward's line, like a tunnel's, is written only when
+  both directions of the relay have ended. `TestForwardDirect` and
+  `TestForwardUpstream` timed out in `waitDecisions` because the TLS
+  helper read its response and returned without closing the client
+  connection. In `TestStatusForwards`, the mock destination wrote its
+  bytes and then waited for the test to end, so after the client
+  closed, cuttle half-closed toward it and the tunnel stayed open;
+  `testenv.Sandbox.Start`'s readiness probe of the forward port left
+  another such tunnel. Each time `waitLog` or `waitFor` ran into its
+  10 s limit.
+- What to do instead: close the client connection in every helper that
+  is done with it, give mock destinations an end, such as
+  `io.Copy(io.Discard, c)` followed by `Close`, so that the client's
+  close ends them, and start the binary on the proxy listener's address,
+  never on a forward's. Before waiting for a line, name which side
+  closes each direction.

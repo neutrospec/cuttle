@@ -224,31 +224,43 @@ var rewriteDropped = []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host"
 // check the hold, dial, write the head, read the answer, and either
 // establish the tunnel with exactly 200 or answer per D6.
 func (p *Proxy) connectUpstream(w http.ResponseWriter, r *http.Request, ex *exchange, u *upstream) {
+	head := connectHead(r, ex.snap.cfg.Name, u.cfg.Disclosure)
+	p.tunnelUpstream(r.Context(), w, ex, u, head, func(server net.Conn, early []byte) { p.establish(w, ex, server, early) })
+}
+
+// tunnelUpstream opens a CONNECT tunnel through upstream u for ex: check
+// the hold, dial, write head, read the answer, and either call established
+// with the connection and the bytes the upstream sent after its head, or
+// answer the failure on w per design 0003 D6. A forward's connection
+// passes a writer that discards the answer, so that its decision line
+// records what a CONNECT would have received (design 0013 D2). When ctx
+// ends during the exchange, the decision ends with ex.goneOutcome().
+func (p *Proxy) tunnelUpstream(ctx context.Context, w http.ResponseWriter, ex *exchange, u *upstream, head []byte,
+	established func(server net.Conn, early []byte)) {
 	probe, held := u.hold.admit()
 	if held != nil {
 		p.replyHeld(w, ex, held)
 		return
 	}
-	server, info, err := u.dialer.Dial(r.Context(), u.target)
+	server, info, err := u.dialer.Dial(ctx, u.target)
 	u.hold.done(probe, err)
 	if err != nil {
 		p.upstreamDialFailure(w, ex, err)
 		return
 	}
 	p.useConn(ex, server, info, true)
-	head := connectHead(r, ex.snap.cfg.Name, u.cfg.Disclosure)
 	br := bufio.NewReader(server)
 	server.SetDeadline(time.Now().Add(u.cfg.ResponseTimeout))
 	// A client that leaves while the upstream is silent ends the wait.
-	stop := context.AfterFunc(r.Context(), func() { server.SetDeadline(time.Unix(1, 0)) })
+	stop := context.AfterFunc(ctx, func() { server.SetDeadline(time.Unix(1, 0)) })
 	var res *http.Response
 	if _, err = server.Write(head); err == nil {
 		res, err = http.ReadResponse(br, &http.Request{Method: http.MethodConnect})
 	}
 	stop()
-	if r.Context().Err() != nil {
+	if ctx.Err() != nil {
 		server.Close()
-		ex.outcome = OutcomeClientClosed
+		ex.outcome = ex.goneOutcome()
 		p.finish(ex)
 		return
 	}
@@ -270,7 +282,20 @@ func (p *Proxy) connectUpstream(w http.ResponseWriter, r *http.Request, ex *exch
 		b, _ := br.Peek(n)
 		early = bytes.Clone(b)
 	}
-	p.establish(w, ex, server, early)
+	established(server, early)
+}
+
+// syntheticHead is the upstream CONNECT head of a decision that has no
+// client request to copy fields from, such as a forward's connection: the
+// request line and Host with the normalized target, and cuttle's Via
+// entry toward a via upstream, and nothing else, so a none upstream gets
+// no disclosure field and no User-Agent (design 0013 D2, D15).
+func syntheticHead(target, name, disclosure string) []byte {
+	b := "CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n"
+	if disclosure != config.DisclosureNone {
+		b += "Via: " + viaEntry(name) + "\r\n"
+	}
+	return []byte(b + "\r\n")
 }
 
 // connectHead writes the upstream CONNECT head from the client's request
@@ -331,7 +356,7 @@ func (p *Proxy) upstreamDialFailure(w http.ResponseWriter, ex *exchange, err err
 	}
 	ex.skipped.Store(&de.Skipped)
 	if de.ClientGone {
-		ex.outcome, ex.detail = OutcomeClientClosed, de.Detail
+		ex.outcome, ex.detail = ex.goneOutcome(), de.Detail
 		p.finish(ex)
 		return
 	}

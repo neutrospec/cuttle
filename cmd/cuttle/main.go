@@ -74,6 +74,10 @@ commands:
                                             (host:port, http://URL, or https://URL);
                                             --address gives the name's addresses,
                                             --resolve looks it up once
+  explain [--config PATH] [--remote] [--address IP]... [--resolve] --forward NAME
+                                            show how the configuration routes the
+                                            target of forward NAME for its
+                                            listener's clients
   paths [--json]                            print resolved paths
   status [--json]                           show the running service's listeners,
                                             upstreams, interfaces, counters, and

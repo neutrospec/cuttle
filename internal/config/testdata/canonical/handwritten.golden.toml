@@ -67,6 +67,14 @@ name = "egress"
 address = "203.0.113.20:3128"
 disclosure = "none"
 
+# Forwards: each connection to listen goes to target, routed by the
+# rules as a CONNECT to it.
+[[forward]]
+name = "rdg"
+listen = "127.0.0.1:18443"
+target = "RDG.internal.example:443"
+note = "RD Gateway \"edge\" forward"
+
 # Rules, tried in this order; the first match wins.
 [[rule]]
 name = "rule-1"

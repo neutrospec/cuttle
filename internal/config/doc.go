@@ -37,7 +37,9 @@ type Doc struct {
 	Log        DocLog
 	Interfaces []DocInterface
 	Upstreams  []DocUpstream
-	Rules      []DocRule
+	// Forwards are the [[forward]] entries (design 0013 D12).
+	Forwards []DocForward
+	Rules    []DocRule
 }
 
 // DocProxy is the [proxy] table of a Doc.
@@ -103,6 +105,14 @@ type DocUpstream struct {
 	// failover_private (design 0012 D2, D3).
 	BindPrivate     Opt[bool]
 	FailoverPrivate Opt[bool]
+}
+
+// DocForward is one [[forward]] entry of a Doc (design 0013 D12).
+type DocForward struct {
+	Name   string
+	Listen string
+	Target string
+	Note   Opt[string]
 }
 
 // DocRule is one [[rule]] entry of a Doc. Name is always written, even
@@ -203,6 +213,13 @@ func docOf(raw map[string]any) *Doc {
 		u.Disclosure, _ = m["disclosure"].(string)
 		d.Upstreams = append(d.Upstreams, u)
 	}
+	for _, m := range rawTables(raw, "forward") {
+		f := DocForward{Note: optStr(m, "note")}
+		f.Name, _ = m["name"].(string)
+		f.Listen, _ = m["listen"].(string)
+		f.Target, _ = m["target"].(string)
+		d.Forwards = append(d.Forwards, f)
+	}
 	for i, m := range rawTables(raw, "rule") {
 		r := DocRule{
 			Note:               optStr(m, "note"),
@@ -302,6 +319,7 @@ func (d *Doc) Clone() *Doc {
 	for i := range c.Upstreams {
 		c.Upstreams[i] = c.Upstreams[i].clone()
 	}
+	c.Forwards = slices.Clone(d.Forwards)
 	c.Rules = slices.Clone(d.Rules)
 	for i := range c.Rules {
 		c.Rules[i] = c.Rules[i].clone()

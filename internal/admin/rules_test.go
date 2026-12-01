@@ -531,12 +531,20 @@ func pageOf(path string) string {
 	return "general.save"
 }
 
+// formCoverageExempt lists the schema keys that no form controls yet: the
+// [[forward]] keys of design 0013 stage M6.1. They stay editable in the
+// Advanced editor and the canonical writer keeps them, so no form save
+// drops them; stage M6.4 adds their page and empties this list (design
+// 0013 D14).
+var formCoverageExempt = []string{"forward.listen", "forward.name", "forward.note", "forward.target"}
+
 // TestFormCoverage checks W17 and W22 of design 0009 (and OI-0006
 // AB-R9): every key of the 0004 D3 schema, note included, is controlled by
 // exactly one form field, on the page that the D4 table names, and no
 // field controls anything else. A choice controls its own key and the keys
 // of its options' sub-fields. The rule and upstream editors also render a
-// control for each of their fields.
+// control for each of their fields. The keys of formCoverageExempt are
+// schema keys that no field controls yet.
 func TestFormCoverage(t *testing.T) {
 	f := newFixture(t, true)
 	f.withExample()
@@ -576,7 +584,18 @@ func TestFormCoverage(t *testing.T) {
 			}
 		}
 	}
+	for _, key := range formCoverageExempt {
+		if !slices.Contains(paths, key) {
+			t.Errorf("exempt key %s is not a key of the schema", key)
+		}
+	}
 	for _, key := range paths {
+		if slices.Contains(formCoverageExempt, key) {
+			if c := controls[key]; len(c) != 0 {
+				t.Errorf("%s: controlled by %q; remove it from formCoverageExempt", key, c)
+			}
+			continue
+		}
 		if c := controls[key]; len(c) != 1 || !strings.HasPrefix(c[0], pageOf(key)+"/") {
 			t.Errorf("%s: controlled by %q, want one field of %s", key, c, pageOf(key))
 		}
@@ -892,5 +911,45 @@ func TestAdminEditorInterfaceLists(t *testing.T) {
 		if slot := body[strings.Index(body, `id="f-ifaces-issues"`):]; !strings.HasPrefix(slot, `id="f-ifaces-issues"><p class="err">`) {
 			t.Errorf("%s: an empty list: %s", c.path, mainText(body))
 		}
+	}
+}
+
+// TestFormSaveKeepsForwards checks the part of design 0013 D14 that
+// stage M6.1 owns: while no form controls the [[forward]] keys
+// (formCoverageExempt), a form save keeps every forward with its keys and
+// note, and the Advanced editor adds one, through review and apply.
+func TestFormSaveKeepsForwards(t *testing.T) {
+	p := newPipeline(t)
+	const fwd = `
+[[forward]]
+name = "rdg"
+listen = "127.0.0.1:18443"
+target = "rdg.internal.example:443"
+note = "Edge forward"
+`
+	p.write(exampleConfig + fwd)
+	forwards := func() []config.DocForward {
+		t.Helper()
+		d, _, r := config.DocOfFor([]byte(p.file()), "config.toml", sysx.Darwin)
+		if d == nil {
+			t.Fatalf("file has errors: %v", r.Err())
+		}
+		return d.Forwards
+	}
+	want := []config.DocForward{{Name: "rdg", Listen: "127.0.0.1:18443", Target: "rdg.internal.example:443", Note: config.Some("Edge forward")}}
+
+	p.apply(p.review(with(p.ruleForm("/rules/restricted"), "note", "Gateway only"), http.StatusOK))
+	if got := forwards(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after a rule save: %+v", got)
+	}
+	if !strings.Contains(p.file(), "note = \"Gateway only\"") {
+		t.Fatal("the rule save did not reach the file")
+	}
+
+	text := p.file() + "\n[[forward]]\nname = \"ssh\"\nlisten = \"127.0.0.1:18444\"\ntarget = \"ssh.internal.example:22\"\n"
+	p.apply(p.review(with(p.editorForm(), "text", text), http.StatusOK))
+	want = append(want, config.DocForward{Name: "ssh", Listen: "127.0.0.1:18444", Target: "ssh.internal.example:22"})
+	if got := forwards(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after an Advanced save: %+v", got)
 	}
 }

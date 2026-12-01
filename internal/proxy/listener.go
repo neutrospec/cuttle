@@ -28,32 +28,45 @@ type connKey struct{}
 var connSeq atomic.Uint64
 
 func (l *listener) Accept() (net.Conn, error) {
-	p := l.p
 	for {
 		c, err := l.Listener.Accept()
 		if err != nil {
 			return nil, err
 		}
 		// The current snapshot holds the allowlist and the limits.
-		cfg := p.snap.Load().cfg
-		peer := remoteAddr(c).Addr()
-		src, ok := classify(peer, cfg.Proxy.Remote.Sources)
-		if !ok {
-			c.Close()
-			p.live.Add(1, stats.ConnectionsRejectedTotal, "reason", "source")
-			p.warnSource(peer)
-			continue
+		if tc := l.p.admit(c, l.p.snap.Load().cfg); tc != nil {
+			return tc, nil
 		}
-		if key, limit, ok := p.conns.admit(peer, src, cfg); !ok {
-			c.Close()
-			p.live.Add(1, stats.ConnectionsRejectedTotal, "reason", "limit")
-			p.warnLimit(peer, key, limit)
-			continue
-		}
-		p.live.Add(1, stats.ConnectionsTotal)
-		p.live.Add(1, stats.ConnectionsActive)
-		return &trackedConn{Conn: c, id: connSeq.Add(1), source: src, peer: peer, p: p}, nil
 	}
+}
+
+// admit classifies a connection that a listener has just accepted and
+// applies the connection limits of cfg, before a byte is read or written
+// (design 0003 D10, D12). A source outside proxy.remote.sources and a
+// connection over a limit are closed at once, counted in
+// connections_rejected_total, and warned about within the shared warning
+// budget, and admit returns nil. Every listener that serves clients
+// admits its connections here: the proxy listeners and the forward
+// listeners (design 0013 D2), so that each has the same source check,
+// caps, and budget.
+func (p *Proxy) admit(c net.Conn, cfg *config.Config) *trackedConn {
+	peer := remoteAddr(c).Addr()
+	src, ok := classify(peer, cfg.Proxy.Remote.Sources)
+	if !ok {
+		c.Close()
+		p.live.Add(1, stats.ConnectionsRejectedTotal, "reason", "source")
+		p.warnSource(peer)
+		return nil
+	}
+	if key, limit, ok := p.conns.admit(peer, src, cfg); !ok {
+		c.Close()
+		p.live.Add(1, stats.ConnectionsRejectedTotal, "reason", "limit")
+		p.warnLimit(peer, key, limit)
+		return nil
+	}
+	p.live.Add(1, stats.ConnectionsTotal)
+	p.live.Add(1, stats.ConnectionsActive)
+	return &trackedConn{Conn: c, id: connSeq.Add(1), source: src, peer: peer, p: p}
 }
 
 // classify returns the source class of a peer address, which must already

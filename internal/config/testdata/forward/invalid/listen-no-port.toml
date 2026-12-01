@@ -1,0 +1,9 @@
+# want: 8 forward[1].listen: "127.0.0.1:0" needs a port 1-65535
+name = "cuttle-test"
+[proxy]
+default = "direct"
+
+[[forward]]
+name = "rdg"
+listen = "127.0.0.1:0"
+target = "rdg.internal.example:443"

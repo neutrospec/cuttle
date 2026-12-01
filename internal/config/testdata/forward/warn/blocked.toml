@@ -1,0 +1,53 @@
+# warn: 17 forward[1].target: rdg.internal.example:443 is blocked for a local client of this listener (rule default); every connection to it will be closed
+# warn: 22 forward[2].target: rdg.internal.example:443 is blocked for a remote client of this listener (rule remote-default)
+# warn: 27 forward[3].target: open.example.com:443 is blocked for a remote client of this listener (rule remote-direct)
+# warn: 32 forward[4].target: denied.example.net:443 is blocked for a local client of this listener (rule denied)
+name = "cuttle-edge"
+
+[proxy]
+default = "block"
+
+[proxy.remote]
+sources = ["192.0.2.30/32"]
+allow_direct = false
+
+[[forward]]
+name = "local-block"
+listen = "127.0.0.1:8443"
+target = "rdg.internal.example:443"
+
+[[forward]]
+name = "remote-default"
+listen = "192.0.2.20:8443"
+target = "rdg.internal.example:443"
+
+[[forward]]
+name = "remote-direct"
+listen = "192.0.2.20:8444"
+target = "open.example.com:443"
+
+[[forward]]
+name = "rule-block"
+listen = "127.0.0.1:8445"
+target = "denied.example.net:443"
+
+[[forward]]
+name = "by-address"
+listen = "127.0.0.1:8446"
+target = "other.example.net:80"
+
+[[rule]]
+name = "open"
+hosts = ["open.example.com"]
+action = "direct"
+
+[[rule]]
+name = "denied"
+hosts = ["denied.example.net"]
+action = "block"
+
+[[rule]]
+name = "addresses"
+resolved_cidrs = ["198.51.100.0/24"]
+ports = [80]
+action = "direct"

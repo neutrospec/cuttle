@@ -54,18 +54,29 @@ func (p *Proxy) establish(w http.ResponseWriter, ex *exchange, server net.Conn, 
 		return
 	}
 	ex.status = http.StatusOK
+	p.runTunnel(&tunnel{client: client, server: server, ex: ex}, pipelined, early, stats.TunnelsActive)
+}
 
-	t := &tunnel{client: client, server: server, ex: ex}
+// runTunnel tracks t for shutdown and status, relays its bytes, and
+// writes its decision line when it closes. active is the gauge that
+// counts it while it relays, or "" for none; the gauge of a forward's
+// connection spans its whole life instead (design 0013 D13).
+func (p *Proxy) runTunnel(t *tunnel, pipelined, early []byte, active string) {
+	ex := t.ex
 	if !p.track(t) {
 		t.closeBoth()
 		ex.outcome = OutcomeShutdown
 		p.finish(ex)
 		return
 	}
-	p.live.Add(1, stats.TunnelsActive)
+	if active != "" {
+		p.live.Add(1, active)
+	}
 	p.rec.Open(ex)
 	t.relay(pipelined, early, ex.snap.cfg.Proxy.IdleTimeout, func(dir string, n int) { p.addBytes(ex, dir, n) })
-	p.live.Add(-1, stats.TunnelsActive)
+	if active != "" {
+		p.live.Add(-1, active)
+	}
 	p.untrack(t)
 	ex.outcome = OutcomeOK
 	if t.wasShutdown.Load() {
@@ -108,6 +119,7 @@ func trackedStatus(ex *exchange, kind string) TunnelStatus {
 		Kind:      kind,
 		Action:    ex.d.Action.String(),
 		Upstream:  ex.d.Upstream,
+		Forward:   ex.forward,
 		Source:    ex.source.String(),
 		Interface: ex.ifaceName(),
 		Started:   ex.start,
@@ -145,7 +157,8 @@ func watchIdle(last *atomic.Int64, idle time.Duration, closeFn func()) (stop fun
 	return func() { once.Do(func() { close(done) }) }
 }
 
-// tunnel relays bytes between a client and its next hop (design 0002 D5).
+// tunnel relays bytes between a client and its next hop (design 0002 D5):
+// a CONNECT tunnel, or a forward's connection (design 0013 D2).
 type tunnel struct {
 	client, server net.Conn
 	ex             *exchange
@@ -154,7 +167,9 @@ type tunnel struct {
 	last           atomic.Int64 // unix nanoseconds of the last write
 }
 
-func (t *tunnel) status() TunnelStatus { return trackedStatus(t.ex, "connect") }
+// status lists the tunnel with kind connect, or forward for a forward's
+// connection.
+func (t *tunnel) status() TunnelStatus { return trackedStatus(t.ex, t.ex.kind.String()) }
 
 func (t *tunnel) closeBoth() {
 	t.closeOnce.Do(func() {

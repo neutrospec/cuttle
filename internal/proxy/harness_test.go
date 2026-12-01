@@ -4,12 +4,14 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/tls"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -80,6 +82,13 @@ type envOptions struct {
 	// fresh own addresses (design 0010 D7); nil uses testenv.SelfAddrs.
 	selfAddrs func() []netip.Addr
 	selfFresh func() ([]netip.Addr, error)
+	// forwardRetry names forwards whose listeners did not bind at start;
+	// the proxy retries them with bind (design 0013 D2). Every other
+	// forward gets a loopback listener whose reported peer the test sets
+	// per connection (dialForward).
+	forwardRetry []string
+	bind         func(network, address string) (net.Listener, error)
+	retryEvery   time.Duration
 }
 
 // env is one in-process cuttle instance with mock origins behind the test
@@ -96,6 +105,8 @@ type env struct {
 	// remote maps each peer address of envOptions.remote to the real
 	// address of its listener.
 	remote map[string]string
+	// fwd holds the test listener of each forward by name.
+	fwd map[string]*fwdHandle
 }
 
 func newEnv(t *testing.T, cfgText string) *env {
@@ -187,6 +198,22 @@ func (e *env) start(cfgText string, opt envOptions) {
 		listeners = append(listeners, testenv.SourceListener(rl, netip.MustParseAddr(peer)))
 		e.remote[peer] = rl.Addr().String()
 	}
+	e.fwd = map[string]*fwdHandle{}
+	var forwards []ForwardListener
+	for _, f := range cfg.Forwards {
+		if slices.Contains(opt.forwardRetry, f.Name) {
+			forwards = append(forwards, ForwardListener{Name: f.Name, Listen: f.Listen, Err: errors.New("listen tcp: bind: can't assign requested address")})
+			continue
+		}
+		fl, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := &fwdHandle{addr: fl.Addr().String(), io: &ioCountListener{Listener: fl}}
+		h.peers = &peerListener{Listener: h.io}
+		e.fwd[f.Name] = h
+		forwards = append(forwards, ForwardListener{Name: f.Name, Listen: f.Listen, Listener: h.peers})
+	}
 	var w io.Writer = e.logs
 	if opt.logWriter != nil {
 		w = io.MultiWriter(e.logs, opt.logWriter)
@@ -201,6 +228,9 @@ func (e *env) start(cfgText string, opt envOptions) {
 		SelfChanged:    opt.selfChanged,
 		Stats:          opt.stats,
 		Live:           opt.live,
+		Forwards:       forwards,
+		Bind:           opt.bind,
+		RetryInterval:  opt.retryEvery,
 	}
 	if opt.interfaces != nil {
 		deps.Interfaces = opt.interfaces

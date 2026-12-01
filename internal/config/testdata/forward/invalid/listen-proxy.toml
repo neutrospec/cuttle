@@ -1,0 +1,10 @@
+# want: 9 forward[1].listen: 127.0.0.1:3128 equals a proxy listener
+name = "cuttle-test"
+[proxy]
+listen = ["127.0.0.1:3128"]
+default = "direct"
+
+[[forward]]
+name = "rdg"
+listen = "127.0.0.1:3128"
+target = "rdg.internal.example:443"

@@ -214,7 +214,8 @@ func realPath(p string) string {
 // cuttle-* directory under /tmp with mode 0700 owned by the user, and an
 // override of it or of TMPDIR lies inside that directory (overridable);
 // and, for serve, which binds, the configuration exists, proxy.listen
-// avoids 3128 and 3129, and admin.listen is "" or a port the test chose.
+// and every forward's listen avoid 3128 and 3129, and admin.listen is ""
+// or a port the test chose.
 // Commands that bind nothing (init, check, explain, paths, version) may
 // read any configuration in the sandbox.
 func (s *Sandbox) Check(args []string) error {
@@ -299,6 +300,9 @@ func (s *Sandbox) check(args []string, over map[string]string) error {
 		Admin struct {
 			Listen *string `toml:"listen"`
 		} `toml:"admin"`
+		Forward []struct {
+			Listen string `toml:"listen"`
+		} `toml:"forward"`
 	}
 	if _, err := toml.Decode(string(data), &raw); err != nil {
 		return fmt.Errorf("configuration: %v", err)
@@ -313,6 +317,12 @@ func (s *Sandbox) check(args []string, over map[string]string) error {
 		}
 		if ap.Port() == 3128 || ap.Port() == 3129 {
 			return fmt.Errorf("proxy.listen %s uses a live installation's port", l)
+		}
+	}
+	// A forward's listener binds too (design 0013 D2).
+	for _, f := range raw.Forward {
+		if ap, err := netip.ParseAddrPort(f.Listen); err == nil && (ap.Port() == 3128 || ap.Port() == 3129) {
+			return fmt.Errorf("forward listen %s uses a live installation's port", f.Listen)
 		}
 	}
 	if raw.Admin.Listen == nil {

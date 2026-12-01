@@ -122,6 +122,18 @@ func printStatus(w io.Writer, st *control.Status, now time.Time) {
 	case control.AdminDisabled:
 		fmt.Fprintln(tw, "admin\tdisabled")
 	}
+	// One line per forward listener (design 0013 D13).
+	for i, f := range st.Forwards {
+		key := ""
+		if i == 0 {
+			key = "forwards"
+		}
+		line := fmt.Sprintf("%s\t%s %s -> %s %s", key, f.Name, f.Listen, f.Target, f.State)
+		if f.Error != "" {
+			line += " (" + f.Error + ")"
+		}
+		fmt.Fprintf(tw, "%s, %d active\n", line, f.Active)
+	}
 	// Windows has no open-file limit, and a darwin instance whose limit
 	// could not be read reports none either (design 0011 D2).
 	if st.RlimitNofile == 0 {
@@ -209,7 +221,11 @@ func printStatus(w io.Writer, st *control.Status, now time.Time) {
 		if ifname == "" {
 			ifname = "-"
 		}
-		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\tinterface %s\tage %ds\tup %d\tdown %d\n", t.Target, t.Kind, action, t.Source, ifname, t.AgeS, t.Up, t.Down)
+		kind := t.Kind
+		if t.Forward != "" {
+			kind += " " + t.Forward
+		}
+		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\tinterface %s\tage %ds\tup %d\tdown %d\n", t.Target, kind, action, t.Source, ifname, t.AgeS, t.Up, t.Down)
 	}
 	tw.Flush()
 
