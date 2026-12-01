@@ -146,6 +146,7 @@ rd-gateway  /Users/me/.local/share/cuttle/rd-gateway      XDG_DATA_HOME unset
 | `cuttle check [--config PATH]` | Validate the configuration and print errors and warnings |
 | `cuttle explain [--config PATH] [--remote] [--address IP]... [--resolve] TARGET` | Show how the configuration routes `TARGET`; `--address` gives a name's addresses, `--resolve` looks it up once ([0010 D9][d10-9]) |
 | `cuttle explain [--config PATH] [--remote] [--address IP]... [--resolve] --forward NAME` | Show how the configuration routes the target of forward `NAME` for a client of its listener's class, which `--remote` overrides; an unknown name exits 1 ([0013 D13][d13-13]) |
+| `cuttle explain [--config PATH] [--remote] [--address IP]... [--resolve] --channel HOST:PORT` | Show how the configuration routes `HOST:PORT` as a channel of the RD Gateway, with `rd_gateway.ports` as the port policy for `--remote`; a configuration without `[rd_gateway]` exits 1. A target decided `rd-gateway` shows what the action does and no interfaces line ([0013 D13][d13-13]) |
 | `cuttle reload` | Ask the running service to reload ([0004 D6][d4-6]) |
 | `cuttle stop [--timeout DURATION]` | Ask the running service to stop with the drain of D6 and wait for it to exit ([0011 D8][d11-8]) |
 | `cuttle status [--json]` | Show the running service's listeners, upstreams, interfaces, counters, tunnels, and paths |
@@ -329,12 +330,17 @@ rd-gateway  /Users/me/.local/share/cuttle/rd-gateway      XDG_DATA_HOME unset
   shows one line per forward, such as `forwards    rdg 127.0.0.1:443 ->
   rdg.internal.example:443 bound, 1 active` ([0013 D13][d13-13]). A
   channel of the RD Gateway is a tunnel of kind `channel` with its
-  gateway session in `session`. `rd_gateway` has `state` (`off`,
+  gateway session in `session`; a `CONNECT` tunnel or a forward's
+  connection handed to the RD Gateway has the route `rd-gateway` and,
+  once it joined a gateway session, that session in `session`
+  ([0013 D3][d13-3]). `rd_gateway` has `state` (`off`,
   `serving`, or `unavailable` with `error`), its `listener` with an
-  `address` and the state of a proxy listener, or `none`, its `names`,
-  the `certificate` in use (`sha256`, `names`, `not_before`,
-  `not_after`, `covers_names`), and `sessions_active`; it never holds a
-  name that a client sent. The text form adds a line such as
+  `address`, the state of a proxy listener or `none`, and `since` while
+  it is bound or retrying, its `names`, the `certificate` in use
+  (`sha256`, `names`, `not_before`, `not_after`, `covers_names`, and
+  `uncovered`, the entries of `names` that it does not cover, when there
+  are any), and `sessions_active`; it never holds a name that a client
+  sent. The text form adds a line such as
   `rd-gateway  serving on 127.0.0.1:18443 (bound), any credentials, 1
   session` and the certificate's names, fingerprint, and expiry. A
   tunnel's `interface` is the decision-log value of [0008 D15][d8-15]: a
@@ -420,7 +426,8 @@ On `SIGTERM`, `SIGINT`, or a stop request (`POST /v1/stop`, D4, which
 3. Wait up to 5 s for in-flight plain-HTTP exchanges, and stop retrying
    listeners that have not bound ([0003 D9][d3-9]).
 4. Close every tunnel, every forward's connection, also one still
-   deciding or dialing, every gateway session with its channel, every
+   deciding or dialing, every connection handed to the RD Gateway
+   ([0013 D3][d13-3]), every gateway session with its channel, every
    connection upgraded after a `101`
    ([0002 D5][d2-5]), and every remaining connection with outcome
    `shutdown`. An exchange still in flight when the drain ends also logs
@@ -1014,6 +1021,7 @@ outside the workflow.
 [d2-7]: 0002-proxy-core-and-routing.md#d7-byte-accounting-and-live-counters
 [d2-8]: 0002-proxy-core-and-routing.md#d8-decision-log
 [d13-2]: 0013-rd-gateway-relay.md#d2-the-forward
+[d13-3]: 0013-rd-gateway-relay.md#d3-the-rd-gateway-action
 [d13-4]: 0013-rd-gateway-relay.md#d4-the-rd-gateway-endpoint
 [d13-7]: 0013-rd-gateway-relay.md#d7-certificate
 [d13-12]: 0013-rd-gateway-relay.md#d12-configuration-validation-and-reload

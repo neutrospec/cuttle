@@ -25,11 +25,11 @@ interface.
 | Field | Meaning |
 | --- | --- |
 | `host` | Normalized name or IP literal ([0002 D3][d2-3]); IPv6 without brackets; `*` for folded rows (D4) |
-| `action`, `upstream` | Route taken; `upstream` is empty unless the action is `upstream` |
+| `action`, `upstream` | Route taken, `direct`, `upstream`, `block`, or `rd-gateway` for a connection handed to the RD Gateway ([0013 D13][d13-13]); `upstream` is empty unless the action is `upstream` |
 | `rule` | Rule name, or `default`, `remote-default`, `port`, `remote-direct` |
 | `source` | `local` or `remote` ([0003 D10][d3-10]) |
 | `interface` | The interface that carried the outbound connection: a configured interface name, `other`, or empty without one, with the decision-log value of [0008 D15][d8-15] |
-| `connects` | `CONNECT` decisions |
+| `connects` | `CONNECT` decisions, and the decisions of forwards' connections and RD Gateway channels ([0013 D13][d13-13]) |
 | `http_requests` | Plain-HTTP decisions |
 | `failures` | Decisions with outcome `loop`, `dns_error`, `prohibited`, `refused`, `timeout`, `unavailable`, `no_interface`, `upstream_status`, `upstream_protocol`, or `internal` |
 | `bytes_up`, `bytes_down` | Bytes per [0002 D7][d2-7] |
@@ -457,6 +457,7 @@ timeouts.
 [d8]: 0008-interface-selection.md
 [d8-8]: 0008-interface-selection.md#d8-failover
 [d8-15]: 0008-interface-selection.md#d15-status-command-line-logging-counters-and-statistics
+[d13-13]: 0013-rd-gateway-relay.md#d13-observability
 [oi]: ../OPEN_ISSUES.md
 [r1-3]: ../research/0001-homebrew-launchd-xdg.md#3-xdg-base-directory-specification
 [r1-6]: ../research/0001-homebrew-launchd-xdg.md#6-go-sqlite-drivers

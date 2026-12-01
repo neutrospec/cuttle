@@ -277,7 +277,13 @@ Form, in this order:
    one entry overall is required; the validator says so.
 3. **Action.** A segmented control: Direct, Upstream, Block. Upstream
    shows a select of the configured upstreams with each one's address
-   and state, and a link to add one.
+   and state, and a link to add one. While `[rd_gateway]` is configured,
+   or when the form already has the action, a fourth option "RD Gateway
+   on this instance" (`rd-gateway`) shows, with the hint "Hands CONNECT
+   tunnels for these names to this instance's RD Gateway. Use it for the
+   gateway name that an edge instance forwards." The chain shows the
+   action as an `rd-gateway` badge in a neutral hue until the RD
+   Gateway pages give the route its own ([0013 D14][d13-14]).
 4. **Direct options**, shown only for Direct: "Allow loopback and this
    Mac's own addresses" (`allow_loopback`), "Allow private addresses that
    names resolve to" (`allow_private`), each with one sentence from
@@ -1396,6 +1402,7 @@ producer of that stage, so each record matches the code it describes.
 [d12-10]: 0012-private-route-failover-and-rechecks.md#d10-observability
 [d12-12]: 0012-private-route-failover-and-rechecks.md#d12-admin-ui
 [d12-14]: 0012-private-route-failover-and-rechecks.md#d14-windows
+[d13-14]: 0013-rd-gateway-relay.md#d14-admin-ui
 [rm-m4]: ../ROADMAP.md#m4--full-configuration-in-the-web-admin
 [d2-6]: 0002-proxy-core-and-routing.md#d6-responses-generated-by-cuttle
 [d3-1]: 0003-upstream-chaining-and-exposure.md#d1-upstreams-and-disclosure-modes

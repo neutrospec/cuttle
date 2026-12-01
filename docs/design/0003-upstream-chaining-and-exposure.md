@@ -435,6 +435,13 @@ plain HTTP, the edge relays the gateway's `503` unchanged (D6).
   remote gateway session's channels have `rd_gateway.ports`, default
   `[3389]`, as their port policy instead, so that 3389 is open to channels
   only ([0013 D10][d13-10]).
+- A remote client reaches this instance's RD Gateway through a rule with
+  the action `rd-gateway`, which hands its `CONNECT` tunnel to the RD
+  Gateway in process ([0013 D3][d13-3]); a `CONNECT` to the instance's
+  own addresses or loopback stays refused by D11, which gains no
+  exception, and no dial reaches them. The handed-over connection keeps
+  the client's class, so its gateway session's channels are decided for
+  a remote client.
 - Rules apply to remote clients as to local ones. When no rule matches,
   `proxy.remote.default` applies; its default is `block`.
 - A remote client whose action is `direct` gets `403` with rule
@@ -857,6 +864,7 @@ deployment of D13 ([OI-0001][oi]).
 [d4-3]: 0004-configuration-and-reload.md#d3-schema
 [d4-6]: 0004-configuration-and-reload.md#d6-reload
 [d13-2]: 0013-rd-gateway-relay.md#d2-the-forward
+[d13-3]: 0013-rd-gateway-relay.md#d3-the-rd-gateway-action
 [d13-4]: 0013-rd-gateway-relay.md#d4-the-rd-gateway-endpoint
 [d13-10]: 0013-rd-gateway-relay.md#d10-channels-routing-the-target
 [d13-ex]: 0013-rd-gateway-relay.md#configuration-examples

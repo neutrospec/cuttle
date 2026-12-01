@@ -129,7 +129,7 @@ Local clients have no port policy.
 | `cidrs` | array of CIDR | `[]` | IP-literal targets |
 | `resolved_cidrs` | array of CIDR | `[]` | Address condition: names whose looked-up addresses fall inside, and IP-literal targets inside; a name that reaches it is looked up once ([0010 D2][d10-2]) |
 | `ports` | array of integers | `[]` | Port condition; empty means any port |
-| `action` | action | required | `direct`, `block`, or `upstream:<name>` |
+| `action` | action | required | `direct`, `block`, `upstream:<name>`, or `rd-gateway`, which hands `CONNECT` tunnels and forwards' connections to this instance's RD Gateway and needs `[rd_gateway]` ([0013 D3][d13-3]) |
 | `allow_loopback` | boolean | `false` | `direct` only: local clients may reach loopback addresses, and names that resolve to this Mac's own addresses ([0003 D11][d3-11]) |
 | `allow_private` | boolean | `false` | `direct` only: local clients may reach private addresses that a name resolves to ([0003 D11][d3-11]) |
 | `allow_remote_private` | boolean | `false` | `direct` only, with `allow_private`: remote clients whose request this rule decided may reach private addresses, by name and as literals, except those of `proxy.remote.sources` ([0010 D7][d10-7]) |
@@ -274,6 +274,10 @@ Errors:
   is not a name in the [0002 D3][d2-3] syntax, an IP literal included;
   `listen` under the forward's listener rules; a port outside 1–65535 in
   `ports`; `keepalive` outside its range.
+- A rule `action = "rd-gateway"` without `[rd_gateway]`, and
+  `proxy.default` or `proxy.remote.default` set to `rd-gateway`, which
+  only rules take; on an `rd-gateway` rule, the keys that require
+  `direct` get their messages above ([0013 D12][d13-12]).
 - The interface errors of [0008 D6][d8-6]: an `[[interface]]` without
   `mac` and `device`, an invalid `mac`, `device`, or `kind`, a duplicate
   definition name, `mac`, or `device`, the name `other`, a list naming an
@@ -335,9 +339,10 @@ Warnings, printed by `cuttle check` and the settings page:
   listener's class, local for a loopback listener and remote otherwise,
   decided without a lookup ([0013 D12][d13-12]).
 - An entry of `rd_gateway.names` that is `localhost` or has no dot; an
-  `[rd_gateway]` without `listen`, which nothing reaches until a rule
-  hands tunnels to it; and `proxy.idle_timeout` not longer than
-  `rd_gateway.keepalive`, unless either is `"0s"` ([0013 D12][d13-12]).
+  `[rd_gateway]` without `listen` and without a rule whose action is
+  `rd-gateway`, which nothing then reaches; and `proxy.idle_timeout`
+  not longer than `rd_gateway.keepalive`, unless either is `"0s"`
+  ([0013 D12][d13-12]).
   `cuttle check` also reports, from the files of [0013 D7][d13-7], a
   certificate that does not cover `names`, expires within 30 days, or has
   expired.
@@ -595,6 +600,7 @@ target's DACL was, as they are 0600 whatever its mode was on macOS.
 [d8-14]: 0008-interface-selection.md#d14-reload
 [d9-6]: 0009-web-configuration.md#d6-configuration-model-and-canonical-writer
 [d13-2]: 0013-rd-gateway-relay.md#d2-the-forward
+[d13-3]: 0013-rd-gateway-relay.md#d3-the-rd-gateway-action
 [d13-4]: 0013-rd-gateway-relay.md#d4-the-rd-gateway-endpoint
 [d13-7]: 0013-rd-gateway-relay.md#d7-certificate
 [d13-12]: 0013-rd-gateway-relay.md#d12-configuration-validation-and-reload
