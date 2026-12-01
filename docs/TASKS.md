@@ -44,37 +44,20 @@ A closed task becomes one line under Closed:
 ### TASK-0054 — M6.4 admin pages and the RD Gateway guide
 
 - Milestone: M6.4 (design 0013)
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: designer (done); implementer on its own branch
+- Workers: designer (done); implementer on
+  `t3/admin-pages-rd-gateway-guide`; fresh reviewer
 - Base: `4b435cb` and this entry
-- Candidate: none; the prototype `e3ca7ba` landed as `2fb62cf`, and the
-  user approved it on 2026-12-02
-- Evidence: the designer's headless Chrome checks, 36 scenarios at 1280
-  and 390 px in light and dark, with no script error or sideways
-  overflow, and 30 click-through assertions passing
+- Candidate: `d871f86` and `3937d29` (records of 0005, 0009, and 0011),
+  tree `6b0d350`, based on `75ffb05`; the prototype `e3ca7ba` landed as
+  `2fb62cf`, and the user approved it on 2026-12-02
+- Evidence: `scripts/gate t0`, `scripts/gate t1`, and
+  `scripts/admin-check` pass on `6b0d350` with go1.27.4 and Chrome
+  158.0.8127.37; 13 mutation proofs each fail their target test
 - Findings: none
-- Next action: implementer — build the M6.4 pages and guide per 0013
-  D14, the prototype, and RU1–RU5, settling BA-R2, BB-R5, BD-R4, and
-  BE-R1
-
-### TASK-0055 — M6.5 WebSocket transport
-
-- Milestone: M6.5 (design 0013)
-- Status: implement
-- Iteration: 1/3
-- Workers: implementer on its own branch
-- Base: `e46472d` and this entry
-- Candidate: none
-- Evidence: none
-- Findings: none
-- Context: on 2026-12-02 the user asked for the WebSocket form after
-  device check RD1 showed that Windows App tries it first and falls back
-  to the two-connection form; this revises the user's Q3 decision. The
-  gain is the connection setup (one TLS connection and one
-  authentication, no failed attempt), not throughput
-- Next action: implementer — write the M6.5 criteria into 0013 from D5's
-  recorded constraints, then build the WebSocket form with T0 and T1
+- Next action: reviewer — review the candidate against 0013 D14, the
+  approved prototype, and RU1–RU5
 
 ### TASK-0048 — Publish v0.4.0
 
