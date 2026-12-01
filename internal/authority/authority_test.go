@@ -157,3 +157,45 @@ func TestCheckPattern(t *testing.T) {
 		}
 	}
 }
+
+// TestFromHostPort checks the channel targets of design 0013 D10: names
+// in lower case without a trailing dot, IPv4 literals, IPv6 literals with
+// or without brackets, and refusals of U-labels, empty labels, zones,
+// empty names, and port 0.
+func TestFromHostPort(t *testing.T) {
+	for _, c := range []struct {
+		host string
+		port uint16
+		want string
+	}{
+		{"PC.Cuttle.Test.", 3389, "pc.cuttle.test:3389"},
+		{"10.20.0.5", 3389, "10.20.0.5:3389"},
+		{"2001:db8::5", 3389, "[2001:db8::5]:3389"},
+		{"[2001:DB8::5]", 3389, "[2001:db8::5]:3389"},
+		{"::ffff:192.0.2.1", 3389, "192.0.2.1:3389"},
+	} {
+		a, err := FromHostPort(c.host, c.port)
+		if err != nil || a.String() != c.want {
+			t.Errorf("FromHostPort(%q, %d) = %s, %v; want %s", c.host, c.port, a, err, c.want)
+		}
+	}
+	if a, _ := FromHostPort("::ffff:192.0.2.1", 1); !a.Addr.Is4() {
+		t.Errorf("mapped address not unmapped: %v", a.Addr)
+	}
+	for _, c := range []struct {
+		host string
+		port uint16
+	}{
+		{"bücher.test", 3389},
+		{"a..b", 3389},
+		{"", 3389},
+		{"fe80::1%en0", 3389},
+		{"[192.0.2.1]", 3389},
+		{"pc.cuttle.test", 0},
+		{"1234", 3389},
+	} {
+		if a, err := FromHostPort(c.host, c.port); err == nil {
+			t.Errorf("FromHostPort(%q, %d) = %s, want an error", c.host, c.port, a)
+		}
+	}
+}

@@ -1,0 +1,9 @@
+# want: 8 rd_gateway.names: empty list; list the DNS names clients use for the gateway
+name = "cuttle-gateway"
+
+[proxy]
+default = "direct"
+
+[rd_gateway]
+names = []
+listen = "127.0.0.1:18443"

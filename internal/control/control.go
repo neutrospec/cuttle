@@ -156,7 +156,9 @@ type Status struct {
 	// Forwards lists the forward listeners the instance started with
 	// (design 0013 D13).
 	Forwards []Forward `json:"forwards"`
-	Config   Config    `json:"config"`
+	// RDGateway is the RD Gateway's state (design 0013 D13).
+	RDGateway RDGateway `json:"rd_gateway"`
+	Config    Config    `json:"config"`
 	// Counters holds every live counter by key, such as
 	// bytes_total{action="direct",direction="up"} (design 0002 D7).
 	Counters map[string]int64 `json:"counters"`
@@ -214,6 +216,46 @@ type Forward struct {
 	Active int64     `json:"active"`
 }
 
+// RD Gateway states (design 0013 D13).
+const (
+	RDGatewayOff         = "off"
+	RDGatewayServing     = "serving"
+	RDGatewayUnavailable = "unavailable"
+)
+
+// RDGateway is the RD Gateway (design 0013 D13): off without
+// [rd_gateway], serving, or unavailable with the reason; its listener,
+// whose state is that of a proxy listener or none; the names it serves;
+// the certificate in use; and the open sessions. It never holds a user,
+// domain, workstation, or machine name that a client sent (D15).
+type RDGateway struct {
+	State          string                `json:"state"`
+	Error          string                `json:"error"`
+	Listener       RDGatewayListener     `json:"listener"`
+	Names          []string              `json:"names"`
+	Certificate    *RDGatewayCertificate `json:"certificate"`
+	SessionsActive int                   `json:"sessions_active"`
+}
+
+// RDGatewayListener is the RD Gateway's own listener.
+type RDGatewayListener struct {
+	Address string    `json:"address"`
+	State   string    `json:"state"` // bound, retrying, or none
+	Error   string    `json:"error,omitempty"`
+	Since   time.Time `json:"since,omitzero"`
+}
+
+// RDGatewayCertificate is the certificate in use (design 0013 D7, D13).
+type RDGatewayCertificate struct {
+	SHA256      string    `json:"sha256"`
+	Names       []string  `json:"names"`
+	NotBefore   time.Time `json:"not_before"`
+	NotAfter    time.Time `json:"not_after"`
+	CoversNames bool      `json:"covers_names"`
+	// Uncovered are the names that the certificate does not cover.
+	Uncovered []string `json:"uncovered,omitempty"`
+}
+
 // Upstream is one upstream's reachability (design 0003 D8).
 type Upstream struct {
 	Name    string    `json:"name"`
@@ -265,10 +307,13 @@ type Config struct {
 // Tunnel is one active tunnel or upgraded connection (design 0002 D7).
 type Tunnel struct {
 	Target string `json:"target"`
-	// Kind is connect, forward (design 0013 D13), or upgrade after a 101.
+	// Kind is connect, forward or channel (design 0013 D13), or upgrade
+	// after a 101.
 	Kind string `json:"kind"`
 	// Forward is the forward's name for kind forward.
-	Forward  string `json:"forward,omitempty"`
+	Forward string `json:"forward,omitempty"`
+	// Session is the gateway session of kind channel (design 0013 D13).
+	Session  string `json:"session,omitempty"`
 	Action   string `json:"action"`
 	Upstream string `json:"upstream,omitempty"`
 	Source   string `json:"source"`

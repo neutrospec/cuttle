@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -89,6 +90,12 @@ type envOptions struct {
 	forwardRetry []string
 	bind         func(network, address string) (net.Listener, error)
 	retryEvery   time.Duration
+	// gatewayClock and gatewayTick drive the RD Gateway's timers; nil and
+	// 0 mean the real clock and a 5 ms tick. certDir is its certificate
+	// directory, a new temporary one when empty (design 0013 D7).
+	gatewayClock func() time.Time
+	gatewayTick  time.Duration
+	certDir      string
 }
 
 // env is one in-process cuttle instance with mock origins behind the test
@@ -107,6 +114,10 @@ type env struct {
 	remote map[string]string
 	// fwd holds the test listener of each forward by name.
 	fwd map[string]*fwdHandle
+	// gw is the RD Gateway's test listener, nil without rd_gateway.listen,
+	// and certDir its certificate directory (design 0013 D4, D7).
+	gw      *fwdHandle
+	certDir string
 }
 
 func newEnv(t *testing.T, cfgText string) *env {
@@ -214,6 +225,24 @@ func (e *env) start(cfgText string, opt envOptions) {
 		e.fwd[f.Name] = h
 		forwards = append(forwards, ForwardListener{Name: f.Name, Listen: f.Listen, Listener: h.peers})
 	}
+	e.certDir = opt.certDir
+	if e.certDir == "" {
+		e.certDir = filepath.Join(t.TempDir(), "rd-gateway")
+	}
+	gateway := GatewayDeps{CertDir: e.certDir, Clock: opt.gatewayClock, Tick: opt.gatewayTick}
+	if gateway.Tick == 0 {
+		gateway.Tick = 5 * time.Millisecond
+	}
+	if g := cfg.RDGateway; g != nil && g.Listen.IsValid() {
+		gl, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := &fwdHandle{addr: gl.Addr().String(), io: &ioCountListener{Listener: gl}}
+		h.peers = &peerListener{Listener: h.io}
+		e.gw = h
+		gateway.Listen, gateway.Listener = g.Listen, h.peers
+	}
 	var w io.Writer = e.logs
 	if opt.logWriter != nil {
 		w = io.MultiWriter(e.logs, opt.logWriter)
@@ -231,6 +260,7 @@ func (e *env) start(cfgText string, opt envOptions) {
 		Forwards:       forwards,
 		Bind:           opt.bind,
 		RetryInterval:  opt.retryEvery,
+		Gateway:        gateway,
 	}
 	if opt.interfaces != nil {
 		deps.Interfaces = opt.interfaces

@@ -532,11 +532,12 @@ func pageOf(path string) string {
 }
 
 // formCoverageExempt lists the schema keys that no form controls yet: the
-// [[forward]] keys of design 0013 stage M6.1. They stay editable in the
-// Advanced editor and the canonical writer keeps them, so no form save
-// drops them; stage M6.4 adds their page and empties this list (design
-// 0013 D14).
-var formCoverageExempt = []string{"forward.listen", "forward.name", "forward.note", "forward.target"}
+// [[forward]] keys of design 0013 stage M6.1 and the [rd_gateway] keys of
+// stage M6.2. They stay editable in the Advanced editor and the canonical
+// writer keeps them, so no form save drops them; stage M6.4 adds their
+// pages and empties this list (design 0013 D14).
+var formCoverageExempt = []string{"forward.listen", "forward.name", "forward.note", "forward.target",
+	"rd_gateway.keepalive", "rd_gateway.listen", "rd_gateway.names", "rd_gateway.ports"}
 
 // TestFormCoverage checks W17 and W22 of design 0009 (and OI-0006
 // AB-R9): every key of the 0004 D3 schema, note included, is controlled by
@@ -915,12 +916,19 @@ func TestAdminEditorInterfaceLists(t *testing.T) {
 }
 
 // TestFormSaveKeepsForwards checks the part of design 0013 D14 that
-// stage M6.1 owns: while no form controls the [[forward]] keys
-// (formCoverageExempt), a form save keeps every forward with its keys and
-// note, and the Advanced editor adds one, through review and apply.
+// stages M6.1 and M6.2 own: while no form controls the [[forward]] and
+// [rd_gateway] keys (formCoverageExempt), a form save keeps every forward
+// with its keys and note and the [rd_gateway] table with its keys, and
+// the Advanced editor adds a forward, through review and apply.
 func TestFormSaveKeepsForwards(t *testing.T) {
 	p := newPipeline(t)
 	const fwd = `
+[rd_gateway]
+names = ["rdg.internal.example"]
+listen = "127.0.0.1:18445"
+ports = [3389, 3390]
+keepalive = "30s"
+
 [[forward]]
 name = "rdg"
 listen = "127.0.0.1:18443"
@@ -928,6 +936,16 @@ target = "rdg.internal.example:443"
 note = "Edge forward"
 `
 	p.write(exampleConfig + fwd)
+	gateway := func() config.Opt[config.DocRDGateway] {
+		t.Helper()
+		d, _, r := config.DocOfFor([]byte(p.file()), "config.toml", sysx.Darwin)
+		if d == nil {
+			t.Fatalf("file has errors: %v", r.Err())
+		}
+		return d.RDGateway
+	}
+	wantGateway := config.Some(config.DocRDGateway{Names: config.Some([]string{"rdg.internal.example"}), Listen: config.Some("127.0.0.1:18445"),
+		Ports: config.Some([]int64{3389, 3390}), Keepalive: config.Some("30s")})
 	forwards := func() []config.DocForward {
 		t.Helper()
 		d, _, r := config.DocOfFor([]byte(p.file()), "config.toml", sysx.Darwin)
@@ -945,11 +963,17 @@ note = "Edge forward"
 	if !strings.Contains(p.file(), "note = \"Gateway only\"") {
 		t.Fatal("the rule save did not reach the file")
 	}
+	if got := gateway(); !reflect.DeepEqual(got, wantGateway) {
+		t.Fatalf("rd_gateway after a rule save: %+v", got)
+	}
 
 	text := p.file() + "\n[[forward]]\nname = \"ssh\"\nlisten = \"127.0.0.1:18444\"\ntarget = \"ssh.internal.example:22\"\n"
 	p.apply(p.review(with(p.editorForm(), "text", text), http.StatusOK))
 	want = append(want, config.DocForward{Name: "ssh", Listen: "127.0.0.1:18444", Target: "ssh.internal.example:22"})
 	if got := forwards(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("after an Advanced save: %+v", got)
+	}
+	if got := gateway(); !reflect.DeepEqual(got, wantGateway) {
+		t.Fatalf("rd_gateway after an Advanced save: %+v", got)
 	}
 }

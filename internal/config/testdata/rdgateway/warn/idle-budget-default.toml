@@ -1,0 +1,10 @@
+# warn: 8 rd_gateway.keepalive: 1m0s is not shorter than proxy.idle_timeout (30s)
+name = "cuttle-gateway"
+
+[proxy]
+default = "direct"
+idle_timeout = "30s"
+
+[rd_gateway]
+names = ["rdg.internal.example"]
+listen = "127.0.0.1:18443"

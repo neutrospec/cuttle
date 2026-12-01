@@ -1,0 +1,14 @@
+# want: 13 forward[1].listen: 127.0.0.1:18443 equals rd_gateway.listen
+name = "cuttle-gateway"
+
+[proxy]
+default = "direct"
+
+[rd_gateway]
+names = ["rdg.internal.example"]
+listen = "127.0.0.1:18443"
+
+[[forward]]
+name = "rdg"
+listen = "127.0.0.1:18443"
+target = "rdg.internal.example:443"

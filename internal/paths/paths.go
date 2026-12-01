@@ -38,6 +38,9 @@ type Paths struct {
 	Stats    Item `json:"stats"`
 	Log      Item `json:"log"`
 	Control  Item `json:"control"`
+	// RDGateway is the RD Gateway's certificate directory, which holds
+	// cert.pem and key.pem (design 0013 D7).
+	RDGateway Item `json:"rd_gateway"`
 
 	// windows records the rules the paths were resolved with, for
 	// ControlError.
@@ -134,6 +137,7 @@ func resolve(lookupEnv func(string) (string, bool), f flavor, checkDir func(stri
 	p.Password = Item{f.join(data, "cuttle", "admin-password"), dataSrc}
 	p.Stats = Item{f.join(state, "cuttle", "stats.db"), stateSrc}
 	p.Log = Item{f.join(state, "cuttle", "cuttle.log"), stateSrc}
+	p.RDGateway = Item{f.join(data, "cuttle", "rd-gateway"), dataSrc}
 
 	// Only an unset, empty, or relative XDG_RUNTIME_DIR falls back, as the
 	// XDG specification says. A set, absolute one that cannot hold the
@@ -214,7 +218,8 @@ func (p Paths) WithPresence() Paths {
 // Items returns the paths with their names, in the order cuttle paths
 // prints them.
 func (p Paths) Items() []NamedItem {
-	return []NamedItem{{"config", p.Config}, {"password", p.Password}, {"stats", p.Stats}, {"log", p.Log}, {"control", p.Control}}
+	return []NamedItem{{"config", p.Config}, {"password", p.Password}, {"stats", p.Stats}, {"log", p.Log}, {"control", p.Control},
+		{"rd-gateway", p.RDGateway}}
 }
 
 // NamedItem is one path with its name.

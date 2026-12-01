@@ -1,0 +1,14 @@
+# warn: 10 rd_gateway.names[1]: clients may refuse a gateway name that is not fully qualified; use a DNS name that a hosts entry maps to the edge
+# warn: 11 rd_gateway.names[2]: clients may refuse a gateway name that is not fully qualified
+name = "cuttle-gateway"
+
+[proxy]
+default = "direct"
+
+[rd_gateway]
+names = [
+  "localhost",
+  "rdg",
+  "rdg.internal.example",
+]
+listen = "127.0.0.1:18443"

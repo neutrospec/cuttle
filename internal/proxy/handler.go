@@ -18,6 +18,7 @@ import (
 	"github.com/neutrospec/cuttle/internal/logx"
 	"github.com/neutrospec/cuttle/internal/netx"
 	"github.com/neutrospec/cuttle/internal/policy"
+	"github.com/neutrospec/cuttle/internal/rdgw"
 	"github.com/neutrospec/cuttle/internal/stats"
 )
 
@@ -55,6 +56,14 @@ type exchange struct {
 	// forward is the name of the forward whose connection this is, for
 	// kind forward (design 0013 D2, D13).
 	forward string
+	// session is the gateway session of a channel (design 0013 D13);
+	// goneCtx is that session's context, whose cause tells a channel
+	// that shutdown ended from one whose session closed; and hresult is
+	// the HRESULT of the channel response, set when the line is written
+	// (design 0013 D11).
+	session string
+	goneCtx context.Context
+	hresult uint32
 
 	target  string // normalized authority, empty when the target was refused
 	http    authority.HTTPTarget
@@ -97,11 +106,15 @@ type exchange struct {
 }
 
 // goneOutcome is the outcome of a decision whose context ended before its
-// route was established: a CONNECT or plain-HTTP client that left, or a
+// route was established: a CONNECT or plain-HTTP client that left, a
 // forward's connection that shutdown ended, since nothing is read from a
-// forward's client before the relay (design 0013 D2, Failure behavior).
+// forward's client before the relay, or a channel whose session ended, by
+// shutdown or by its client (design 0013 D2, Failure behavior).
 func (ex *exchange) goneOutcome() string {
-	if ex.kind == policy.KindForward {
+	switch {
+	case ex.kind == policy.KindForward:
+		return OutcomeShutdown
+	case ex.kind == policy.KindChannel && ex.goneCtx != nil && errors.Is(context.Cause(ex.goneCtx), rdgw.ErrShutdown):
 		return OutcomeShutdown
 	}
 	return OutcomeClientClosed
@@ -238,8 +251,11 @@ func (p *Proxy) decide(ctx context.Context, ex *exchange, t authority.Authority)
 	}
 	if ex.lookup == netx.LookupCanceled {
 		ex.outcome, ex.detail = ex.goneOutcome(), "client left during the lookup"
-		if ex.kind == policy.KindForward {
+		switch ex.kind {
+		case policy.KindForward:
 			ex.detail = "shutdown during the lookup"
+		case policy.KindChannel:
+			ex.detail = "session ended during the lookup"
 		}
 		p.finish(ex)
 		return false
@@ -443,10 +459,10 @@ func (p *Proxy) finish(ex *exchange) {
 		p.live.Add(1, stats.UpstreamOutcomesTotal, "upstream", ex.d.Upstream, "outcome", ex.outcome)
 	}
 	// Statistics record decisions with a host; malformed requests and
-	// refused targets have none (design 0005 D1). Forwards count as
-	// connects (design 0013 D13).
+	// refused targets have none (design 0005 D1). Forwards and channels
+	// count as connects (design 0013 D13).
 	if ex.decided {
-		p.rec.Complete(ex, ex.kind == policy.KindConnect || ex.kind == policy.KindForward, failedOutcomes[ex.outcome])
+		p.rec.Complete(ex, ex.kind != policy.KindHTTP, failedOutcomes[ex.outcome])
 	}
 	if !ex.decided {
 		action = ""
@@ -459,6 +475,9 @@ func (p *Proxy) finish(ex *exchange) {
 	}
 	if ex.forward != "" {
 		attrs = append(attrs, slog.String("forward", ex.forward))
+	}
+	if ex.session != "" {
+		attrs = append(attrs, slog.String("session", ex.session))
 	}
 	attrs = append(attrs,
 		slog.String("target", ex.target),
@@ -482,6 +501,12 @@ func (p *Proxy) finish(ex *exchange) {
 		slog.String("outcome", ex.outcome),
 		slog.Int("status", ex.status),
 	)
+	// A channel's line names the HRESULT the client got, unless S_OK or
+	// none, when its session ended first (design 0013 D11, D13).
+	if ex.kind == policy.KindChannel && ex.outcome != OutcomeOK && ex.outcome != OutcomeShutdown && ex.outcome != OutcomeClientClosed {
+		ex.hresult = channelHRESULT(ex.outcome)
+		attrs = append(attrs, slog.String("hresult", fmt.Sprintf("0x%08X", ex.hresult)))
+	}
 	if ex.upstreamStatus != 0 {
 		attrs = append(attrs, slog.Int("upstream_status", ex.upstreamStatus))
 	}

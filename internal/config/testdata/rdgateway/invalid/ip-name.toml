@@ -1,0 +1,13 @@
+# want: 10 rd_gateway.names[1]: "192.0.2.10" is an IP address; names are DNS names
+# want: 11 rd_gateway.names[2]: "[2001:db8::10]" is an IP address
+name = "cuttle-gateway"
+
+[proxy]
+default = "direct"
+
+[rd_gateway]
+names = [
+  "192.0.2.10",
+  "[2001:db8::10]",
+]
+listen = "127.0.0.1:18443"

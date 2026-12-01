@@ -485,7 +485,7 @@ func (v *validator) cidrs(m map[string]any, base, key string) []prefixElem {
 
 func (v *validator) config(raw map[string]any) *Config {
 	c := &Config{}
-	v.known(raw, "", "name", "proxy", "upstream", "rule", "admin", "stats", "log", "interface", "forward")
+	v.known(raw, "", "name", "proxy", "upstream", "rule", "admin", "stats", "log", "interface", "forward", "rd_gateway")
 	v.interfaces(raw, c)
 
 	if name, ok := v.str(raw, "", "name"); ok {
@@ -559,6 +559,7 @@ func (v *validator) config(raw map[string]any) *Config {
 	v.proxy(raw, c, upstreamNames)
 	v.rules(raw, c, upstreamNames)
 	v.admin(raw, c)
+	v.rdGateway(raw, c)
 	v.forwards(raw, c)
 
 	c.Stats = Stats{RetentionDays: 30, MaxHostsPerHour: 1000}
@@ -867,7 +868,10 @@ func (v *validator) admin(raw map[string]any, c *Config) {
 
 // crossChecks covers errors and warnings that span tables.
 func (v *validator) crossChecks(c *Config) {
-	// An upstream equal to one of this instance's listeners.
+	// An upstream equal to one of this instance's listeners: a proxy
+	// listener, a forward's, or the RD Gateway's (design 0004 D4, OI-0006
+	// BA-R1). Through a forward listener, each forward connection's
+	// CONNECT would land on another forward connection.
 	for i, u := range c.Upstreams {
 		if u.Address == "" {
 			continue
@@ -876,12 +880,23 @@ func (v *validator) crossChecks(c *Config) {
 		if err != nil {
 			continue
 		}
-		for _, l := range c.Proxy.Listen {
-			same := a.Port == l.Port() &&
+		same := func(l netip.AddrPort) bool {
+			return l.IsValid() && a.Port == l.Port() &&
 				((a.IsIP() && a.Addr == l.Addr()) || (a.Host == "localhost" && l.Addr().IsLoopback()))
-			if same {
-				v.errf(sub(elem("upstream", v.upstreamIdx[i]), "address"), "%s is this instance's own listener", u.Address)
+		}
+		path := sub(elem("upstream", v.upstreamIdx[i]), "address")
+		for _, l := range c.Proxy.Listen {
+			if same(l) {
+				v.errf(path, "%s is this instance's own listener", u.Address)
 			}
+		}
+		for _, f := range c.Forwards {
+			if same(f.Listen) {
+				v.errf(path, "%s is this instance's listener of forward %q", u.Address, f.Name)
+			}
+		}
+		if same(c.RDGatewayListen()) {
+			v.errf(path, "%s is this instance's RD Gateway listener", u.Address)
 		}
 	}
 
@@ -889,6 +904,7 @@ func (v *validator) crossChecks(c *Config) {
 	v.remotePrivateWarnings(c)
 	v.interfaceWarnings(c)
 	v.forwardWarnings(c)
+	v.rdGatewayWarnings(c)
 
 	// Upstreams that no action uses.
 	used := map[string]bool{}
@@ -1567,6 +1583,8 @@ func (v *validator) forwardListen(c *Config, s, path string) netip.AddrPort {
 		v.errf(path, "%s equals admin.listen", ap)
 	case slices.ContainsFunc(c.Forwards, func(f Forward) bool { return f.Listen == ap }):
 		v.errf(path, "%s equals another forward's listener", ap)
+	case c.RDGatewayListen() == ap:
+		v.errf(path, "%s equals rd_gateway.listen", ap)
 	case !ap.Addr().IsLoopback() && len(c.Proxy.Remote.Sources) == 0:
 		v.errf(path, "non-loopback listener %s needs proxy.remote.sources", ap)
 	default:
@@ -1595,5 +1613,119 @@ func (v *validator) forwardWarnings(c *Config) {
 		}
 		v.warnf(sub(elem("forward", v.forwardIdx[i]), "target"),
 			"%s is blocked for a %s client of this listener (rule %s); every connection to it will be closed", f.Target, f.Class(), d.Rule)
+	}
+}
+
+// maxGatewayNames bounds rd_gateway.names (design 0013 D12).
+const maxGatewayNames = 16
+
+// rdGateway reads the [rd_gateway] table (design 0013 D4, D12). It runs
+// after proxy and admin, whose listeners its listener must not equal, and
+// before the forwards, which must not equal it either.
+func (v *validator) rdGateway(raw map[string]any, c *Config) {
+	m, ok := v.table(raw, "", "rd_gateway")
+	if !ok {
+		return
+	}
+	const base = "rd_gateway"
+	v.known(m, base, "names", "listen", "ports", "keepalive")
+	g := &RDGateway{Ports: []uint16{3389}, Keepalive: time.Minute}
+	namesPath := sub(base, "names")
+	if _, present := m["names"]; !present {
+		v.errf(namesPath, "required; for example names = [\"rdg.internal.example\"]")
+	} else if a, isArray := m["names"].([]any); !isArray {
+		v.strings(m, base, "names") // reports the type
+	} else {
+		// Every string element is checked, even when another one has the
+		// wrong type, so each message names the element as written.
+		list, _ := v.strings(m, base, "names")
+		switch {
+		case len(a) == 0:
+			v.errf(namesPath, "empty list; list the DNS names clients use for the gateway")
+		case len(a) > maxGatewayNames:
+			v.errf(namesPath, "has %d names; at most %d", len(a), maxGatewayNames)
+		}
+		seen := map[string]bool{}
+		for _, e := range list {
+			path := elem(namesPath, e.i)
+			if _, err := netip.ParseAddr(strings.Trim(e.s, "[]")); err == nil {
+				v.errf(path, "%q is an IP address; names are DNS names, which a hosts entry can map to the edge", e.s)
+				continue
+			}
+			name, err := authority.NormalizeName(e.s)
+			if err != nil {
+				v.errf(path, "%q: %s", e.s, err.(*authority.Error).Reason)
+				continue
+			}
+			if seen[name] {
+				v.errf(path, "duplicate name %q", name)
+				continue
+			}
+			seen[name] = true
+			g.Names = append(g.Names, name)
+			if name == "localhost" || !strings.Contains(name, ".") {
+				v.warnf(path, "clients may refuse a gateway name that is not fully qualified; use a DNS name that a hosts entry maps to the edge")
+			}
+		}
+	}
+	if s, ok := v.str(m, base, "listen"); ok {
+		g.Listen = v.gatewayListen(c, s, sub(base, "listen"))
+	}
+	if ports, ok := v.ports(m, base, "ports"); ok {
+		g.Ports = ports
+	}
+	g.Keepalive = v.duration(m, base, "keepalive", g.Keepalive, minTimeout, maxTimeout, true)
+	c.RDGateway = g
+}
+
+// gatewayListen checks rd_gateway.listen at path under the forward's
+// listener rules (design 0013 D12): an IP:port literal, never a wildcard,
+// different from every proxy and admin listener, and on a non-loopback
+// address only with proxy.remote.sources. The forwards, read later, must
+// not equal it.
+func (v *validator) gatewayListen(c *Config, s, path string) netip.AddrPort {
+	ap, err := netip.ParseAddrPort(s)
+	switch {
+	case err != nil:
+		v.errf(path, "%q is not an IP:port literal; host names are not allowed", s)
+		return netip.AddrPort{}
+	case ap.Addr().Zone() != "":
+		v.errf(path, "%q has a zone; use an address without one", s)
+		return netip.AddrPort{}
+	case ap.Addr().Unmap().IsUnspecified():
+		v.errf(path, "%q is a wildcard address; listen on explicit addresses only", s)
+		return netip.AddrPort{}
+	case ap.Port() == 0:
+		v.errf(path, "%q needs a port 1-65535", s)
+		return netip.AddrPort{}
+	}
+	ap = unmapAP(ap)
+	switch {
+	case slices.Contains(c.Proxy.Listen, ap):
+		v.errf(path, "%s equals a proxy listener", ap)
+	case c.Admin.Listen.IsValid() && c.Admin.Listen == ap:
+		v.errf(path, "%s equals admin.listen", ap)
+	case !ap.Addr().IsLoopback() && len(c.Proxy.Remote.Sources) == 0:
+		v.errf(path, "non-loopback listener %s needs proxy.remote.sources", ap)
+	default:
+		return ap
+	}
+	return netip.AddrPort{}
+}
+
+// rdGatewayWarnings reports an RD Gateway that nothing reaches, and an
+// idle limit that the server keepalives cannot keep a session's OUT
+// connection inside (design 0013 D9, D12).
+func (v *validator) rdGatewayWarnings(c *Config) {
+	g := c.RDGateway
+	if g == nil {
+		return
+	}
+	if !g.Listen.IsValid() {
+		v.warnf("rd_gateway", "the RD Gateway is unreachable: it has no listener and no rule hands tunnels to it")
+	}
+	if idle := c.Proxy.IdleTimeout; idle > 0 && g.Keepalive > 0 && idle <= g.Keepalive {
+		v.warnf("rd_gateway.keepalive", "%s is not shorter than proxy.idle_timeout (%s), so an idle session's OUT connection can be closed between keepalives; keep every hop's idle_timeout above it",
+			g.Keepalive, idle)
 	}
 }

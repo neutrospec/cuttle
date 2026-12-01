@@ -31,6 +31,12 @@ ports = []
 default = "upstream:gateway"
 allow_direct = false
 
+[rd_gateway]
+keepalive = "2m"
+ports = [3389]
+listen = "10.8.0.6:18443"
+names = ["RDG.Internal.Example"]
+
 [[upstream]]
 address = "GW.example:3128"
 name = "gateway"

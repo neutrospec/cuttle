@@ -303,6 +303,9 @@ func (s *Sandbox) check(args []string, over map[string]string) error {
 		Forward []struct {
 			Listen string `toml:"listen"`
 		} `toml:"forward"`
+		RDGateway struct {
+			Listen string `toml:"listen"`
+		} `toml:"rd_gateway"`
 	}
 	if _, err := toml.Decode(string(data), &raw); err != nil {
 		return fmt.Errorf("configuration: %v", err)
@@ -319,11 +322,15 @@ func (s *Sandbox) check(args []string, over map[string]string) error {
 			return fmt.Errorf("proxy.listen %s uses a live installation's port", l)
 		}
 	}
-	// A forward's listener binds too (design 0013 D2).
+	// A forward's listener binds too (design 0013 D2), and so does the
+	// RD Gateway's (D4).
 	for _, f := range raw.Forward {
 		if ap, err := netip.ParseAddrPort(f.Listen); err == nil && (ap.Port() == 3128 || ap.Port() == 3129) {
 			return fmt.Errorf("forward listen %s uses a live installation's port", f.Listen)
 		}
+	}
+	if ap, err := netip.ParseAddrPort(raw.RDGateway.Listen); err == nil && (ap.Port() == 3128 || ap.Port() == 3129) {
+		return fmt.Errorf("rd_gateway.listen %s uses a live installation's port", raw.RDGateway.Listen)
 	}
 	if raw.Admin.Listen == nil {
 		return errors.New("admin.listen is unset, so it defaults to 127.0.0.1:3129")

@@ -37,6 +37,9 @@ type Doc struct {
 	Log        DocLog
 	Interfaces []DocInterface
 	Upstreams  []DocUpstream
+	// RDGateway is the [rd_gateway] table, set when the file has it,
+	// even without keys (design 0013 D12).
+	RDGateway Opt[DocRDGateway]
 	// Forwards are the [[forward]] entries (design 0013 D12).
 	Forwards []DocForward
 	Rules    []DocRule
@@ -105,6 +108,14 @@ type DocUpstream struct {
 	// failover_private (design 0012 D2, D3).
 	BindPrivate     Opt[bool]
 	FailoverPrivate Opt[bool]
+}
+
+// DocRDGateway is the [rd_gateway] table of a Doc (design 0013 D12).
+type DocRDGateway struct {
+	Names     Opt[[]string]
+	Listen    Opt[string]
+	Ports     Opt[[]int64]
+	Keepalive Opt[string]
 }
 
 // DocForward is one [[forward]] entry of a Doc (design 0013 D12).
@@ -213,6 +224,14 @@ func docOf(raw map[string]any) *Doc {
 		u.Disclosure, _ = m["disclosure"].(string)
 		d.Upstreams = append(d.Upstreams, u)
 	}
+	if gm, ok := raw["rd_gateway"].(map[string]any); ok {
+		d.RDGateway = Some(DocRDGateway{
+			Names:     optStrings(gm, "names"),
+			Listen:    optStr(gm, "listen"),
+			Ports:     optInts(gm, "ports"),
+			Keepalive: optStr(gm, "keepalive"),
+		})
+	}
 	for _, m := range rawTables(raw, "forward") {
 		f := DocForward{Note: optStr(m, "note")}
 		f.Name, _ = m["name"].(string)
@@ -319,6 +338,8 @@ func (d *Doc) Clone() *Doc {
 	for i := range c.Upstreams {
 		c.Upstreams[i] = c.Upstreams[i].clone()
 	}
+	c.RDGateway.V.Names = cloneList(d.RDGateway.V.Names)
+	c.RDGateway.V.Ports = cloneList(d.RDGateway.V.Ports)
 	c.Forwards = slices.Clone(d.Forwards)
 	c.Rules = slices.Clone(d.Rules)
 	for i := range c.Rules {

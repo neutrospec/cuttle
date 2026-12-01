@@ -1156,16 +1156,21 @@ Move resolved items to Closed with their resolving commit or evidence.
   - AZ-R2 (from the TASK-0050 iteration 2 re-check, nit, docs): the
     third row of 0013 D6's table still reads "The mode's check below"
     although modes are gone; say "Accept any credentials below".
+    Settled in TASK-0052: the row reads "Accept any credentials below".
   - AZ-R3 (from the TASK-0050 iteration 2 re-check, nit, M6.2 test):
     RG1 lists the never-set CHALLENGE flags as `NEGOTIATE_IDENTIFY`,
     `LM_KEY`, OEM, and undefined bits, while D6 also names
     `NEGOTIATE_DATAGRAM` and the reserved bit; the exact-value case
     uses FreeRDP's flags, which lack `0x40`, so an implementation that
     echoed `DATAGRAM` would pass. Add a NEGOTIATE with `0x40` set.
+    Settled in TASK-0052: `TestNTLMChallenge` checks FreeRDP's flags with
+    `0x40` added and other NEGOTIATEs that set it, and RG1 names
+    `NEGOTIATE_DATAGRAM`.
   - AZ-R4 (from the TASK-0050 iteration 2 re-check, nit, docs): 0013
     Consequences says an idle session sends a keepalive every minute
     through every hop; that holds for OUT only, and IN depends on
-    assumption A10, as D9 says. Align the wording.
+    assumption A10, as D9 says. Align the wording. Settled in TASK-0052:
+    the bullet names OUT and leaves IN to A10 and D9.
   - BA-R1 (from the TASK-0051 review, minor, config): the check that
     refuses an upstream address equal to one of this instance's
     listeners (`internal/config/validate.go`) looks only at
@@ -1173,7 +1178,9 @@ Move resolved items to Closed with their resolving commit or evidence.
     forward connection's synthetic `CONNECT` land on another forward
     connection, multiplying one client connection up to
     `proxy.max_connections`. 0004 D4's wording covers every listener;
-    include the forward listeners.
+    include the forward listeners. Settled in TASK-0052: the check also
+    refuses an upstream at a forward's or the RD Gateway's listener,
+    with the sample `upstream-own-listeners.toml`, and 0004 D4 says so.
   - BA-R2 (from the TASK-0051 review, nit, M6.4): `keyPage` in
     `internal/admin/overview.go` has no case for `forward`, so the
     restart-required link for a forward falls back to `/general`, where
@@ -1182,9 +1189,10 @@ Move resolved items to Closed with their resolving commit or evidence.
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
-  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1–AZ-R4, BA-R1, and BA-R2) in the
+  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, and BA-R2) in the
   briefs of the stages they affect; the producer closes each item with
-  the commit that settles it. TASK-0049 settled AY-R1; TASK-0046 settled
+  the commit that settles it. TASK-0052 settled AZ-R2–AZ-R4 and BA-R1;
+  TASK-0049 settled AY-R1; TASK-0046 settled
   AV-R1, AV-R2, and AV-R5;
   TASK-0045 settled V12, AJ-R4, AL-R1,
   AL-R3, AV-R3, AV-R4, AV-R7, and AV-R8; TASK-0040 settled AG-R3, AI-R1–AI-R3, and

@@ -379,3 +379,43 @@ func TestM1CheckCurl(t *testing.T) {
 		}
 	})
 }
+
+// TestRDPTarget checks mockenv rdp-target (design 0013 Interfaces): it
+// refuses a non-loopback address and an unknown mode, records what a
+// connection sends while it runs, answers by its mode, and on stop
+// reports the bytes received and whether they began with an X.224
+// connection request.
+func TestRDPTarget(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	for _, args := range [][]string{{"-listen", "192.0.2.1:18389"}, {"-mode", "loud"}, {"extra"}} {
+		if code := run(append([]string{"rdp-target"}, args...), &stdout, &stderr, func() {}); code != 2 {
+			t.Errorf("%v: exit %d", args, code)
+		}
+	}
+	stdout.Reset()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+	x224 := []byte{0x03, 0x00, 0x00, 0x13, 0x0e, 0xe0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x08, 0x00, 0x03, 0x00, 0x00, 0x00}
+	code := run([]string{"rdp-target", "-listen", addr, "-mode", "echo"}, &stdout, &stderr, func() {
+		c, err := net.DialTimeout("tcp", addr, 5*time.Second)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer c.Close()
+		c.SetDeadline(time.Now().Add(5 * time.Second))
+		c.Write(x224)
+		got := make([]byte, len(x224))
+		if _, err := io.ReadFull(c, got); err != nil || !bytes.Equal(got, x224) {
+			t.Errorf("echo % x, %v", got, err)
+		}
+	})
+	if code != 0 || !strings.Contains(stdout.String(), "rdp-target listening on "+addr+", mode echo") ||
+		!strings.Contains(stdout.String(), "connection 1: received 19 bytes, X.224 connection request: yes") {
+		t.Errorf("exit %d\n%s%s", code, stdout.String(), stderr.String())
+	}
+}

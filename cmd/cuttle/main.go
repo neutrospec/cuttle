@@ -91,6 +91,13 @@ commands:
                                             wait for it to exit (default 15s)
   admin passwd [--stdin]                    set the admin password; --stdin reads
                                             one line from standard input
+  rd-gateway cert [--config PATH] [--json]  show the RD Gateway's certificate
+  rd-gateway export [--out FILE]            write the RD Gateway's certificate for
+                                            clients to trust, with the install
+                                            commands
+  rd-gateway renew [--config PATH]          create a new RD Gateway key and
+                                            certificate and reload the running
+                                            service
   version                                   print the version
 `
 
@@ -174,6 +181,8 @@ func runFor(p sysx.Platform, args []string, lookup env, stdout, stderr io.Writer
 		return exitOK
 	case "admin":
 		return cmdAdmin(rest, lookup, os.Stdin, stdout, stderr)
+	case "rd-gateway":
+		return cmdRDGateway(p, rest, lookup, stdout, stderr)
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usageFor(p))
 		return exitOK

@@ -1,0 +1,35 @@
+# want: 14 upstream[1].address: 127.0.0.1:18444 is this instance's listener of forward "rdg"
+# want: 19 upstream[2].address: localhost:18443 is this instance's RD Gateway listener
+name = "cuttle-gateway"
+
+[proxy]
+default = "direct"
+
+[rd_gateway]
+names = ["rdg.internal.example"]
+listen = "127.0.0.1:18443"
+
+[[upstream]]
+name = "fwd"
+address = "127.0.0.1:18444"
+disclosure = "via"
+
+[[upstream]]
+name = "gw"
+address = "localhost:18443"
+disclosure = "via"
+
+[[forward]]
+name = "rdg"
+listen = "127.0.0.1:18444"
+target = "rdg.internal.example:443"
+
+[[rule]]
+name = "uses"
+hosts = ["a.example.net"]
+action = "upstream:fwd"
+
+[[rule]]
+name = "uses2"
+hosts = ["b.example.net"]
+action = "upstream:gw"

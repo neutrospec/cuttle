@@ -26,6 +26,15 @@ default = "upstream:gateway"
 allow_direct = false
 max_connections_per_source = 64
 
+# The RD Gateway: Remote Desktop clients use one of names as their
+# gateway; it accepts any credentials, and the source allowlist decides
+# who can connect.
+[rd_gateway]
+names = ["RDG.Internal.Example"]
+listen = "10.8.0.6:18443"
+ports = [3389]
+keepalive = "2m"
+
 # Admin UI; set the first password with `cuttle admin passwd`.
 [admin]
 listen = ""

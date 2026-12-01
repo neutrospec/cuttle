@@ -24,6 +24,13 @@ const (
 	// ForwardsActive counts the open connections accepted on forward
 	// listeners (design 0013 D13).
 	ForwardsActive = "forwards_active"
+	// RDGatewaySessionsActive counts the open gateway sessions,
+	// RDGatewayAuthTotal the AUTHENTICATE messages by result, ok or
+	// failed, and RDGatewaySessionErrorsTotal the session errors by
+	// reason: pairing, protocol, or setup_timeout (design 0013 D13).
+	RDGatewaySessionsActive     = "rd_gateway_sessions_active"
+	RDGatewayAuthTotal          = "rd_gateway_auth_total"
+	RDGatewaySessionErrorsTotal = "rd_gateway_session_errors_total"
 	// DecisionLookupsTotal counts decision lookups by result: ok,
 	// not_found, no_address, timeout, error, or canceled (design 0010
 	// D10).

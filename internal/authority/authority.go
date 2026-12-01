@@ -57,6 +57,29 @@ func ParseConnect(target string) (Authority, error) {
 	return parseHostPort(target, false)
 }
 
+// FromHostPort normalizes a host and port given apart, such as the first
+// resource name and the port of an RD Gateway channel create (design 0013
+// D10): a name, an IPv4 literal, or an IPv6 literal with or without
+// brackets, as ParseConnect takes them, and a port 1-65535.
+func FromHostPort(host string, port uint16) (Authority, error) {
+	if port == 0 {
+		return Authority{}, fail("invalid port")
+	}
+	bracketed := false
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") && len(host) >= 2 {
+		host, bracketed = host[1:len(host)-1], true
+	} else if strings.Contains(host, ":") {
+		// An IPv6 literal without brackets.
+		bracketed = true
+	}
+	a, err := normalizeHost(host, bracketed)
+	if err != nil {
+		return Authority{}, err
+	}
+	a.Port = port
+	return a, nil
+}
+
 // HTTPTarget is a parsed absolute-form http:// request target.
 type HTTPTarget struct {
 	Authority

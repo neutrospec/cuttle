@@ -24,6 +24,10 @@ const (
 	// target without a port policy: the operator named the port (design
 	// 0013 D2).
 	KindForward
+	// KindChannel is a channel of the RD Gateway, decided as a CONNECT to
+	// its target with rd_gateway.ports as the port policy of remote
+	// sessions (design 0013 D10).
+	KindChannel
 )
 
 func (k Kind) String() string {
@@ -32,6 +36,8 @@ func (k Kind) String() string {
 		return "http"
 	case KindForward:
 		return "forward"
+	case KindChannel:
+		return "channel"
 	}
 	return "connect"
 }
@@ -146,6 +152,9 @@ type Settings struct {
 	// Interfaces is proxy.interfaces, the default list of direct routes;
 	// empty follows system routing (design 0008 D6).
 	Interfaces []string
+	// ChannelPorts is rd_gateway.ports, the port policy of remote
+	// sessions' channels (design 0013 D10).
+	ChannelPorts []uint16
 }
 
 // Decision is the route chosen for one request.
@@ -227,11 +236,12 @@ func New(s Settings) *Policy {
 // for every later rule and for the dial (design 0010 D3, D5). A nil
 // lookup behaves as one that returns ErrNotResolved. For a given lookup
 // result the decision is deterministic. proxy.remote.ports applies to
-// remote KindConnect and KindHTTP decisions; KindForward has no port
-// policy (design 0013 D2), and local sources have none.
+// remote KindConnect and KindHTTP decisions, and rd_gateway.ports to
+// remote KindChannel decisions; KindForward has no port policy (design
+// 0013 D2, D10), and local sources have none.
 func (p *Policy) Decide(t authority.Authority, k Kind, s SourceClass, lookup Lookup) Decision {
 	d := Decision{Target: t, Kind: k, Source: s}
-	if s == SourceRemote && k != KindForward && !slices.Contains(p.s.RemotePorts, t.Port) {
+	if s == SourceRemote && k != KindForward && !slices.Contains(p.remotePorts(k), t.Port) {
 		d.Rule, d.Action = RulePort, ActionBlock
 		return d
 	}
@@ -280,6 +290,14 @@ func (p *Policy) Decide(t authority.Authority, k Kind, s SourceClass, lookup Loo
 		}
 	}
 	return d
+}
+
+// remotePorts returns the port policy of remote decisions of kind k.
+func (p *Policy) remotePorts(k Kind) []uint16 {
+	if k == KindChannel {
+		return p.s.ChannelPorts
+	}
+	return p.s.RemotePorts
 }
 
 // matches reports whether the rule at 1-based position pos matches t. The

@@ -1,0 +1,12 @@
+# want: 10 rd_gateway.names[2]: duplicate name "rdg.internal.example"
+name = "cuttle-gateway"
+
+[proxy]
+default = "direct"
+
+[rd_gateway]
+names = [
+  "rdg.internal.example",
+  "RDG.Internal.Example.",
+]
+listen = "127.0.0.1:18443"

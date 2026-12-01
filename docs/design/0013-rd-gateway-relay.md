@@ -350,7 +350,7 @@ per TCP connection, as NTLM over HTTP requires
 | --- | --- |
 | No `Authorization`, or a scheme other than `Negotiate` and `NTLM`, such as `Basic` | `401` with two fields, `WWW-Authenticate: Negotiate` and `WWW-Authenticate: NTLM`; any challenge the connection held is dropped |
 | `Negotiate` or `NTLM` with a bare NTLM NEGOTIATE message | `401` with `WWW-Authenticate: <the client's scheme> <base64 CHALLENGE>`; the connection keeps the CHALLENGE |
-| The same scheme with an AUTHENTICATE message, on the connection that holds the CHALLENGE | The mode's check below; success starts the transport (D5), failure answers as the first row |
+| The same scheme with an AUTHENTICATE message, on the connection that holds the CHALLENGE | Accept any credentials below; success starts the transport (D5), failure answers as the first row |
 | `Negotiate` with an SPNEGO token, whose first byte is `0x60` | `401` with only `WWW-Authenticate: NTLM` |
 | An AUTHENTICATE without a CHALLENGE on this connection, or a malformed message | As the first row |
 
@@ -1375,11 +1375,15 @@ type Channel interface {
     End(outcome string)            // writes the decision line once
 }
 
-// Opener turns a channel create into a byte stream. On failure it
+// Opener turns a channel create into a byte stream. It takes the first
+// resource name and the port as the client sent them, so that a name
+// that fails D3 still gets its decision line, which only the opener
+// writes; it normalizes them with authority.FromHostPort. On failure it
 // returns a nil Channel and the HRESULT for the channel response, and
-// has written the decision line (design 0013 D10, D11, D17).
+// has written the decision line (design 0013 D10, D11, D17). ctx ends
+// with the session; its cause tells shutdown from the session's end.
 type Opener interface {
-    Open(ctx context.Context, s *Session, target authority.Authority) (Channel, uint32)
+    Open(ctx context.Context, s *Session, host string, port uint16) (Channel, uint32)
 }
 
 type Deps struct {
@@ -1389,6 +1393,14 @@ type Deps struct {
     Rand   io.Reader
     Log    *slog.Logger
     Live   *stats.Live
+    Tick   time.Duration // how often the session timers read Clock; 100 ms by default
+}
+
+// ConnMeta is what the accepting listener knows of a connection; the
+// proxy's listener wrapper returns connections that carry it (MetaConn).
+type ConnMeta struct {
+    Source policy.SourceClass
+    Client netip.AddrPort
 }
 
 func New(cfg *config.Config, deps Deps) (*Gateway, error)
@@ -1416,8 +1428,10 @@ func (s *CertStore) Create(names []string, now time.Time, rand io.Reader) error
   `CONNECT` head is a variant of `connectHead` without a request.
 - `internal/authority` gains `FromHostPort(host string, port uint16)
   (Authority, error)`, which applies D3 to a channel's resource name.
-- `internal/testenv` gains an MS-TSGU test client: OUT and IN with NTLM
-  under either scheme, an IN body chunked or with `Content-Length`, an
+- `internal/testenv` gains an MS-TSGU test client, in its own package
+  `internal/testenv/tsgu` because `internal/rdgw` imports
+  `internal/config`, whose tests import `internal/testenv`: OUT and IN
+  with NTLM under either scheme, an IN body chunked or with `Content-Length`, an
   option to resend `RDG_OUT_DATA` on OUT after its `200` as MS-TSGU
   describes, every packet, keepalives on a timer and, as an option, an
   answer to each server keepalive, and both closes, with hooks to send
@@ -1425,8 +1439,9 @@ func (s *CertStore) Create(names []string, now time.Time, rand io.Reader) error
   the bytes it receives and can echo, stay silent, send a given number
   of bytes, or close. Neither is linked into `cmd/cuttle`
   ([0007 E2][d7-ac]).
-- `cmd/cuttle` gains `cuttle rd-gateway cert [--json]`, `export [--out
-  FILE]`, and `renew`, and the explain flags of D13. `cuttle paths`
+- `cmd/cuttle` gains `cuttle rd-gateway cert [--config PATH] [--json]`,
+  `export [--out FILE]`, and `renew [--config PATH]`, and the explain
+  flags of D13. `cuttle paths`
   gains a line `rd-gateway` with the directory.
 - [0002 D1][d2-1]'s package table gains `internal/ntlm` and
   `internal/rdgw`.
@@ -1479,7 +1494,7 @@ M6.2, the RD Gateway:
 
 | ID | Criterion | Check |
 | --- | --- | --- |
-| RG1 | For NEGOTIATE flags `0xE20882B7` the CHALLENGE flags are `0xE28A8235`; for a NEGOTIATE without signing, sealing, and version, those bits are clear; `NEGOTIATE_IDENTIFY`, `LM_KEY`, OEM, and undefined bits are never set; `TargetInfo` holds non-empty `MsvAvNbComputerName` and `MsvAvNbDomainName` equal to the NetBIOS name, both DNS pairs, a timestamp, and the end marker; two challenges differ. AUTHENTICATE messages with an empty LM response, with 24 zero bytes, and with offsets outside the message parse or fail as specified. | T0 `TestNTLMChallenge`, `TestNTLMParse` |
+| RG1 | For NEGOTIATE flags `0xE20882B7` the CHALLENGE flags are `0xE28A8235`; for a NEGOTIATE without signing, sealing, and version, those bits are clear; `NEGOTIATE_IDENTIFY`, `NEGOTIATE_DATAGRAM`, `LM_KEY`, OEM, and undefined bits are never set, also when the NEGOTIATE sets them, `0x40` included; `TargetInfo` holds non-empty `MsvAvNbComputerName` and `MsvAvNbDomainName` equal to the NetBIOS name, both DNS pairs, a timestamp, and the end marker; two challenges differ. AUTHENTICATE messages with an empty LM response, with 24 zero bytes, and with offsets outside the message parse or fail as specified. | T0 `TestNTLMChallenge`, `TestNTLMParse` |
 | RG2 | Every packet of D8 encodes and decodes in both directions, strings include their terminating zero in the count, a packet over 65,545 bytes and a data packet whose length disagrees with its header are refused. | T0 `TestTSGUPackets` |
 | RG3 | A created certificate is RSA 2048 with SHA-256, self-signed, `CA:FALSE` critical, key usage digital signature and key encipherment critical, extended key usage server authentication only, SANs exactly `names` as DNS names, common name the first name, `NotBefore` one hour before the injected now, at most 825 days of validity, and no CRL, OCSP, or AIA extension; Go's verifier accepts it with itself as the only root for each name. Files are 0600 in a 0700 directory, and on Windows the key file has the private DACL of [0011 D5][d11-5]; a key readable by the group, and on Windows one whose DACL grants another account read access, is refused at load; a mismatched pair is refused. | T0 `TestRDGatewayCertificate`, whose Windows cases run in the Windows CI job ([0011 D14][d11-14]) |
 | RG4 | Each D12 `[rd_gateway]` error and warning has its sample, and the table survives the canonical writer. | T0 `TestConfigRDGateway`, `TestCanonicalRoundTrip` |
@@ -1842,7 +1857,9 @@ Answers to the questions of iteration 1:
 - The decision log has a line per forwarded connection at the edge, per
   handoff and channel at the gateway, and the gateway's statistics show
   an RDP session under two routes.
-- An idle session sends a keepalive every minute through every hop.
+- An idle session's OUT connection carries a server keepalive every
+  minute through every hop; whether its IN connection carries the
+  client's depends on the client (assumption A10, D9).
 - The forward gives cuttle a general TCP port forward, routed by the
   rules, for other services too.
 - The same features also allow the placement the user did not choose:

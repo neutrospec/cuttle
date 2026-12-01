@@ -729,3 +729,33 @@ removes entries. Append new entries at the end, oldest first.
   close ends them, and start the binary on the proxy listener's address,
   never on a forward's. Before waiting for a line, name which side
   closes each direction.
+
+### 2026-12-01 — implementer — wrapped Markdown in scripted doc edits, again
+
+- Task: TASK-0052, marking OI-0006 items settled in `docs/OPEN_ISSUES.md`
+  with a `python3 - <<'EOF'` script that asserts every old text before
+  writing.
+- Attempts: 2, recorded because the 2026-12-01 entry on wrapped Markdown
+  already covers the failure and it still recurred.
+- What failed: the BA-R1 paragraph had been printed with `sed -n`, but
+  the old text was typed again from the brief's quotation, which wraps
+  `connection, multiplying one client connection up to` differently;
+  the script stopped with `miss` before writing anything.
+- What to do instead: paste the old text from the `sed -n` output of the
+  same turn, never from a brief or a review that quotes the record.
+
+### 2026-12-01 — implementer — imports added to internal/testenv
+
+- Task: TASK-0052, adding the MS-TSGU test client to `internal/testenv`,
+  which imported `internal/rdgw`, which imports `internal/config`.
+- Attempts: 1, recorded because the failure shows only in other
+  packages and forced a move of the finished client.
+- What failed: `internal/config`'s tests import `internal/testenv`, so
+  `go vet ./...` (and `go test ./internal/config`) stopped with `import
+  cycle not allowed in test` once testenv imported a package that
+  imports `internal/config`; the gateway's own tests still passed.
+- What to do instead: before importing a cuttle package into
+  `internal/testenv`, check `go list -deps <package> | grep
+  internal/config`; put a helper that needs such a package into a
+  sub-package, as `internal/testenv/tsgu` does, and run `go vet ./...`
+  after adding it.

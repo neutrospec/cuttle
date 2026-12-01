@@ -65,6 +65,9 @@ type serveState struct {
 	// shutdownWithin replaces Proxy.ShutdownWithin in tests, which record
 	// the handler part of the drain budget (OI-0006 AM-R1).
 	shutdownWithin func(p *proxy.Proxy, ctx context.Context, handlers time.Duration) error
+	// gatewayClock replaces the RD Gateway's clock in tests (design 0013
+	// D7, D9); nil is the real clock.
+	gatewayClock func() time.Time
 
 	p         *proxy.Proxy
 	startCfg  *config.Config // the configuration the listeners were bound with
@@ -310,6 +313,32 @@ func (s *serveState) run(stderr io.Writer, listen func(network, address string) 
 			}
 		}
 	}
+	// The RD Gateway's own listener follows them too (design 0013 D4).
+	gateway := proxy.GatewayDeps{CertDir: s.paths.RDGateway.Path, Clock: s.gatewayClock}
+	if addr := cfg.RDGatewayListen(); addr.IsValid() {
+		gateway.Listen = addr
+		l, err := listen("tcp", addr.String())
+		switch {
+		case err == nil:
+			gateway.Listener = l
+		case addr.Addr().IsLoopback():
+			closeForwards()
+			closeAll()
+			return fail("bind rd_gateway.listen "+addr.String(), err)
+		default:
+			s.log.Warn("listener retrying", "address", addr.String(), "error", err.Error(), "retry", retryInterval.String(),
+				"listener", "rd_gateway")
+			gateway.Err = err
+		}
+	}
+	closeForwards = func(close func()) func() {
+		return func() {
+			close()
+			if gateway.Listener != nil {
+				gateway.Listener.Close()
+			}
+		}
+	}(closeForwards)
 	var network netx.Network = netx.System{}
 	if s.network != nil {
 		network = s.network
@@ -322,6 +351,7 @@ func (s *serveState) run(stderr io.Writer, listen func(network, address string) 
 		Listeners:     listeners,
 		Retry:         retry,
 		Forwards:      forwards,
+		Gateway:       gateway,
 		Bind:          listen,
 		RetryInterval: retryInterval,
 		Logger:        s.log,
@@ -607,12 +637,28 @@ func (s *serveState) Status() control.Status {
 			Error: f.Error, Since: f.Since.UTC(), Active: f.Active})
 	}
 	for _, t := range s.p.Tunnels() {
-		st.Tunnels = append(st.Tunnels, control.Tunnel{Target: t.Target, Kind: t.Kind, Forward: t.Forward, Action: t.Action,
-			Upstream: t.Upstream, Source: t.Source, Interface: t.Interface, AgeS: int64(now.Sub(t.Started) / time.Second),
-			Up: t.Up, Down: t.Down})
+		st.Tunnels = append(st.Tunnels, control.Tunnel{Target: t.Target, Kind: t.Kind, Forward: t.Forward, Session: t.Session,
+			Action: t.Action, Upstream: t.Upstream, Source: t.Source, Interface: t.Interface,
+			AgeS: int64(now.Sub(t.Started) / time.Second), Up: t.Up, Down: t.Down})
 	}
+	st.RDGateway = rdGatewayStatus(s.p.RDGateway())
 	if n, ok := sysx.OpenFileLimit(); ok {
 		st.RlimitNofile = n
 	}
 	return st
+}
+
+// rdGatewayStatus converts the proxy's RD Gateway state for the control
+// socket (design 0013 D13).
+func rdGatewayStatus(g proxy.RDGatewayStatus) control.RDGateway {
+	out := control.RDGateway{State: g.State, Error: g.Error, Names: append([]string{}, g.Names...), SessionsActive: g.SessionsActive,
+		Listener: control.RDGatewayListener{Address: g.Listener.Address, State: g.Listener.State, Error: g.Listener.Error}}
+	if !g.Listener.Since.IsZero() {
+		out.Listener.Since = g.Listener.Since.UTC()
+	}
+	if c := g.Certificate; c != nil {
+		out.Certificate = &control.RDGatewayCertificate{SHA256: c.SHA256, Names: append([]string{}, c.Names...),
+			NotBefore: c.NotBefore.UTC(), NotAfter: c.NotAfter.UTC(), CoversNames: c.CoversNames, Uncovered: c.Uncovered}
+	}
+	return out
 }

@@ -1,0 +1,10 @@
+# want: 10 rd_gateway.keepalive: invalid duration "1 minute"
+name = "cuttle-gateway"
+
+[proxy]
+default = "direct"
+
+[rd_gateway]
+names = ["rdg.internal.example"]
+listen = "127.0.0.1:18443"
+keepalive = "1 minute"

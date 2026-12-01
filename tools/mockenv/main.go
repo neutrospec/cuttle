@@ -27,6 +27,11 @@
 //
 // runs the M1 client check end to end, one session per client, and exits 1
 // if any case fails.
+//
+//	mockenv rdp-target [-listen IP:port] [-mode silent|echo|close|send:N]
+//
+// runs the mock RDP target of design 0013 on a loopback address for the
+// device checks, and on stop prints the bytes each connection sent.
 package main
 
 import (
@@ -49,6 +54,7 @@ const usage = `usage:
   mockenv serve [-dir DIR] [-mode NAME=MODE ...]
   mockenv check-disclosure -dir DIR [-names a,b] [-client addr,...] [-target URL ...]
   mockenv m1-check [-clients chrome,curl] [-out DIR] [-cuttle PATH] [-chrome PATH] [-curl PATH] [-lna=false]
+  mockenv rdp-target [-listen IP:port] [-mode silent|echo|close|send:N]
 `
 
 // run executes one subcommand and returns the exit status: 0 on success, 1
@@ -66,6 +72,8 @@ func run(args []string, stdout, stderr io.Writer, wait func()) int {
 		return runCheckDisclosure(args[1:], stdout, stderr)
 	case "m1-check":
 		return runM1Check(args[1:], stdout, stderr)
+	case "rdp-target":
+		return runRDPTarget(args[1:], stdout, stderr, wait)
 	case "-h", "-help", "--help", "help":
 		fmt.Fprint(stdout, usage)
 		return 0

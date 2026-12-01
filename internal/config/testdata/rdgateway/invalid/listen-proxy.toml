@@ -1,0 +1,10 @@
+# want: 10 rd_gateway.listen: 127.0.0.1:3128 equals a proxy listener
+name = "cuttle-gateway"
+
+[proxy]
+listen = ["127.0.0.1:3128"]
+default = "direct"
+
+[rd_gateway]
+names = ["rdg.internal.example"]
+listen = "127.0.0.1:3128"

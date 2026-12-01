@@ -38,6 +38,9 @@ type Config struct {
 	// Forwards are the [[forward]] entries in file order (design 0013
 	// D2, D12).
 	Forwards []Forward
+	// RDGateway is the [rd_gateway] table; nil without it, when the RD
+	// Gateway is off (design 0013 D4, D12).
+	RDGateway *RDGateway
 
 	// SHA256 is the hex digest of the file content.
 	SHA256 string
@@ -137,6 +140,22 @@ type Forward struct {
 	Target string
 }
 
+// RDGateway is the [rd_gateway] table (design 0013 D4, D12).
+type RDGateway struct {
+	// Names are the DNS names clients use for the gateway, normalized:
+	// the certificate's subject alternative names (design 0013 D7).
+	Names []string
+	// Listen is the RD Gateway's own listener; the zero value means none.
+	// It applies at the next start.
+	Listen netip.AddrPort
+	// Ports are the target ports of remote sessions' channels; empty
+	// refuses every remote channel (design 0013 D10).
+	Ports []uint16
+	// Keepalive is the server keepalive interval in the data state; 0
+	// turns server keepalives off (design 0013 D9).
+	Keepalive time.Duration
+}
+
 // Class returns the source class of the forward's listener: local for a
 // loopback listener and remote otherwise. It is the class that
 // `cuttle explain --forward` and the validator's block warning assume;
@@ -222,12 +241,31 @@ func (c *Config) PolicySettings() policy.Settings {
 		RemotePorts:       c.Proxy.Remote.Ports,
 		RemoteAllowDirect: c.Proxy.Remote.AllowDirect,
 		Interfaces:        c.Proxy.Interfaces,
+		ChannelPorts:      c.channelPorts(),
 	}
+}
+
+// channelPorts returns rd_gateway.ports, or none without [rd_gateway].
+func (c *Config) channelPorts() []uint16 {
+	if c.RDGateway == nil {
+		return nil
+	}
+	return c.RDGateway.Ports
+}
+
+// RDGatewayListen returns rd_gateway.listen, or the zero value without a
+// listener or without [rd_gateway].
+func (c *Config) RDGatewayListen() netip.AddrPort {
+	if c.RDGateway == nil {
+		return netip.AddrPort{}
+	}
+	return c.RDGateway.Listen
 }
 
 // RestartRequired lists the restart-only keys whose values in next differ
 // from the running ones (design 0004 D3, D6 step 5): proxy.listen,
-// admin.listen, and forward when the set of forward listeners differs
+// admin.listen, forward when the set of forward listeners differs, and
+// rd_gateway.listen, a removed [rd_gateway] with a listener included
 // (design 0013 D12).
 func RestartRequired(running, next *Config) []string {
 	out := []string{}
@@ -239,6 +277,9 @@ func RestartRequired(running, next *Config) []string {
 	}
 	if !slices.Equal(forwardListens(running), forwardListens(next)) {
 		out = append(out, "forward")
+	}
+	if running.RDGatewayListen() != next.RDGatewayListen() {
+		out = append(out, "rd_gateway.listen")
 	}
 	return out
 }

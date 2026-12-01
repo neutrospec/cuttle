@@ -120,6 +120,7 @@ func trackedStatus(ex *exchange, kind string) TunnelStatus {
 		Action:    ex.d.Action.String(),
 		Upstream:  ex.d.Upstream,
 		Forward:   ex.forward,
+		Session:   ex.session,
 		Source:    ex.source.String(),
 		Interface: ex.ifaceName(),
 		Started:   ex.start,

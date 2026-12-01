@@ -1,0 +1,6 @@
+# want: 3 rd_gateway: must be a table, not a string
+name = "cuttle-gateway"
+rd_gateway = "on"
+
+[proxy]
+default = "direct"

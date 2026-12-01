@@ -58,8 +58,9 @@ func (p *Proxy) serveForwardLocked(f *forwardListener, l net.Listener) {
 	go p.acceptForwards(f, l)
 }
 
-// closeForwardListeners closes every bound forward listener, in step 1 of
-// shutdown; a retried one stops at done (design 0013 Failure behavior).
+// closeForwardListeners closes every bound forward listener and the RD
+// Gateway's, in step 1 of shutdown; a retried one stops at done (design
+// 0013 Failure behavior).
 func (p *Proxy) closeForwardListeners() {
 	p.lmu.Lock()
 	defer p.lmu.Unlock()
@@ -67,6 +68,9 @@ func (p *Proxy) closeForwardListeners() {
 		if f.st.ln != nil {
 			f.st.ln.Close()
 		}
+	}
+	if p.gwl != nil && p.gwl.st.ln != nil {
+		p.gwl.st.ln.Close()
 	}
 }
 

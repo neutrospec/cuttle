@@ -28,6 +28,11 @@ var (
 		`# Upstream proxies. disclosure: "via" for another cuttle instance,`,
 		`# "none" for an egress proxy.`,
 	}
+	rdGatewayComment = []string{
+		"# The RD Gateway: Remote Desktop clients use one of names as their",
+		"# gateway; it accepts any credentials, and the source allowlist decides",
+		"# who can connect.",
+	}
 	forwardComment = []string{
 		"# Forwards: each connection to listen goes to target, routed by the",
 		"# rules as a CONNECT to it.",
@@ -39,9 +44,9 @@ var (
 const maxLineWidth = 80
 
 // Encode writes d in the canonical form of design 0009 D6: the header
-// comment, name, [proxy], [proxy.remote], [admin], [stats], [log], then the
-// [[interface]], [[upstream]], [[forward]] (design 0013 D12), and [[rule]]
-// entries, each table with its
+// comment, name, [proxy], [proxy.remote], [rd_gateway] (design 0013 D12),
+// [admin], [stats], [log], then the [[interface]], [[upstream]],
+// [[forward]], and [[rule]] entries, each table with its
 // keys in schema order and only the keys d sets. A table without a set key
 // is left out, but every entry of an array of tables is written, even an
 // empty one, so that an incomplete draft still shows as an error rather
@@ -79,6 +84,16 @@ func (d *Doc) Encode() []byte {
 		e.optBool("allow_direct", r.AllowDirect)
 		e.optInt("max_connections_per_source", r.MaxConnectionsPerSource)
 	})
+	if g := d.RDGateway; g.Set {
+		// Written even without keys: the table's presence turns the RD
+		// Gateway on.
+		e.entry(rdGatewayComment, "[rd_gateway]", func() {
+			e.strs("names", g.V.Names)
+			e.optStr("listen", g.V.Listen)
+			e.ints("ports", g.V.Ports)
+			e.optStr("keepalive", g.V.Keepalive)
+		})
+	}
 	e.table(adminComment, "[admin]", func() { e.optStr("listen", d.Admin.Listen) })
 	e.table(nil, "[stats]", func() {
 		e.optInt("retention_days", d.Stats.RetentionDays)

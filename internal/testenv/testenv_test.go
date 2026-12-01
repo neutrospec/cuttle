@@ -137,6 +137,8 @@ func TestBinaryHelperIsolation(t *testing.T) {
 		"forward 3128": "name = \"cuttle-test\"\n[proxy]\nlisten = [\"127.0.0.1:41000\"]\ndefault = \"block\"\n[admin]\nlisten = \"\"\n" +
 			"[[forward]]\nname = \"f\"\nlisten = \"127.0.0.1:41002\"\ntarget = \"a.example:1\"\n" +
 			"[[forward]]\nname = \"g\"\nlisten = \"127.0.0.1:3128\"\ntarget = \"a.example:1\"\n",
+		"rd_gateway 3129": "name = \"cuttle-test\"\n[proxy]\nlisten = [\"127.0.0.1:41000\"]\ndefault = \"block\"\n[admin]\nlisten = \"\"\n" +
+			"[rd_gateway]\nnames = [\"rdg.cuttle.test\"]\nlisten = \"127.0.0.1:3129\"\n",
 	}
 	for name, text := range serveCases {
 		t.Run("serve "+name, func(t *testing.T) {

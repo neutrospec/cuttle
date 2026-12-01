@@ -33,6 +33,7 @@ import (
 	"github.com/neutrospec/cuttle/internal/iface"
 	"github.com/neutrospec/cuttle/internal/netx"
 	"github.com/neutrospec/cuttle/internal/policy"
+	"github.com/neutrospec/cuttle/internal/rdgw"
 	"github.com/neutrospec/cuttle/internal/stats"
 )
 
@@ -107,6 +108,9 @@ type Deps struct {
 	// Forwards are the listeners of the [[forward]] entries the instance
 	// started with, bound or to retry with Bind (design 0013 D2).
 	Forwards []ForwardListener
+	// Gateway holds the RD Gateway's certificate directory and listener
+	// (design 0013 D4, D7).
+	Gateway GatewayDeps
 }
 
 // ForwardListener is the listener of one [[forward]] entry at startup: a
@@ -182,6 +186,10 @@ type Proxy struct {
 	// fwds are the forward listeners, in the order of Deps.Forwards; their
 	// states are guarded by lmu (design 0013 D2).
 	fwds []*forwardListener
+	// gw is the RD Gateway, off without [rd_gateway], and gwl its own
+	// listener, nil without one; lmu guards gwl's state (design 0013 D4).
+	gw  *rdgw.Gateway
+	gwl *gatewayListener
 	// fwdCtx ends the decisions and dials of forward connections at
 	// shutdown, which nothing read from their clients could end (design
 	// 0013 Failure behavior).
@@ -358,7 +366,8 @@ func New(cfg *config.Config, deps Deps) (*Proxy, error) {
 	if len(deps.Listeners)+len(deps.Retry) == 0 {
 		return nil, errors.New("proxy: no listeners")
 	}
-	retryForward := slices.ContainsFunc(deps.Forwards, func(f ForwardListener) bool { return f.Listener == nil })
+	retryForward := slices.ContainsFunc(deps.Forwards, func(f ForwardListener) bool { return f.Listener == nil }) ||
+		(deps.Gateway.Listen.IsValid() && deps.Gateway.Listener == nil)
 	if (len(deps.Retry) > 0 || retryForward) && deps.Bind == nil {
 		return nil, errors.New("proxy: Deps.Bind is required to retry listeners")
 	}
@@ -399,6 +408,7 @@ func New(cfg *config.Config, deps Deps) (*Proxy, error) {
 		p.addBoundLocked(l)
 	}
 	p.fwds = forwardListeners(deps.Forwards, time.Now())
+	p.gwl = newGatewayListener(deps.Gateway, time.Now())
 	p.fwdCtx, p.fwdCancel = context.WithCancel(context.Background())
 	ups := map[string]*upstream{}
 	for _, u := range cfg.Upstreams {
@@ -418,6 +428,16 @@ func New(cfg *config.Config, deps Deps) (*Proxy, error) {
 	for _, up := range ups {
 		up.hold.publish()
 	}
+	var store *rdgw.CertStore
+	if deps.Gateway.CertDir != "" {
+		store = &rdgw.CertStore{Dir: deps.Gateway.CertDir}
+	}
+	gw, err := rdgw.New(cfg, rdgw.Deps{Opener: channelOpener{p}, Store: store, Clock: deps.Gateway.Clock,
+		Rand: deps.Gateway.Rand, Log: deps.Logger, Live: deps.Live, Tick: deps.Gateway.Tick})
+	if err != nil {
+		return nil, fmt.Errorf("proxy: %w", err)
+	}
+	p.gw = gw
 	p.srv = &http.Server{
 		Handler:                      p,
 		ReadHeaderTimeout:            ReadHeaderTimeout,
@@ -748,6 +768,9 @@ func (p *Proxy) Reload(cfg *config.Config) error {
 		up.hold.publish()
 	}
 	old.closeIdleDirect()
+	// The RD Gateway turns on or off, and loads its certificate pair
+	// again (design 0013 D12).
+	p.gw.Reload(cfg)
 	return nil
 }
 
@@ -777,6 +800,14 @@ func (p *Proxy) Serve() error {
 		} else {
 			p.serving.Add(1)
 			go p.retry(f.st, func(l net.Listener) { p.serveForwardLocked(f, l) }, "forward", f.name)
+		}
+	}
+	if g := p.gwl; g != nil {
+		if g.st.ln != nil {
+			p.serveGatewayLocked(g.st.ln)
+		} else {
+			p.serving.Add(1)
+			go p.retry(g.st, p.serveGatewayLocked, "listener", "rd_gateway")
 		}
 	}
 	p.lmu.Unlock()
@@ -864,7 +895,9 @@ func (p *Proxy) ShutdownWithin(ctx context.Context, handlers time.Duration) erro
 		p.srv.Close()
 	}
 	// Step 4: forward connections still deciding or dialing end with
-	// outcome shutdown, and every tracked connection closes.
+	// outcome shutdown, and every tracked connection closes; gateway
+	// sessions end, and so do their channels, with outcome shutdown
+	// (design 0013 Failure behavior).
 	p.fwdCancel()
 	p.mu.Lock()
 	ts := make([]tracked, 0, len(p.tunnels))
@@ -875,6 +908,9 @@ func (p *Proxy) ShutdownWithin(ctx context.Context, handlers time.Duration) erro
 	for _, t := range ts {
 		t.shutdown()
 	}
+	gctx, gcancel := context.WithTimeout(context.Background(), handlers)
+	p.gw.Shutdown(gctx)
+	gcancel()
 	if n := p.handlers.wait(handlers); n > 0 {
 		p.log.Warn("shutdown: handlers still running", "count", n, "waited", handlers.String())
 	}
@@ -891,9 +927,11 @@ const MaxTunnelList = 500
 // displays (design 0002 D7, 0006 D4).
 type TunnelStatus struct {
 	Target string // normalized authority
-	Kind   string // "connect", "forward" (design 0013 D13), or "upgrade" for a connection upgraded after a 101
+	Kind   string // "connect", "forward" or "channel" (design 0013 D13), or "upgrade" for a connection upgraded after a 101
 	// Forward is the forward's name for kind forward.
-	Forward  string
+	Forward string
+	// Session is the gateway session of kind channel (design 0013 D13).
+	Session  string
 	Action   string // direct or upstream
 	Upstream string
 	Source   string // local or remote

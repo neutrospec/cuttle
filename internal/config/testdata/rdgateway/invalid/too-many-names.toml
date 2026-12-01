@@ -1,0 +1,9 @@
+# want: 8 rd_gateway.names: has 17 names; at most 16
+name = "cuttle-gateway"
+
+[proxy]
+default = "direct"
+
+[rd_gateway]
+names = ["n0.example.net", "n1.example.net", "n2.example.net", "n3.example.net", "n4.example.net", "n5.example.net", "n6.example.net", "n7.example.net", "n8.example.net", "n9.example.net", "n10.example.net", "n11.example.net", "n12.example.net", "n13.example.net", "n14.example.net", "n15.example.net", "n16.example.net"]
+listen = "127.0.0.1:18443"

@@ -1,0 +1,8 @@
+# want: 7 rd_gateway.names: required; for example names = ["rdg.internal.example"]
+name = "cuttle-gateway"
+
+[proxy]
+default = "direct"
+
+[rd_gateway]
+listen = "127.0.0.1:18443"

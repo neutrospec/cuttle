@@ -1,0 +1,15 @@
+# want: 11 rd_gateway.names[1]: non-ASCII host name; send the A-label (xn--) form
+# want: 12 rd_gateway.names[2]: "a..b": invalid host name
+# want: 13 rd_gateway.names[3]: must be a string, not an integer
+name = "cuttle-gateway"
+
+[proxy]
+default = "direct"
+
+[rd_gateway]
+names = [
+  "bücher.test",
+  "a..b",
+  42,
+]
+listen = "127.0.0.1:18443"

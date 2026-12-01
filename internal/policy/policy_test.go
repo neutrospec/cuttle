@@ -150,8 +150,42 @@ func TestPolicyTable(t *testing.T) {
 			t.Errorf("forward %s %s: got %q %s kind %s", c.src, c.target, d.Rule, d.Route(), d.Kind)
 		}
 	}
-	if KindForward.String() != "forward" || KindConnect.String() != "connect" || KindHTTP.String() != "http" {
-		t.Errorf("kind names %s %s %s", KindForward, KindConnect, KindHTTP)
+	if KindForward.String() != "forward" || KindConnect.String() != "connect" || KindHTTP.String() != "http" ||
+		KindChannel.String() != "channel" {
+		t.Errorf("kind names %s %s %s %s", KindForward, KindConnect, KindHTTP, KindChannel)
+	}
+
+	// A channel of a remote session has rd_gateway.ports as its port
+	// policy instead of proxy.remote.ports; a local session's has none
+	// (design 0013 D10).
+	pc := New(Settings{
+		Rules:         []Rule{{Name: "pcs", Hosts: []string{"pc.example"}, Route: Route{Action: ActionDirect}}},
+		Default:       Route{Action: ActionDirect},
+		RemoteDefault: Route{Action: ActionBlock},
+		RemotePorts:   []uint16{80, 443},
+		ChannelPorts:  []uint16{3389},
+		// Remote direct allowed, so that the port step decides alone.
+		RemoteAllowDirect: true,
+	})
+	for _, c := range []struct {
+		target string
+		kind   Kind
+		src    SourceClass
+		rule   string
+	}{
+		{"pc.example:3389", KindChannel, SourceRemote, "pcs"},
+		{"pc.example:443", KindChannel, SourceRemote, "port"},
+		{"pc.example:3390", KindChannel, SourceLocal, "pcs"},
+		{"pc.example:3389", KindConnect, SourceRemote, "port"},
+		{"pc.example:443", KindConnect, SourceRemote, "pcs"},
+	} {
+		d := pc.Decide(mustConnect(t, c.target), c.kind, c.src, nil)
+		if d.Rule != c.rule || d.Kind != c.kind {
+			t.Errorf("%s %s %s: rule %q kind %s", c.kind, c.src, c.target, d.Rule, d.Kind)
+		}
+	}
+	if d := New(Settings{RemoteAllowDirect: true}).Decide(mustConnect(t, "pc.example:3389"), KindChannel, SourceRemote, nil); d.Rule != RulePort {
+		t.Errorf("no rd_gateway.ports: rule %q, want port", d.Rule)
 	}
 }
 

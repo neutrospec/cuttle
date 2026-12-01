@@ -52,12 +52,12 @@ func TestPaths(t *testing.T) {
 	}
 	files := map[string]func(Paths) []Item{
 		"XDG_CONFIG_HOME": func(p Paths) []Item { return []Item{p.Config} },
-		"XDG_DATA_HOME":   func(p Paths) []Item { return []Item{p.Password} },
+		"XDG_DATA_HOME":   func(p Paths) []Item { return []Item{p.Password, p.RDGateway} },
 		"XDG_STATE_HOME":  func(p Paths) []Item { return []Item{p.Stats, p.Log} },
 	}
 	names := map[string][]string{
 		"XDG_CONFIG_HOME": {"cuttle/config.toml"},
-		"XDG_DATA_HOME":   {"cuttle/admin-password"},
+		"XDG_DATA_HOME":   {"cuttle/admin-password", "cuttle/rd-gateway"},
 		"XDG_STATE_HOME":  {"cuttle/stats.db", "cuttle/cuttle.log"},
 	}
 	for v, def := range defaults {
@@ -272,6 +272,7 @@ func TestPathsWindows(t *testing.T) {
 		{p.Stats, Item{local + `\cuttle\stats.db`, "LOCALAPPDATA; XDG_STATE_HOME unset"}},
 		{p.Log, Item{local + `\cuttle\cuttle.log`, "LOCALAPPDATA; XDG_STATE_HOME unset"}},
 		{p.Control, Item{local + `\cuttle\control.sock`, "LOCALAPPDATA; XDG_RUNTIME_DIR unset"}},
+		{p.RDGateway, Item{local + `\cuttle\rd-gateway`, "LOCALAPPDATA; XDG_DATA_HOME unset"}},
 	} {
 		if c.got != c.want {
 			t.Errorf("got %+v, want %+v", c.got, c.want)
@@ -285,12 +286,12 @@ func TestPathsWindows(t *testing.T) {
 	// their source.
 	files := map[string]func(Paths) []Item{
 		"XDG_CONFIG_HOME": func(p Paths) []Item { return []Item{p.Config} },
-		"XDG_DATA_HOME":   func(p Paths) []Item { return []Item{p.Password} },
+		"XDG_DATA_HOME":   func(p Paths) []Item { return []Item{p.Password, p.RDGateway} },
 		"XDG_STATE_HOME":  func(p Paths) []Item { return []Item{p.Stats, p.Log} },
 	}
 	names := map[string][]string{
 		"XDG_CONFIG_HOME": {`cuttle\config.toml`},
-		"XDG_DATA_HOME":   {`cuttle\admin-password`},
+		"XDG_DATA_HOME":   {`cuttle\admin-password`, `cuttle\rd-gateway`},
 		"XDG_STATE_HOME":  {`cuttle\stats.db`, `cuttle\cuttle.log`},
 	}
 	for v := range files {

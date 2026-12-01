@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/neutrospec/cuttle/internal/config"
 	"github.com/neutrospec/cuttle/internal/netx"
@@ -68,13 +69,17 @@ func cmdCheck(p sysx.Platform, args []string, lookup env, stdout, stderr io.Writ
 		fmt.Fprintln(stderr, "cuttle:", err)
 		return exitFailure
 	}
-	_, report, err := config.LoadFor(path, p)
+	cfg, report, err := config.LoadFor(path, p)
 	if report == nil {
 		fmt.Fprintln(stderr, "cuttle:", err)
 		return exitFailure
 	}
 	for _, e := range report.Errors {
 		fmt.Fprintln(stdout, "error:", e)
+	}
+	// The RD Gateway's certificate, read from its files (design 0013 D12).
+	if pp, perr := paths.Resolve(lookup); cfg != nil && perr == nil {
+		report.Warnings = append(report.Warnings, certificateWarnings(cfg, path, pp.RDGateway.Path, time.Now())...)
 	}
 	if err := config.CheckFileSecurity(path); err != nil {
 		fmt.Fprintln(stdout, "error:", strings.TrimPrefix(err.Error(), config.ErrInsecureFile.Error()+": "))

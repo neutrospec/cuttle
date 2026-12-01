@@ -12,6 +12,7 @@ import (
 
 	"github.com/neutrospec/cuttle/internal/control"
 	"github.com/neutrospec/cuttle/internal/paths"
+	"github.com/neutrospec/cuttle/internal/rdgw"
 )
 
 // controlTimeout bounds a status or reload request over the control socket.
@@ -134,6 +135,7 @@ func printStatus(w io.Writer, st *control.Status, now time.Time) {
 		}
 		fmt.Fprintf(tw, "%s, %d active\n", line, f.Active)
 	}
+	printRDGateway(tw, st.RDGateway, now)
 	// Windows has no open-file limit, and a darwin instance whose limit
 	// could not be read reports none either (design 0011 D2).
 	if st.RlimitNofile == 0 {
@@ -269,4 +271,39 @@ func cmdReload(args []string, lookup env, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintln(stdout, "reloaded")
 	return exitOK
+}
+
+// printRDGateway writes the RD Gateway's lines of the text form (design
+// 0013 D13): its state, where it is reached, and its sessions, then the
+// certificate's names, fingerprint, and expiry.
+func printRDGateway(tw io.Writer, g control.RDGateway, now time.Time) {
+	switch g.State {
+	case "", control.RDGatewayOff:
+		fmt.Fprintln(tw, "rd-gateway\toff")
+		return
+	case control.RDGatewayUnavailable:
+		fmt.Fprintf(tw, "rd-gateway\tunavailable: %s\n", g.Error)
+	default:
+		where := "through rd-gateway rules"
+		if g.Listener.State != "none" {
+			where = "on " + g.Listener.Address + " (" + g.Listener.State
+			if g.Listener.Error != "" {
+				where += ": " + g.Listener.Error
+			}
+			where += ")"
+		}
+		sessions := fmt.Sprintf("%d sessions", g.SessionsActive)
+		if g.SessionsActive == 1 {
+			sessions = "1 session"
+		}
+		fmt.Fprintf(tw, "rd-gateway\t%s %s, any credentials, %s\n", g.State, where, sessions)
+	}
+	if c := g.Certificate; c != nil {
+		line := fmt.Sprintf("certificate\t%s, sha256 %s, expires %s (%s)", strings.Join(c.Names, ", "), rdgw.Fingerprint(c.SHA256),
+			c.NotAfter.Format("2006-01-02"), expiryText(c.NotAfter, now))
+		if !c.CoversNames {
+			line += ", does not cover " + strings.Join(c.Uncovered, ", ")
+		}
+		fmt.Fprintln(tw, line)
+	}
 }
