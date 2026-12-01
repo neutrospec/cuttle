@@ -44,12 +44,14 @@ A closed task becomes one line under Closed:
 ### TASK-0055 — M6.5 WebSocket transport
 
 - Milestone: M6.5 (design 0013)
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: implementer on its own branch
+- Workers: implementer on `t3/rdgw-websocket-transport`; fresh reviewer
 - Base: `e46472d` and this entry
-- Candidate: none
-- Evidence: none
+- Candidate: `93904d0` (0013 decision and criteria WS1–WS9, roadmap)
+  and `cb3c8b2`, tree `54295e3`, based on `a9675a5`
+- Evidence: `scripts/gate t0` and `scripts/gate t1` pass on `54295e3`
+  with go1.27.4; nine mutation proofs each fail their target test
 - Findings: none
 - Context: on 2026-12-02 the user asked for the WebSocket form after
   device check RD1 showed that Windows App tries it first and falls back
@@ -58,8 +60,8 @@ A closed task becomes one line under Closed:
   authentication, no failed attempt), not throughput
 - Landing note: `docs/RD_GATEWAY.md` landed after this task's base;
   its "Not offered" WebSocket line and transport notes change with M6.5
-- Next action: implementer — write the M6.5 criteria into 0013 from D5's
-  recorded constraints, then build the WebSocket form with T0 and T1
+- Next action: reviewer — review the candidate against 0013 D5 and
+  WS1–WS9
 
 ### TASK-0048 — Publish v0.4.0
 
