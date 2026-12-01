@@ -49,14 +49,23 @@ A closed task becomes one line under Closed:
 - Workers: orchestrator; the user and the outside tester
 - Base: `1c05411`, tagged `v0.5.0` and pushed with `main` after the
   pre-push scan showed only the two matches OI-0004 accepts
-- Candidate: the draft release that `windows-release` run 46765680875
-  creates from the tag
-- Evidence: pending: the remote scan, `windows-test` run 46765677001,
-  `windows-release` run 46765680875, and `scripts/release-asset-check
-  v0.5.0`
+- Candidate: draft release 465576113 for `v0.5.0` from `windows-release`
+  run 46765680875 (build, smoke on both runners, attest, and release
+  passed)
+- Evidence: the remote scan after the push showed only the two OI-0004
+  matches; `windows-test` run 46765677001 passed on both runners;
+  `scripts/release-asset-check v0.5.0` passes: both binaries verified at
+  the tag with go1.27.4, the text scan and both binary scans clean, both
+  zips reproduced identically, and both attestations verified. Kept
+  `SHA256SUMS`:
+  `c7336597562f50fc0422cfdb5fedffd060e32ea1f55d1de4b54b21cc72006a65  cuttle-0.5.0-windows-amd64.zip`
+  and
+  `827c7efb2ffe2d1525b78914e3df2712f234921645529d5cdfa698995dea2265  cuttle-0.5.0-windows-arm64.zip`
+- Tap: branch `bump-cuttle-0.5.0` at `70763f7` (`cuttle v0.5.0`, tarball
+  sha256 `655535de…`) passed the tap push check
 - Findings: none
-- Next action: orchestrator — check the release assets, then prepare
-  the tap pull request `bump-cuttle-0.5.0`
+- Next action: user — approve pushing `bump-cuttle-0.5.0` to the tap
+  and opening its pull request
 
 ### TASK-0048 — Publish v0.4.0
 
