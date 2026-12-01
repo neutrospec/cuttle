@@ -69,8 +69,10 @@ could already reach with `CONNECT` on those ports. Each target PC still
 asks for its own sign-in.
 
 **Not offered.** Kerberos, smart cards, Basic, and PAA cookies; the UDP
-side channel; RPC over HTTP; the WebSocket transport, since both
-clients use the two-connection form; iOS, Android, and web clients;
+side channel; RPC over HTTP; the WebSocket transport (Windows App
+tries it first and falls back to the two-connection form, as device
+check RD1 showed; `mstsc` is still to be checked); iOS, Android, and
+web clients;
 `localhost` or an IP address as the gateway name.
 
 ## Steps at a glance
@@ -230,7 +232,8 @@ action = "upstream:gateway"
   `cuttle check` warns about a forward whose target the rules block.
 - **Port 443** keeps the gateway name free of a port. If the edge cannot
   bind it, listen on 8443 and add the port to the gateway name in every
-  client, `rdg.internal.example:8443`
+  client, `rdg.internal.example:8443`. Windows App accepts such a name
+  (device check RD1); for `mstsc` it is still to be checked
   ([What is still to be checked](#what-is-still-to-be-checked)). A
   loopback forward that cannot bind stops `cuttle serve` at start; a
   forward on another address is retried every 30 s and shows `retrying`
@@ -530,14 +533,24 @@ itself on a Windows PC.
 1. In Windows App, open Settings, Gateways, and choose `+`: gateway name
    `rdg.internal.example`, credential "Use PC Credential".
 2. For each PC, choose Edit, then General, Gateway: that gateway, with
-   "Bypass for local addresses" cleared.
+   "Bypass for local addresses" cleared. With the box set, Windows App
+   connected to the PC directly and never contacted the gateway in
+   device check RD1.
 3. Name the PC by its fully qualified name, such as
    `pc1.internal.example`. Windows App on mobile systems has resolved
    short names on the client before using the gateway, so a short name
    may fail.
 
-If Windows App follows the Mac's proxy settings for its gateway
-connection, which is still to be checked, it reaches the edge's proxy
+Before the certificate is trusted, Windows App asks whether to trust
+it and can continue; once it is trusted, it connects without asking
+(device check RD1).
+
+A PC connection without a gateway does not use the Mac's proxy
+settings, even with "Use system proxy configuration" on (device check
+RD1), so the edge's proxy port alone cannot carry Remote Desktop: use
+the RD Gateway or a forward. If Windows App follows the Mac's proxy
+settings for its gateway connection, which is still to be checked, it
+reaches the edge's proxy
 port as `CONNECT rdg.internal.example:443`. The edge's rules then send
 it to the gateway instance, whose `rdg` rule hands it to the RD
 Gateway, and that client needs no forward.
@@ -595,9 +608,10 @@ only the server's packets, and an idle PC sends none.
   firewall, or VPN along the private link; those must also stay above
   the keepalive.
 - **The client's keepalives** keep IN open. Windows clients send one
-  about every minute. Whether Windows App on macOS does is still to be
-  checked; if it sends none, an idle session of it ends after the
-  shortest `proxy.idle_timeout` along the path, one hour by default.
+  about every minute, and Windows App on macOS one every 8 s (device
+  check RD1). A client that sent none would see an idle session end
+  after the shortest `proxy.idle_timeout` along the path, one hour by
+  default.
 - **Session idle.** The RD Gateway also ends a session when neither the
   client nor the PC has sent anything for the gateway instance's
   `proxy.idle_timeout`; the server's keepalives do not count. `"0s"`
@@ -888,19 +902,19 @@ the path ([Idle sessions and timeouts](#idle-sessions-and-timeouts)):
 
 ## What is still to be checked
 
-These points rest on research, not yet on the clients themselves.
+These points rest on research, not yet on the clients themselves;
+device check RD1 settled the others for Windows App on macOS.
 [Design 0013](design/0013-rd-gateway-relay.md#assumptions) lists them,
 its [device checks](design/0013-rd-gateway-relay.md#device-checks)
 settle them, and the [compatibility matrix](COMPATIBILITY.md) records
 the outcomes:
 
-- Both clients accept the self-signed certificate installed as a
-  trusted root, without a revocation failure.
+- `mstsc` accepts the self-signed certificate installed as a trusted
+  root, without a revocation failure. Windows App does.
 - `mstsc` sends plain NTLM, not SPNEGO, with the logon method "Ask for
   password (NTLM)" that this guide sets.
 - A gateway name with a port, such as `rdg.internal.example:8443`,
-  works in both clients, and macOS lets a user's cuttle bind port 443
-  on a specific address.
-- Windows App on macOS honors trust settings in the login keychain and
-  sends keepalives on an idle session; whether it follows the Mac's
-  proxy settings for its gateway connection is open as well.
+  works in `mstsc` as it does in Windows App, and macOS lets a user's
+  cuttle bind port 443 on a specific address.
+- Whether Windows App on macOS follows the Mac's proxy settings for its
+  gateway connection.

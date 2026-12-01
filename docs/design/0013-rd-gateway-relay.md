@@ -4,7 +4,7 @@
 iterations and the user's answers to the seven
 [questions](#questions-for-the-user), recorded in
 [Decisions of the user](#decisions-of-the-user)); stages M6.1 (TASK-0051),
-M6.2 (TASK-0052), and M6.3 (TASK-0053) landed.
+M6.2 (TASK-0052), M6.3 (TASK-0053), and M6.4 (TASK-0054) landed.
 
 **Review history** — Iteration 1 was proposed on 2026-12-01; its review
 findings F1–F11 and N1–N8 are addressed in iteration 2, together with
@@ -1406,11 +1406,15 @@ the gateway name to its edge with a hosts entry: `127.0.0.1
 rdg.internal.example` on the edge machine, `192.168.1.20
 rdg.internal.example` on the LAN PC (Q2).
 
-One instance for clients on its own network, without a chain:
+One instance for clients on its own network, without a chain. The
+sources name the client machines one by one: D10 keeps a private
+address inside `proxy.remote.sources` out of a remote client's reach,
+so a source prefix that covered the target PCs would refuse every
+channel (corrected at the TASK-0054 landing):
 
 ```toml
 [proxy.remote]
-sources = ["192.168.10.0/24"]
+sources = ["192.168.10.21/32", "192.168.10.22/32"]   # the client machines
 allow_direct = true
 
 [rd_gateway]

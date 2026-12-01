@@ -162,7 +162,8 @@ and the stages M5.1 to M5.7 of the Windows milestone M5 are implemented
 as well. So are the TCP forward and the RD Gateway of milestone M6
 ([design 0013](docs/design/0013-rd-gateway-relay.md)), stages M6.1 to
 M6.4, which carry Remote Desktop from `mstsc` and Windows App through
-the chain; their checks with those clients are still open, and the
+the chain; Windows App on macOS passed its device check, the `mstsc`
+check and the end-to-end check on a deployment are still open, and the
 [RD Gateway guide](docs/RD_GATEWAY.md) gives the setup. The
 [roadmap](docs/ROADMAP.md) defines each milestone and what closes it,
 and the [changelog](CHANGELOG.md) lists the changes of each release.
