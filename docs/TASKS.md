@@ -41,6 +41,22 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0057 — v0.5.0 release preparation
+
+- Milestone: M6 (design 0013)
+- Status: implement
+- Iteration: 1/3
+- Workers: docs on its own branch
+- Base: `f323d7b` and this entry
+- Candidate: none
+- Evidence: none
+- Findings: none
+- Context: on 2026-12-02 the user asked to prepare 0.5.0, which carries
+  M6.1–M6.5, so that the installed services can run device checks RD2
+  and RD3; the release needs the outside tester's Part A (0011 D15)
+- Next action: docs — write the 0.5.0 changelog, README, and Windows
+  guide changes, with `tools/release notes 0.5.0` passing
+
 ### TASK-0048 — Publish v0.4.0
 
 - Milestone: none (design 0012)
