@@ -1,12 +1,15 @@
 package admin
 
 import (
+	"html"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/neutrospec/cuttle/internal/config"
+	"github.com/neutrospec/cuttle/internal/stats"
 	"github.com/neutrospec/cuttle/internal/sysx"
 )
 
@@ -100,5 +103,51 @@ func TestAdminRuleRDGateway(t *testing.T) {
 		if got := textOf(m[2]); !strings.Contains(got, answer) || !strings.Contains(m[0]+m[2], `badge rd-gateway`) || strings.Contains(got, "Interfaces ") {
 			t.Errorf("%s: result %q", target, got)
 		}
+	}
+}
+
+// TestAdminRDGatewayTrafficRows checks that statistics rows of the route
+// rd-gateway (design 0013 D13) leave the Overview and the Domains page
+// working: the Overview keeps its route summary and Interfaces section,
+// gives the route a panel titled for the RD Gateway with its badge, and
+// links to the domain table filtered by the route, which lists the host;
+// no page shows a query error.
+func TestAdminRDGatewayTrafficRows(t *testing.T) {
+	f := newFixture(t, true)
+	f.withExample()
+	f.be.mu.Lock()
+	st := f.be.st
+	f.be.mu.Unlock()
+	record(st, stats.RowKey{Host: "rdg.internal.example", Action: "rd-gateway", Rule: "rdg", Source: "remote"}, 2, true, false, 3<<10, 900<<10)
+	flush(t, st)
+	b := f.browser()
+	b.login()
+	body := bodyOf(t, b.get("/"))
+	if strings.Contains(body, "Statistics query failed") {
+		t.Fatalf("overview query error:\n%s", textOf(body))
+	}
+	for _, want := range []string{
+		`<section class="panel c-rd-gateway">`,
+		`<h3>Handed to the RD Gateway</h3><span class="badge rd-gateway"><span class="sw"></span>rd-gateway</span>`,
+		`href="/domains?route=rd-gateway&amp;window=24h"`,
+		`id="top-h"`, `id="ifaces-h"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("overview lacks %q", want)
+		}
+	}
+	sentence := regexp.MustCompile(`(?s)<p class="hero-sentence">(.*?)</p>`).FindStringSubmatch(body)
+	if sentence == nil || !strings.Contains(html.UnescapeString(tagRE.ReplaceAllString(sentence[1], "")), "to rd-gateway") {
+		t.Errorf("sentence: %q", sentence)
+	}
+	res := b.get("/domains?route=rd-gateway&window=24h")
+	body = bodyOf(t, res)
+	if res.StatusCode != http.StatusOK || strings.Contains(body, "Statistics query failed") || strings.Contains(body, "unknown route") {
+		t.Fatalf("domains filtered by rd-gateway: %d\n%s", res.StatusCode, textOf(body))
+	}
+	cells := regexp.MustCompile(`<td class="host lead-cell">([^<]*)</td>`).FindAllStringSubmatch(body, -1)
+	if len(cells) != 1 || cells[0][1] != "rdg.internal.example" ||
+		!strings.Contains(body, `<option value="rd-gateway" selected>`) || !strings.Contains(body, `<span class="badge rd-gateway">`) {
+		t.Errorf("domains filtered by rd-gateway: hosts %q\n%s", cells, textOf(body))
 	}
 }

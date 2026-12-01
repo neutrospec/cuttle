@@ -177,4 +177,26 @@ func TestRDGatewayRequestFraming(t *testing.T) {
 	if got := requests()[n:]; len(got) != 1 || got[0]["body"] != "length" {
 		t.Errorf("leg with a body: %v", got)
 	}
+
+	// A resent request with another method: its line names the method
+	// read, and the session ends as a protocol error.
+	o := g.opts("")
+	o.ConnID = tsgu.NewGUID()
+	out, err := tsgu.OpenOut(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	tc, tbr := g.rawGateway(t, "")
+	if res, body := authedRequest(t, tc, tbr, rdgw.MethodIn, o.ConnID, "Content-Length: 0\r\n"); res.StatusCode != http.StatusOK {
+		t.Fatalf("IN: %d %q", res.StatusCode, body)
+	}
+	n = len(requests())
+	if _, err := tc.Write([]byte("RDG_OUT_DATA /remoteDesktopGateway/ HTTP/1.1\r\nHost: rdg.cuttle.test\r\nContent-Length: 0\r\n\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	waitForLog(t, g.logs, `detail="resent request is not RDG_IN_DATA"`)
+	if got := requests()[n:]; len(got) != 1 || got[0]["method"] != rdgw.MethodOut || got[0]["resent"] != "true" || got[0]["body"] != "none" {
+		t.Errorf("resent request with another method: %v", got)
+	}
 }

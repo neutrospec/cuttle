@@ -181,10 +181,10 @@ func (s *Session) runIn(c net.Conn, br *bufio.Reader, body io.Reader, client str
 	}
 	if body == nil {
 		var err error
-		var framing string
-		body, framing, err = readResent(br)
-		if framing != "" {
-			s.g.log.Debug("rd gateway request", "client", client, "method", MethodIn, "resent", true, "body", framing)
+		var head resentHead
+		body, head, err = readResent(br)
+		if head.framing != "" {
+			s.g.log.Debug("rd gateway request", "client", client, "method", head.method, "resent", true, "body", head.framing)
 		}
 		if err != nil {
 			if errors.Is(err, errNotIn) {
@@ -544,23 +544,32 @@ func (s *Session) end(k endKind, detail string) {
 
 var errNotIn = errors.New("resent request is not " + MethodIn)
 
+// resentHead is what the debug line of a resent request names: its
+// method as read, at most maxLoggedMethod bytes of it, and its body
+// framing (design 0013 D13).
+type resentHead struct{ method, framing string }
+
+// maxLoggedMethod bounds the method of a resent request in the debug line.
+const maxLoggedMethod = 32
+
 // readResent reads the head of the request that the client resends on IN
 // after its 200, with the size limit of the server's heads, and returns
 // its body: chunked as FreeRDP sends it, or delimited by Content-Length
-// (design 0013 D5); and the body's framing, once a head was read.
-func readResent(br *bufio.Reader) (io.Reader, string, error) {
+// (design 0013 D5); and, once a head was parsed, its method and framing,
+// also when the method is not RDG_IN_DATA.
+func readResent(br *bufio.Reader) (io.Reader, resentHead, error) {
 	var head []byte
 	for {
 		line, err := br.ReadSlice('\n')
 		head = append(head, line...)
 		if len(head) > maxHeaderBytes {
-			return nil, "", errNotIn
+			return nil, resentHead{}, errNotIn
 		}
 		if errors.Is(err, bufio.ErrBufferFull) {
 			continue
 		}
 		if err != nil {
-			return nil, "", err
+			return nil, resentHead{}, err
 		}
 		if l := len(line); l <= 2 && strings.TrimRight(string(line), "\r\n") == "" {
 			if len(head) == l {
@@ -573,13 +582,16 @@ func readResent(br *bufio.Reader) (io.Reader, string, error) {
 	}
 	req, err := http.ReadRequest(bufio.NewReader(bytes.NewReader(head)))
 	if err != nil {
-		return nil, "", errNotIn
+		return nil, resentHead{}, errNotIn
 	}
-	framing := bodyFraming(req.ContentLength, req.TransferEncoding)
+	rh := resentHead{method: req.Method, framing: bodyFraming(req.ContentLength, req.TransferEncoding)}
+	if len(rh.method) > maxLoggedMethod {
+		rh.method = rh.method[:maxLoggedMethod]
+	}
 	if req.Method != MethodIn {
-		return nil, framing, errNotIn
+		return nil, rh, errNotIn
 	}
-	return bodyReader(br, req.ContentLength, req.TransferEncoding), framing, nil
+	return bodyReader(br, req.ContentLength, req.TransferEncoding), rh, nil
 }
 
 // Body framings of the debug request line (design 0013 D13).

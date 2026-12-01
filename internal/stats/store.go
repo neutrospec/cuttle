@@ -16,8 +16,9 @@ import (
 )
 
 // SchemaVersion is the user_version of the schema this binary writes
-// (design 0005 D2).
-const SchemaVersion = 1
+// (design 0005 D2). Version 2 adds the action rd-gateway (design 0013
+// D13).
+const SchemaVersion = 2
 
 // ErrNewerSchema means the database has a newer schema than this binary
 // knows; it is left untouched.
@@ -29,10 +30,11 @@ const (
 	vacuumPages = 1000
 )
 
-const createTable = `CREATE TABLE host_hour (
+// tableSQL is the host_hour table of the current schema under name.
+const tableSQL = `CREATE TABLE %s (
   bucket        INTEGER NOT NULL,
   host          TEXT    NOT NULL,
-  action        TEXT    NOT NULL CHECK (action IN ('direct', 'upstream', 'block')),
+  action        TEXT    NOT NULL CHECK (action IN ('direct', 'upstream', 'block', 'rd-gateway')),
   upstream      TEXT    NOT NULL DEFAULT '',
   rule          TEXT    NOT NULL,
   source        TEXT    NOT NULL CHECK (source IN ('local', 'remote')),
@@ -46,6 +48,25 @@ const createTable = `CREATE TABLE host_hour (
   last_seen     INTEGER NOT NULL,
   PRIMARY KEY (bucket, host, action, upstream, rule, source, interface)
 ) STRICT, WITHOUT ROWID`
+
+var createTable = fmt.Sprintf(tableSQL, "host_hour")
+
+// migrations[i] takes the schema from version i+1 to i+2; each runs in
+// the transaction of migrate, which then sets user_version (design 0005
+// D2).
+var migrations = []string{
+	// 1 to 2: the action rd-gateway (design 0013 D13). SQLite cannot
+	// change a CHECK constraint in place, so the table is rebuilt with
+	// every row.
+	fmt.Sprintf(tableSQL, "host_hour_v2") + `;
+INSERT INTO host_hour_v2 (bucket, host, action, upstream, rule, source, interface,
+  connects, http_requests, failures, bytes_up, bytes_down, first_seen, last_seen)
+SELECT bucket, host, action, upstream, rule, source, interface,
+  connects, http_requests, failures, bytes_up, bytes_down, first_seen, last_seen
+FROM host_hour;
+DROP TABLE host_hour;
+ALTER TABLE host_hour_v2 RENAME TO host_hour`,
+}
 
 const upsert = `INSERT INTO host_hour VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (bucket, host, action, upstream, rule, source, interface)
@@ -91,7 +112,7 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{db: db, path: path}
-	if err := s.migrate(ctx); err != nil {
+	if err := migrate(ctx, db, SchemaVersion); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -186,38 +207,43 @@ func dirWarningFor(p sysx.Platform, path string, check func(string, sysx.Rule) (
 	return ""
 }
 
-// migrate creates the schema in a new database and refuses a newer one
-// (design 0005 D2). WAL and incremental auto-vacuum persist in the file and
-// are set when it is created, auto-vacuum before the first table.
-func (s *Store) migrate(ctx context.Context) error {
+// migrate creates the schema in a new database, migrates an older one to
+// version known in one transaction that keeps every row, and refuses a
+// newer one, which it leaves untouched (design 0005 D2). known is the
+// version this binary writes, SchemaVersion outside tests. WAL and
+// incremental auto-vacuum persist in the file and are set when it is
+// created, auto-vacuum before the first table.
+func migrate(ctx context.Context, db *sql.DB, known int) error {
 	var v int
-	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
 		return fmt.Errorf("read schema version: %w", err)
 	}
 	switch {
-	case v > SchemaVersion:
-		return fmt.Errorf("%w: version %d, this binary knows %d", ErrNewerSchema, v, SchemaVersion)
-	case v == SchemaVersion:
+	case v > known:
+		return fmt.Errorf("%w: version %d, this binary knows %d", ErrNewerSchema, v, known)
+	case v == known:
 		return nil
+	case v > 0:
+		return upgrade(ctx, db, v, known)
 	}
 	var tables int
-	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema").Scan(&tables); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema").Scan(&tables); err != nil {
 		return fmt.Errorf("read schema: %w", err)
 	}
 	if tables != 0 {
 		return errors.New("statistics database has tables but no schema version")
 	}
-	if _, err := s.db.ExecContext(ctx, "PRAGMA auto_vacuum = INCREMENTAL"); err != nil {
+	if _, err := db.ExecContext(ctx, "PRAGMA auto_vacuum = INCREMENTAL"); err != nil {
 		return fmt.Errorf("set auto_vacuum: %w", err)
 	}
 	var mode string
-	if err := s.db.QueryRowContext(ctx, "PRAGMA journal_mode = WAL").Scan(&mode); err != nil {
+	if err := db.QueryRowContext(ctx, "PRAGMA journal_mode = WAL").Scan(&mode); err != nil {
 		return fmt.Errorf("set journal_mode: %w", err)
 	}
 	if mode != "wal" {
 		return fmt.Errorf("journal_mode is %q, not wal", mode)
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -225,7 +251,30 @@ func (s *Store) migrate(ctx context.Context) error {
 	if _, err := tx.ExecContext(ctx, createTable); err != nil {
 		return fmt.Errorf("create table: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", SchemaVersion)); err != nil {
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", known)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// upgrade runs the migrations from version from to version to in one
+// transaction, which sets user_version last, so that a failure leaves the
+// database as it was (design 0005 D2).
+func upgrade(ctx context.Context, db *sql.DB, from, to int) error {
+	if to-1 > len(migrations) {
+		return fmt.Errorf("no migration of the statistics schema to version %d", to)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for v := from; v < to; v++ {
+		if _, err := tx.ExecContext(ctx, migrations[v-1]); err != nil {
+			return fmt.Errorf("migrate the statistics schema from version %d to %d: %w", v, v+1, err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", to)); err != nil {
 		return err
 	}
 	return tx.Commit()

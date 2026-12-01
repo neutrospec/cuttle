@@ -156,12 +156,12 @@ func TestStatsUnavailable(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer db.Close()
-			for _, q := range []string{"PRAGMA journal_mode = WAL", "CREATE TABLE host_hour (x INTEGER)", "PRAGMA user_version = 2"} {
+			for _, q := range []string{"PRAGMA journal_mode = WAL", "CREATE TABLE host_hour (x INTEGER)", "PRAGMA user_version = 3"} {
 				if _, err := db.Exec(q); err != nil {
 					t.Fatal(err)
 				}
 			}
-		}, "newer schema: version 2, this binary knows 1"},
+		}, "newer schema: version 3, this binary knows 2"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

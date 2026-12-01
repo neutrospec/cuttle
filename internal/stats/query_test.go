@@ -255,3 +255,53 @@ func TestStatsRuleTotals(t *testing.T) {
 		t.Error("an invalid rule filter was accepted")
 	}
 }
+
+// TestStatsRDGatewayRoute checks the route rd-gateway of design 0013 D13
+// in the queries: the filter accepts it and selects its rows only, and
+// the route totals put it after the upstreams and before block.
+func TestStatsRDGatewayRoute(t *testing.T) {
+	clock := newClock(time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC))
+	st, err := Open(context.Background(), Options{Path: filepath.Join(t.TempDir(), "stats.db"), RetentionDays: 30,
+		MaxHostsPerHour: 1000, Clock: clock.Now, Interval: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close(context.Background())
+	for _, k := range []RowKey{
+		{Host: "ads.example", Action: "block", Rule: "ads", Source: "local"},
+		{Host: "rdg.example", Action: "rd-gateway", Rule: "rdg", Source: "remote"},
+		{Host: "wiki.internal.example", Action: "upstream", Upstream: "gateway", Rule: "restricted", Source: "local"},
+		{Host: "example.com", Action: "direct", Rule: "default", Source: "local"},
+	} {
+		st.Recorder().Complete(&flow{key: k, up: 1, down: 2}, true, false)
+	}
+	if err := st.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	day, _ := PresetWindow("24h", clock.Now())
+	totals, err := st.RouteTotals(context.Background(), Filter{Window: day})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var routes []string
+	for _, tt := range totals {
+		routes = append(routes, tt.Route())
+	}
+	if strings.Join(routes, " ") != "direct upstream:gateway rd-gateway block" {
+		t.Errorf("route order %v", routes)
+	}
+	f := Filter{Window: day, Route: "rd-gateway"}
+	if err := f.Check(); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := st.Domains(context.Background(), f, 10, 0)
+	if err != nil || len(rows) != 1 || rows[0].Host != "rdg.example" || rows[0].Route() != "rd-gateway" {
+		t.Errorf("rows of rd-gateway: %+v %v", rows, err)
+	}
+	if got, err := st.RouteTotals(context.Background(), f); err != nil || len(got) != 1 || got[0].Action != "rd-gateway" {
+		t.Errorf("totals of rd-gateway: %+v %v", got, err)
+	}
+	if err := (Filter{Window: day, Route: "rd_gateway"}).Check(); err == nil {
+		t.Error("route rd_gateway accepted")
+	}
+}

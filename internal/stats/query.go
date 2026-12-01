@@ -92,8 +92,8 @@ var filterRuleRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 // Filter selects the rows of a query (design 0005 D9).
 type Filter struct {
 	Window
-	// Route is all, direct, block, upstream for every upstream, or
-	// upstream:<name>; "" means all.
+	// Route is all, direct, block, rd-gateway (design 0013 D13), upstream
+	// for every upstream, or upstream:<name>; "" means all.
 	Route string
 	// Source is all, local, or remote; "" means all.
 	Source string
@@ -109,10 +109,10 @@ type Filter struct {
 // Check reports a value the filter does not accept.
 func (f Filter) Check() error {
 	switch r := f.Route; {
-	case r == "", r == "all", r == "direct", r == "block", r == "upstream":
+	case r == "", r == "all", r == "direct", r == "block", r == "rd-gateway", r == "upstream":
 	case strings.HasPrefix(r, "upstream:") && filterNameRe.MatchString(strings.TrimPrefix(r, "upstream:")):
 	default:
-		return fmt.Errorf("unknown route %q; use all, direct, block, upstream, or upstream:<name>", r)
+		return fmt.Errorf("unknown route %q; use all, direct, block, rd-gateway, upstream, or upstream:<name>", r)
 	}
 	switch f.Source {
 	case "", "all", "local", "remote":
@@ -137,7 +137,7 @@ func (f Filter) where() (string, []any) {
 	b.WriteString("bucket >= ? AND bucket < ?")
 	args := []any{f.From, f.To}
 	switch r := f.Route; {
-	case r == "direct", r == "block", r == "upstream":
+	case r == "direct", r == "block", r == "rd-gateway", r == "upstream":
 		b.WriteString(" AND action = ?")
 		args = append(args, r)
 	case strings.HasPrefix(r, "upstream:"):
@@ -164,7 +164,7 @@ func (f Filter) where() (string, []any) {
 }
 
 // RouteOf returns the route label of an action and upstream: direct,
-// block, or upstream:<name>.
+// block, rd-gateway, or upstream:<name>.
 func RouteOf(action, upstream string) string {
 	if action == "upstream" {
 		return "upstream:" + upstream
@@ -254,10 +254,10 @@ func (t Total) Route() string { return RouteOf(t.Action, t.Upstream) }
 func (t Total) Bytes() int64 { return t.BytesUp + t.BytesDown }
 
 // RouteTotals sums the filter's rows per route, in the order direct,
-// upstreams by name, block.
+// upstreams by name, rd-gateway, block.
 func (s *Store) RouteTotals(ctx context.Context, f Filter) ([]Total, error) {
 	return s.totals(ctx, f, "action, upstream",
-		"CASE action WHEN 'direct' THEN 0 WHEN 'upstream' THEN 1 ELSE 2 END, upstream",
+		"CASE action WHEN 'direct' THEN 0 WHEN 'upstream' THEN 1 WHEN 'rd-gateway' THEN 2 ELSE 3 END, upstream",
 		func(t *Total) []any { return []any{&t.Action, &t.Upstream} })
 }
 

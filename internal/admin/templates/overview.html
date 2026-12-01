@@ -24,7 +24,7 @@
 <div class="section-head"><h2 id="top-h">Top hosts by route</h2><p>Ten hosts per route by bytes, or by requests when blocked. Route… adds a rule for a host.</p></div>
 <div class="grid3 top-hosts">
 {{range .Routes}}<section class="panel c-{{.Action}}">
-<div class="panel-head"><h3>{{if eq .Action "direct"}}Sent direct{{else if eq .Action "block"}}Blocked{{else}}Sent to {{.Upstream}}{{end}}</h3>{{template "route" .}}</div>
+<div class="panel-head"><h3>{{if eq .Action "direct"}}Sent direct{{else if eq .Action "block"}}Blocked{{else if eq .Action "rd-gateway"}}Handed to the RD Gateway{{else}}Sent to {{.Upstream}}{{end}}</h3>{{template "route" .}}</div>
 <p class="route-totals"><span>{{num .Hosts}} {{if eq .Hosts 1}}host{{else}}hosts{{end}}</span><span>{{num .Requests}} {{if eq .Requests 1}}request{{else}}requests{{end}}</span>{{if .Failures}}<span>{{num .Failures}} failed</span>{{end}}</p>
 <ul class="hosts" aria-label="Top hosts">
 {{$b := .}}{{range .Top}}{{$h := .Host}}<li><span class="h">{{$h}}</span><span class="v num">{{if $b.ByRequests}}{{num .Requests}} req{{else}}{{bytes .Bytes}}{{end}}</span><span class="hb"><i class="{{if $b.ByRequests}}{{bar .Requests $b.MaxTop}}{{else}}{{bar .Bytes $b.MaxTop}}{{end}}"></i></span>{{with routeHref $h $.Data.Ret}}<a class="btn quiet icon-btn sm act" href="{{.}}" data-fragment="route-editor" aria-label="Route {{$h}}…" title="Route…">{{template "icon" "route"}}</a>{{end}}</li>

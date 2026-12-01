@@ -194,8 +194,12 @@ func newRouteHero(w windowView, routes []stats.Total) *routeHero {
 		case i == 0:
 			lead += "of traffic went "
 		}
-		if t.Action == "upstream" {
+		switch t.Action {
+		case "upstream":
 			lead += "through "
+		case "rd-gateway":
+			// The RD Gateway of this instance took it (design 0013 D3).
+			lead += "to "
 		}
 		items = append(items, []heroSeg{{Text: lead}, {Text: bar.Name, Class: bar.Class, Shade: bar.Shade}})
 	}
@@ -225,8 +229,11 @@ func newRouteHero(w windowView, routes []stats.Total) *routeHero {
 				lead = "1 request went "
 			}
 		}
-		if t.Action == "upstream" {
+		switch t.Action {
+		case "upstream":
 			lead += "through "
+		case "rd-gateway":
+			lead += "to "
 		}
 		items = append(items, []heroSeg{{Text: lead}, {Text: r.Name, Class: r.Class, Shade: r.Shade}})
 	}

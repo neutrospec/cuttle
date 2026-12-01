@@ -77,7 +77,7 @@ func TestStoreSchema(t *testing.T) {
 	}
 	defer s.Close()
 	for name, want := range map[string]string{
-		"journal_mode": "wal", "auto_vacuum": "2", "user_version": "1", "synchronous": "1", "busy_timeout": "5000",
+		"journal_mode": "wal", "auto_vacuum": "2", "user_version": "2", "synchronous": "1", "busy_timeout": "5000",
 	} {
 		if got := pragma(t, s.db, name); got != want {
 			t.Errorf("PRAGMA %s = %s, want %s", name, got, want)
@@ -104,6 +104,15 @@ func TestStoreSchema(t *testing.T) {
 	}
 	if len(rows) != 1 || rows[0].Counts != (Counts{Connects: 3, BytesUp: 5, FirstSeen: 3500, LastSeen: 3700}) {
 		t.Errorf("upsert: %+v", rows)
+	}
+	// rd-gateway is an action of schema version 2 (design 0013 D13).
+	rdg := Row{Bucket: 3600, RowKey: RowKey{Host: "rdg.example", Action: "rd-gateway", Rule: "rdg", Source: "remote"},
+		Counts: Counts{Connects: 2, BytesUp: 7, FirstSeen: 3601, LastSeen: 3601}}
+	if err := s.Write(ctx, []Row{rdg}); err != nil {
+		t.Errorf("action rd-gateway: %v", err)
+	}
+	if _, err := s.db.Exec("DELETE FROM host_hour WHERE action = 'rd-gateway'"); err != nil {
+		t.Fatal(err)
 	}
 	// The CHECK constraints refuse other actions and sources.
 	bad := row
@@ -183,7 +192,7 @@ func TestStoreRefuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{"CREATE TABLE host_hour (x INTEGER)", "INSERT INTO host_hour VALUES (42)", "PRAGMA user_version = 2"} {
+	for _, q := range []string{"CREATE TABLE host_hour (x INTEGER)", "INSERT INTO host_hour VALUES (42)", "PRAGMA user_version = 3"} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
 		}

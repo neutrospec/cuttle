@@ -3,6 +3,7 @@ package proxy
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -70,36 +72,60 @@ allow_remote_private = true
 
 // connectDial returns a test client's Dial that opens a CONNECT tunnel to
 // target through e as a client at peer and checks that the answer is
-// exactly the 200. With pipelined, the client's first bytes, its TLS
-// ClientHello, leave before the 200 has arrived, so that the proxy hands
-// them over with the connection.
-func (e *env) connectDial(peer, target string, pipelined bool) func() (net.Conn, error) {
+// exactly the 200. With pipelined, the CONNECT head goes out in one write
+// with the client's first bytes, its TLS ClientHello, before the 200 has
+// arrived, so that the proxy reads them with the head and hands them over
+// with the connection. Each connection is appended to conns when it is
+// not nil.
+func (e *env) connectDial(peer, target string, pipelined bool, conns *[]*establishedConn) func() (net.Conn, error) {
 	return func() (net.Conn, error) {
 		c, err := net.DialTimeout("tcp", e.proxyAddr(peer), 5*time.Second)
 		if err != nil {
 			return nil, err
 		}
-		if _, err := io.WriteString(c, "CONNECT "+target+" HTTP/1.1\r\nHost: "+target+"\r\n\r\n"); err != nil {
-			c.Close()
-			return nil, err
-		}
+		head := "CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n\r\n"
 		ec := &establishedConn{Conn: c}
-		if !pipelined {
+		if pipelined {
+			ec.head = []byte(head)
+		} else {
+			if _, err := io.WriteString(c, head); err != nil {
+				c.Close()
+				return nil, err
+			}
 			if _, err := ec.Read(nil); err != nil {
 				c.Close()
 				return nil, err
 			}
+		}
+		if conns != nil {
+			*conns = append(*conns, ec)
 		}
 		return ec, nil
 	}
 }
 
 // establishedConn reads and checks the exact 200 of a CONNECT before its
-// first read.
+// first read, writes a pending CONNECT head with its first write, and
+// counts the bytes written after the head.
 type establishedConn struct {
 	net.Conn
-	once sync.Once
-	err  error
+	once    sync.Once
+	err     error
+	head    []byte
+	written atomic.Int64
+}
+
+func (c *establishedConn) Write(b []byte) (int, error) {
+	if h := c.head; h != nil {
+		c.head = nil
+		n, err := c.Conn.Write(append(h, b...))
+		n = max(n-len(h), 0)
+		c.written.Add(int64(n))
+		return n, err
+	}
+	n, err := c.Conn.Write(b)
+	c.written.Add(int64(n))
+	return n, err
 }
 
 func (c *establishedConn) Read(b []byte) (int, error) {
@@ -229,7 +255,8 @@ func TestRDGatewayHandoff(t *testing.T) {
 	conn := 0
 	for _, pipelined := range []bool{false, true} {
 		o := g.opts("")
-		o.Dial = g.connectDial("10.8.0.2", "rdg.cuttle.test:443", pipelined)
+		var conns []*establishedConn
+		o.Dial = g.connectDial("10.8.0.2", "rdg.cuttle.test:443", pipelined, &conns)
 		c := g.session(t, o)
 		if res, err := c.Channel(3389, 10*time.Second, "pc.cuttle.test"); err != nil || res.ErrorCode != rdgw.SOK {
 			t.Fatalf("pipelined %v: channel %+v, %v", pipelined, res, err)
@@ -256,6 +283,23 @@ func TestRDGatewayHandoff(t *testing.T) {
 		}
 		if got, _, err := c.ReadData(100000, 10*time.Second); err != nil || !bytes.Equal(got, testenv.TargetPattern(100000)) {
 			t.Errorf("target bytes: %d, %v", len(got), err)
+		}
+		// Now that the gateway has read everything the client wrote, each
+		// handed-over connection has counted exactly the bytes after the
+		// CONNECT head, the pipelined ones included.
+		var ups, wrote []int64
+		for _, ts := range g.p.Tunnels() {
+			if ts.Action == "rd-gateway" {
+				ups = append(ups, ts.Up)
+			}
+		}
+		for _, ec := range conns {
+			wrote = append(wrote, ec.written.Load())
+		}
+		slices.Sort(ups)
+		slices.Sort(wrote)
+		if len(wrote) != 2 || !slices.Equal(ups, wrote) {
+			t.Errorf("pipelined %v: handed-over connections counted up %v, the client wrote %v", pipelined, ups, wrote)
 		}
 		c.Close()
 		conn++
@@ -362,7 +406,7 @@ hosts = ["other.cuttle.test"]`, 1)
 		t.Fatal(err)
 	}
 	o = g.opts("")
-	o.Dial = g.connectDial("10.8.0.2", "rdg.cuttle.test:443", false)
+	o.Dial = g.connectDial("10.8.0.2", "rdg.cuttle.test:443", false, nil)
 	c = g.session(t, o)
 	if res, err := c.Channel(3389, 10*time.Second, "pc.cuttle.test"); err != nil || res.ErrorCode != rdgw.SOK {
 		t.Fatalf("channel before shutdown: %+v, %v", res, err)
@@ -372,4 +416,89 @@ hosts = ["other.cuttle.test"]`, 1)
 		checkDecision(t, d, map[string]string{"outcome": "shutdown"})
 	}
 	checkDecision(t, g.waitChannels(conn + 3)[conn+2], map[string]string{"outcome": "shutdown"})
+}
+
+// TestRDGatewayStatistics checks the statistics of a handoff (design 0013
+// D13, 0005 D1): the handed-over connections and their channel flush to a
+// real database, the connections as connects of route rd-gateway and the
+// channel as a connect of its own route, and the queries read the route
+// rd-gateway back.
+func TestRDGatewayStatistics(t *testing.T) {
+	st, _ := openStats(t, time.Now, nil)
+	g := newGatewayEnv(t, handoffConfig, envOptions{remote: []string{"10.8.0.2"}, stats: st.Recorder()}, testenv.RDPSend(1000))
+	o := g.opts("")
+	o.Dial = g.connectDial("10.8.0.2", "rdg.cuttle.test:443", false, nil)
+	g.runSession(t, o, 0, 1000)
+	handed := g.waitLines(2, "connect", "rd-gateway")
+	g.waitChannels(1)
+	rows := flushRows(t, st)
+	var rdg, ch []stats.Row
+	for _, r := range rows {
+		switch r.Host {
+		case "rdg.cuttle.test":
+			rdg = append(rdg, r)
+		case "pc.cuttle.test":
+			ch = append(ch, r)
+		}
+	}
+	var up, down int64
+	for _, d := range handed {
+		var u, dn int64
+		fmt.Sscan(d["up"], &u)
+		fmt.Sscan(d["down"], &dn)
+		up, down = up+u, down+dn
+	}
+	if len(rdg) != 1 || rdg[0].RowKey != (stats.RowKey{Host: "rdg.cuttle.test", Action: "rd-gateway", Rule: "rdg", Source: "remote"}) ||
+		rdg[0].Connects != 2 || rdg[0].Failures != 0 || rdg[0].BytesUp != up || rdg[0].BytesDown != down {
+		t.Errorf("rd-gateway rows %+v, want 2 connects with %d up and %d down", rdg, up, down)
+	}
+	if len(ch) != 1 || ch[0].Action != "direct" || ch[0].Rule != "pcs" || ch[0].Source != "remote" || ch[0].Connects != 1 ||
+		ch[0].BytesUp != int64(len(x224)) || ch[0].BytesDown != 1000 {
+		t.Errorf("channel rows %+v", ch)
+	}
+	day, err := stats.PresetWindow("24h", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	totals, err := st.RouteTotals(context.Background(), stats.Filter{Window: day, Route: "rd-gateway"})
+	if err != nil || len(totals) != 1 || totals[0].Requests != 2 || totals[0].Hosts != 1 {
+		t.Errorf("rd-gateway totals %+v, %v", totals, err)
+	}
+	hosts, err := st.Domains(context.Background(), stats.Filter{Window: day, Route: "rd-gateway"}, 10, 0)
+	if err != nil || len(hosts) != 1 || hosts[0].Host != "rdg.cuttle.test" {
+		t.Errorf("rd-gateway hosts %+v, %v", hosts, err)
+	}
+}
+
+// TestRDGatewayForwardRemote checks that a forward's connection handed to
+// the RD Gateway keeps its client's remote class (design 0013 D3, D10): on
+// a forward listener that reports a remote peer, the session's channels
+// are decided for a remote client, so rd_gateway.ports refuses port 3390
+// without a dial, and port 3389 opens under the rule with
+// allow_remote_private; every line names the remote client. Proven by
+// mutation: handing the connection over as a local one opens 3390.
+func TestRDGatewayForwardRemote(t *testing.T) {
+	cfg := strings.Replace(handoffConfig, `listen = "127.0.0.1:18444"`, `listen = "10.8.0.6:18444"`, 1)
+	g := newGatewayEnv(t, cfg, envOptions{}, testenv.RDPSilent)
+	o := g.opts("")
+	o.Dial = func() (net.Conn, error) { return g.dialForward("rdg", "10.8.0.2"), nil }
+	c := g.session(t, o)
+	if res, err := c.Channel(3390, 10*time.Second, "pc.cuttle.test"); err != nil || res.ErrorCode != rdgw.EProxyAccessDenied {
+		t.Errorf("port 3390 of a remote session: %+v, %v", res, err)
+	}
+	checkDecision(t, g.waitChannels(1)[0], map[string]string{"rule": "port", "outcome": "blocked", "hresult": "0x800759DA",
+		"source": "remote"})
+	if res, err := c.Channel(3389, 10*time.Second, "pc.cuttle.test"); err != nil || res.ErrorCode != rdgw.SOK {
+		t.Fatalf("port 3389 of a remote session: %+v, %v", res, err)
+	}
+	c.Close()
+	ch := g.waitChannels(2)[1]
+	checkHandoffLines(t, g.waitLines(2, "forward", "rd-gateway"), ch, "10.8.0.2:")
+	checkDecision(t, ch, map[string]string{"source": "remote", "rule": "pcs"})
+	for _, d := range g.waitLines(2, "forward", "rd-gateway") {
+		checkDecision(t, d, map[string]string{"forward": "rdg", "source": "remote"})
+	}
+	if n := g.target.Conns(); n != 1 {
+		t.Errorf("the target accepted %d connections, want 1", n)
+	}
 }
