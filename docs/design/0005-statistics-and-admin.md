@@ -53,12 +53,12 @@ PRAGMA journal_mode = WAL;     -- persistent; set when the file is created
 PRAGMA auto_vacuum = INCREMENTAL;  -- set before the first table
 PRAGMA synchronous = NORMAL;   -- per connection
 PRAGMA busy_timeout = 5000;    -- per connection
-PRAGMA user_version = 1;       -- schema version
+PRAGMA user_version = 2;       -- schema version
 
 CREATE TABLE host_hour (
   bucket        INTEGER NOT NULL,  -- start of the UTC hour, Unix seconds
   host          TEXT    NOT NULL,
-  action        TEXT    NOT NULL CHECK (action IN ('direct', 'upstream', 'block')),
+  action        TEXT    NOT NULL CHECK (action IN ('direct', 'upstream', 'block', 'rd-gateway')),
   upstream      TEXT    NOT NULL DEFAULT '',
   rule          TEXT    NOT NULL,
   source        TEXT    NOT NULL CHECK (source IN ('local', 'remote')),
@@ -73,6 +73,11 @@ CREATE TABLE host_hour (
   PRIMARY KEY (bucket, host, action, upstream, rule, source, interface)
 ) STRICT, WITHOUT ROWID;
 ```
+
+Version 2 adds the action `rd-gateway`, the route of connections handed
+to the RD Gateway ([0013 D13][d13-13]; made in TASK-0053 iteration 2).
+Version 1 had the same table with `CHECK (action IN ('direct',
+'upstream', 'block'))`.
 
 Each flushed key is one upsert, with the values in column order:
 `bucket`, `host`, `action`, `upstream`, `rule`, `source`, `interface`,
@@ -106,7 +111,20 @@ LIMIT 500 OFFSET :offset;
 
 Migrations run at start inside a transaction and raise `user_version`. A
 database with a newer `user_version` than the binary knows is left
-untouched.
+untouched, and statistics are `unavailable` with that reason (S5).
+
+- Version 1 to 2: SQLite cannot change a CHECK constraint in place, so
+  the migration creates the version 2 table under another name, copies
+  every row into it, drops the old table, renames the new one to
+  `host_hour`, and sets `user_version = 2`, all in one transaction; a
+  failure at any step leaves the version 1 database as it was. WAL and
+  incremental auto-vacuum persist in the file; the dropped table's pages
+  return through the hourly `incremental_vacuum` (D3).
+- Downgrade: a binary of version 1 (0.4.0 and earlier) finds version 2
+  newer and runs without statistics. To record statistics with it again,
+  the operator stops cuttle and removes `stats.db` with its `-wal` and
+  `-shm` files, which loses the rows; the release notes say so
+  ([0013 Changes to other records][d13-changes]).
 
 ### D3. Retention and size
 
@@ -318,7 +336,7 @@ exact range.
 running configuration's rules and keeps a well-formed name that it no
 longer has ([0009 D3.2](0009-web-configuration.md#d32-domains-and-live)).
 `route` is `direct`, `upstream` (all upstreams), `upstream:<name>`,
-`block`, or `all`. `source` is `local`, `remote`, or `all`. `interface` is
+`block`, `rd-gateway` ([0013 D13][d13-13]), or `all`. `source` is `local`, `remote`, or `all`. `interface` is
 a configured interface name, `other`, `none` for rows without an
 interface, or `all`. The filter selects list the running configuration's
 upstreams and interfaces; a well-formed name that it no longer has, such
@@ -334,10 +352,10 @@ the current hour, and the page shows the exact hours it covers.
 
 The overview answers the operator's questions directly: domains sent to
 each upstream, domains sent direct, and domains blocked. It shows the
-totals per route, in the order `direct`, upstreams by name, `block`, the
-totals per interface when the configuration defines interfaces, and the
-ten hosts with the most bytes on each route, or the most requests on
-`block`, with a link to that route's full table.
+totals per route, in the order `direct`, upstreams by name,
+`rd-gateway`, `block`, the totals per interface when the configuration
+defines interfaces, and the ten hosts with the most bytes on each route,
+or the most requests on `block`, with a link to that route's full table.
 The domain table shows host, route, rules, requests (`connects` plus
 `http_requests`), failures, bytes in each direction, and first and last
 seen, ordered by bytes in both directions, then requests, then host, 500
@@ -458,6 +476,7 @@ timeouts.
 [d8-8]: 0008-interface-selection.md#d8-failover
 [d8-15]: 0008-interface-selection.md#d15-status-command-line-logging-counters-and-statistics
 [d13-13]: 0013-rd-gateway-relay.md#d13-observability
+[d13-changes]: 0013-rd-gateway-relay.md#changes-to-other-records
 [oi]: ../OPEN_ISSUES.md
 [r1-3]: ../research/0001-homebrew-launchd-xdg.md#3-xdg-base-directory-specification
 [r1-6]: ../research/0001-homebrew-launchd-xdg.md#6-go-sqlite-drivers

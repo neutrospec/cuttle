@@ -873,7 +873,20 @@ OUT connection's peer.
 
 **Statistics** ([0005 D1][d5-1]). Forwards and channels count as
 `connects`, under their target host and route; the route value
-`rd-gateway` is new. No schema change. The gateway instance's totals
+`rd-gateway` is new and stays an action of its own. Decided in TASK-0053
+iteration 2, replacing "No schema change", which was wrong: the
+`action` column's CHECK accepted only `direct`, `upstream`, and `block`,
+so the first handoff made every flush roll back. The statistics schema
+steps to `user_version` 2 with a table rebuild that widens the CHECK to
+`('direct', 'upstream', 'block', 'rd-gateway')`. It runs as a migration
+when cuttle opens the database, under the version rules of
+[0005 D2][d5-2], in one transaction that keeps every row. A binary that
+knows only version 1, such as 0.4.0, then finds a newer database, leaves
+it untouched, and reports statistics `unavailable`, as 0005 specifies;
+downgrading after an upgrade loses the statistics until the database is
+removed or cuttle is upgraded again. The route filter and the queries
+of 0005 D9 take `rd-gateway`, and the route totals list it after the
+upstreams and before `block`. The gateway instance's totals
 show an RDP session twice, once as the TLS stream of route `rd-gateway`
 and once as the channel's route, because the RD Gateway ends one stream
 and starts another, as two hops would.
@@ -1706,8 +1719,15 @@ design index are applied with this record.
   policy); D13 (a pointer to this record's configuration examples).
 - **0004:** D3 (`[[forward]]`, `[rd_gateway]`, the action value); D4
   (the D12 errors and warnings); D6 (D12's reload rules).
-- **0005:** D1 (route value `rd-gateway`); D9 (the route filter, the
+- **0005:** D1 (route value `rd-gateway`); D2 (schema version 2 and its
+  migration, made in TASK-0053 iteration 2); D9 (the route filter, the
   certificate download and renew endpoints, the two pages).
+- **CHANGELOG** (the release task that carries M6.3): an "Upgrading"
+  note: "The statistics database moves to schema version 2 at the first
+  start, keeping every row, so that it can record the new route
+  `rd-gateway`. An earlier release then refuses it and runs without
+  statistics; to downgrade, stop cuttle, remove `stats.db` and its
+  `-wal` and `-shm` files, and accept the loss of the statistics."
 - **0006:** D1 and D2 (the `rd-gateway` directory and its files, `cuttle
   paths`); D3 (`cuttle rd-gateway`, the explain flags); D4 (`forwards`,
   `rd_gateway`, tunnel kinds); D6 (forwards and sessions in steps 1 and
@@ -1896,6 +1916,11 @@ Answers to the questions of iteration 1:
 - The decision log has a line per forwarded connection at the edge, per
   handoff and channel at the gateway, and the gateway's statistics show
   an RDP session under two routes.
+- The first start of a release with M6.3 migrates the statistics
+  database to schema version 2 (D13; TASK-0053 iteration 2). An earlier
+  release then refuses that database and runs without statistics, so a
+  downgrade needs the database removed, and loses its rows, before the
+  older release records statistics again.
 - An idle session's OUT connection carries a server keepalive every
   minute through every hop; whether its IN connection carries the
   client's depends on the client (assumption A10, D9).
@@ -1996,6 +2021,7 @@ Answers to the questions of iteration 1:
 [d4-6]: 0004-configuration-and-reload.md#d6-reload
 [d4-7]: 0004-configuration-and-reload.md#d7-atomic-write
 [d5-1]: 0005-statistics-and-admin.md#d1-recorded-data
+[d5-2]: 0005-statistics-and-admin.md#d2-schema
 [d5-6]: 0005-statistics-and-admin.md#d6-password
 [d6-1]: 0006-packaging-paths-and-lifecycle.md#d1-paths
 [d6-2]: 0006-packaging-paths-and-lifecycle.md#d2-permissions
