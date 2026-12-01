@@ -1230,10 +1230,44 @@ Move resolved items to Closed with their resolving commit or evidence.
     `listener` key twice (`internal/proxy/proxy.go`). Settled in
     TASK-0053: the line carries `listener=rd_gateway` once, checked by
     `TestRDGatewayListenerRetry` (proven by mutation).
+  - BC-R1 (from the TASK-0053 review, nit, implementation): a reload
+    that removes `[rd_gateway]` or breaks its certificate between
+    `Available()` and the gateway's `refuse()` sends the client `200`
+    and then a close, while the decision line says `outcome=ok
+    status=200`; `refuse()` can also log "rd gateway removed; restart to
+    close its listener" for a handoff, which has no listener
+    (`internal/rdgw/gateway.go`).
+  - BD-R1 (from the TASK-0053 re-check, minor, 0006 D5 order): `cuttle
+    serve` migrates the statistics database before the single-instance
+    check (`cmd/cuttle/serve.go`), so a newer `serve` started while an
+    older instance runs migrates the database and then exits; the older
+    instance keeps writing but runs without statistics after its next
+    restart. Migrate only after the control socket is held, or record
+    the consequence.
+  - BD-R2 (from the TASK-0053 re-check, nit, statistics):
+    `user_version` is read outside the `BEGIN IMMEDIATE` transaction of
+    the migration (`internal/stats/store.go`); harmless for version 2,
+    but a later version 3 migration raced by a version 2 binary could
+    rebuild the table and set the version back. Read the version again
+    inside the transaction.
+  - BD-R3 (from the TASK-0053 re-check, nit, docs): the version 2
+    rebuild roughly doubles `stats.db` until incremental vacuum returns
+    the pages, the `-wal` stays at the new table's size until cuttle
+    stops, and a database far beyond the default bounds would time out
+    on every start; say so in 0005 D2.
+  - BD-R4 (from the TASK-0053 re-check, nit, M6.4): the Domains route
+    list shows `rd-gateway` only when it is already chosen
+    (`internal/admin/dashboard.go`).
+  - BD-R5 (from the TASK-0053 re-check, nit, statistics): the
+    migration's `BeginTx` error is returned unwrapped, so the log does
+    not name the migration.
+  - BE-R1 (from the TASK-0054 prototype check, nit, admin CSS): diff line
+    numbers on added lines in the review dialog have 4.25:1 contrast in
+    dark mode.
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
-  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BA-R2, and BB-R5) in the
+  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BA-R2, BB-R5, BC-R1, BD-R1–BD-R5, and BE-R1) in the
   briefs of the stages they affect; the producer closes each item with
   the commit that settles it. TASK-0053 settled BB-R1–BB-R4 and BB-R6;
   TASK-0052 settled AZ-R2–AZ-R4 and BA-R1;

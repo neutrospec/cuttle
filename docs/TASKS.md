@@ -41,32 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0053 — M6.3 `rd-gateway` handoff
-
-- Milestone: M6.3 (design 0013)
-- Status: review (re-check of the fixes)
-- Iteration: 2/3
-- Workers: implementer on `t3/rd-gateway-rule-handoff`; a fresh
-  reviewer re-checks the fixes
-- Base: `5c67116` and this entry
-- Candidate: `7edbbab` and `4ca1d99` (records of 0002, 0003, 0004,
-  0005, 0006, and 0009), tree `10e334a`; fixes `bf2b26a` (0013 and 0005
-  records) and `f4b47c5`, tree `3bb17e6`
-- Evidence: `scripts/gate t0`, `scripts/gate t1`, and
-  `scripts/admin-check` pass on `10e334a` with go1.27.4 and Chrome
-  158.0.8127.37; eight mutation proofs each fail their target test;
-  on `3bb17e6` the three gates pass again and five more mutation proofs
-  (F1, F2, F3, F4, F6) each fail their target test
-- Findings: the iteration 1 review returned the change: F1 (blocking:
-  the statistics `action` CHECK rejects `rd-gateway`, so every flush
-  rolls back from the first handoff on; the orchestrator decided a
-  schema step to `user_version` 2 that widens the CHECK) and F2 (major:
-  the stats filter rejects `rd-gateway`, so the Overview fails); F3
-  (minor, a test of the remote class through a forward handoff), F4 and
-  F6 (nits) are folded in; F5 goes to OI-0006
-- Next action: reviewer — re-check the fixes for F1–F4 and F6 in
-  `bf2b26a` and `f4b47c5`
-
 ### TASK-0054 — M6.4 admin pages and the RD Gateway guide
 
 - Milestone: M6.4 (design 0013)
@@ -194,6 +168,17 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0053 — M6.3 `rd-gateway` handoff — landed `ef29770`, `1bb5ba1`,
+  `3845658`, and `bf044f4` (cherry-picked from `7edbbab`, `4ca1d99`,
+  `bf2b26a`, and `f4b47c5`), gates: T0 T1 T2 @ `3bb17e6` (the landed tree
+  differs in tracking records and the 0013 status line); iteration 2 of
+  3: the review found the statistics `action` CHECK refusing
+  `rd-gateway` (F1) and the Overview failing on it (F2); the
+  orchestrator decided a schema step to `user_version` 2, and the
+  re-check approved it with probes of a locked database, a cancelled
+  migration, and leftover WAL files; settled BB-R1–BB-R4 and BB-R6;
+  follow-ups BC-R1 and BD-R1–BD-R5 in OI-0006; the next CHANGELOG
+  carries the statistics downgrade note
 - TASK-0052 — M6.2 RD Gateway endpoint — landed `ff4a6e2` and `5f62e24`
   (cherry-picked from `b9e1bf8` and `d291a22`) and `5c67116` (the 0013
   status, docs only), gates: T0 T1 @ `1bdbc28` (the landed tree differs
