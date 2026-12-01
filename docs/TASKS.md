@@ -44,16 +44,19 @@ A closed task becomes one line under Closed:
 ### TASK-0051 — M6.1 forward
 
 - Milestone: M6.1 (design 0013)
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: implementer on its own branch
+- Workers: implementer on `t3/implement-forward-proxy`; fresh reviewer
 - Base: `fb5d01c` and this entry
-- Candidate: none
-- Evidence: none
+- Candidate: `9ea9cd4` and `4177bad` (records of 0002, 0003, 0004, 0006,
+  and the glossary), tree `acff53e`
+- Evidence: `scripts/gate t0` and `scripts/gate t1` pass on `acff53e`
+  with go1.27.4 (19 packages); FW5 mutation proof: admitting every
+  source, or skipping the source refusal in `Proxy.admit`, fails
+  `TestForwardRemote`
 - Findings: none
-- Next action: implementer — build `[[forward]]` per 0013 D2, D12,
-  D13, and the M6.1 row of the implementation split, with FW1–FW7 and
-  T0 and T1
+- Next action: reviewer — review the candidate against 0013 M6.1 and
+  FW1–FW7
 
 ### TASK-0048 — Publish v0.4.0
 
