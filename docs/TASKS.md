@@ -66,8 +66,15 @@ A closed task becomes one line under Closed:
   Windows PC (research Q9). The user's deployment has no Microsoft RD
   Gateway; support for one upstream of cuttle comes later, and the
   design leaves room for it (research Q10, lower priority)
+- User decisions on 0013 (2026-12-01): authentication accepts any
+  credentials, with no one-account stage (Q1); clients use one DNS name
+  mapped to the edge by a hosts entry (Q2); WebSocket waits for a device
+  check that needs it (Q3); the forward is general (Q4); the admin pages
+  follow the functional stages after a prototype (Q5); the user runs the
+  `mstsc` check on a Windows PC (Q6); M6 goes ahead of M3.2 and M3.3,
+  whose checks and guide run alongside (Q7)
 - Next action: reviewer — review research 0005 and design 0013; the
-  user answers design 0013's questions in parallel
+  designer then folds in the findings and the user's decisions
 
 ### TASK-0048 — Publish v0.4.0
 
