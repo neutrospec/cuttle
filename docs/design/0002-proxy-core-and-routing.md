@@ -51,6 +51,7 @@ toolchain and record its version.
 | `github.com/BurntSushi/toml` | Configuration parsing | M1 | Approved ([0004 D1](0004-configuration-and-reload.md#d1-file-and-format)) |
 | `modernc.org/sqlite` | Statistics store | M2 | Allowed: pure Go, no cgo, WAL verified ([research 0001 §6][r1-6]) |
 | `golang.org/x/crypto/argon2` | Admin password hash | M2 | Allowed: the standard library has no Argon2id |
+| `golang.org/x/crypto/md4` | NT hash of the NTLM client side in `internal/ntlm`, for the MS-TSGU test client and a later opener | M6 | Allowed: in the module cuttle already requires ([0013 D1][d13-1]) |
 | `golang.org/x/term` | Password prompt without echo | M2 | Allowed: the standard library cannot switch terminal modes |
 | `golang.org/x/net/websocket` | Test-only WebSocket origin and client | M1 | Allowed: never linked into `cmd/cuttle` |
 | `golang.org/x/sys` | Windows system calls (`x/sys/windows`) | M5 | Allowed: a direct requirement since M5.1, where a Windows test checks the Winsock literals; the Windows build already linked it indirectly ([0011 D1](0011-windows-platform.md#d1-scope-and-targets)) |
@@ -67,12 +68,14 @@ Any other dependency needs a design change.
 | `internal/policy` | Rule compilation and matching; no I/O |
 | `internal/netx` | `Network` seam, address classes, direct dialer, bound dials ([0008 D7][d8-7]), connection error classes ([0011 D3](0011-windows-platform.md#d3-connection-errors)) |
 | `internal/iface` | Interface definitions, matching, online state, notice monitor (darwin), dial plans, demotion ([0008][d8]) |
-| `internal/proxy` | Listener, handler, tunnels, forwarding, chaining |
+| `internal/proxy` | Listener, handler, tunnels, forwarding, chaining, forwards ([0013 D2][d13-2]), and the RD Gateway's listener and channel opener ([0013 D10][d13-10]) |
+| `internal/ntlm` | NTLM messages of HTTP authentication: the CHALLENGE and the parsing of AUTHENTICATE for the RD Gateway, which accepts any credentials, and a client side; no I/O ([0013 D6][d13-6]) |
+| `internal/rdgw` | The RD Gateway: its certificate store, TLS, the MS-TSGU two-connection transport, sessions, packets, and timers; it opens channels through an opener ([0013 D4][d13-4]–[D9][d13-9], [D17][d13-17]) |
 | `internal/stats` | Live counters, aggregator, SQLite store |
 | `internal/admin` | Admin HTTP server, sessions, templates |
 | `internal/control` | Control socket server and client |
 | `internal/logx` | Rotating log writer |
-| `internal/testenv` | Mocks for tests; never imported by `cmd/cuttle` |
+| `internal/testenv` | Mocks for tests, and in `internal/testenv/tsgu` the MS-TSGU test client ([0013 Interfaces][d13-if]); never imported by `cmd/cuttle` |
 | `tools/mockenv` | Development command that runs the mocks for client checks; darwin only |
 | `tools/testsummary` | Development command that runs `go test -json` and prints the failures and the skipped tests with their reasons, for the Windows CI job ([0011 D14](0011-windows-platform.md#d14-gates)) |
 | `tools/release` | Builds and checks the Windows release assets: the zips, `SHA256SUMS`, the release notes, and the build information of each binary ([0011 D13](0011-windows-platform.md#d13-release-assets)); standard library only |
@@ -181,6 +184,13 @@ the forward's target with kind `forward`, from the class of its client,
 through the same steps except two: step 3, because the operator named
 the port, and step 6, because no `Via` arrives with it.
 
+A channel of the RD Gateway ([0013 D10][d13-10]) is decided as a
+`CONNECT` to its target with kind `channel`, from the class of its
+gateway session, through the same steps except two: at step 3 a remote
+session's port policy is `rd_gateway.ports` instead of
+`proxy.remote.ports`, and step 6 does not apply, because no `Via`
+arrives with it.
+
 A rule matches when its destination condition and its port condition both
 hold.
 
@@ -239,6 +249,11 @@ never lets a request bypass an earlier rule. `cuttle explain`
   normalized target and, on a `via` upstream, cuttle's `Via` entry,
   nothing else. Each accepted connection gets its own outbound
   connection, never pooled or shared.
+- **A channel** ([0013 D10][d13-10]) — dialed as a `CONNECT` to its
+  target would be, and toward an upstream with the synthetic head of a
+  forward's connection. The RD Gateway answers the channel create after
+  the dial connected or failed and relays the payload of data packets;
+  its outbound connection is never pooled or shared.
 - **Plain HTTP, any route** — `httputil.ReverseProxy` with a `Rewrite`
   function and the route's `http.Transport`. `Rewrite` keeps the client's
   `Host`, restores the client's raw target (below), and applies the
@@ -372,6 +387,10 @@ it.
   as `502` with `received-status`, so a curl user can tell the two apart
   ([0003 D6][d3-6]).
 - cuttle never sends `407` and never relays one.
+- A channel of the RD Gateway gets no HTTP response: its decision has
+  the outcome, and its line the status, that a `CONNECT` with the same
+  decision would have, and the client receives the HRESULT of
+  [0013 D11][d13-11] in the channel response.
 - Member format: `Proxy-Status: <name>; error=<type>; details="<reason>"`,
   plus `next-hop="<upstream>"` on upstream failures.
 
@@ -385,6 +404,7 @@ direction. `up` is client → destination and `down` is destination → client.
 | Tunnel | Bytes received from the client after the `CONNECT` head and written to the next hop | Bytes written to the client after the `200` head |
 | Plain HTTP | Request body bytes forwarded, after transfer decoding | Response body bytes the client socket accepted, after transfer decoding |
 | After a `101` | Bytes written to the next hop | Bytes written to the client |
+| RD Gateway channel ([0013 D10][d13-10]) | Data packet payload written to the target | Data packet payload written to the client, packet headers excluded |
 | Response generated by cuttle | 0 | 0 |
 
 Heads and framing are excluded in every case. Tunnel totals include the TLS
@@ -423,10 +443,10 @@ overview and live pages ([0005 D9][d5-9]).
 
 | Counter | Labels |
 | --- | --- |
-| `connections_active`, `tunnels_active`, `http_requests_active`, `forwards_active` | — |
+| `connections_active`, `tunnels_active`, `http_requests_active`, `forwards_active`, `rd_gateway_sessions_active` | — |
 | `connections_total` | — |
 | `connections_rejected_total` | `reason` = `source`, `limit` |
-| `decisions_total` | `kind` = `connect`, `http`, `forward` ([0013 D13][d13-13]); `action`, or `none` for a refused target (D3) and for a request on a connection without a source class (Failure behavior) |
+| `decisions_total` | `kind` = `connect`, `http`, `forward`, `channel` ([0013 D13][d13-13]); `action`, or `none` for a refused target (D3) and for a request on a connection without a source class (Failure behavior) |
 | `decision_lookups_total` | `result` = `ok`, `not_found`, `no_address`, `timeout`, `error`, `canceled`; decision lookups only ([0010 D10][d10-10]) |
 | `outcomes_total` | `outcome` (D6, including `no_interface`, plus `ok`, `client_closed`, `shutdown`) |
 | `bytes_total` | `action`, `direction` = `up`, `down` |
@@ -436,6 +456,8 @@ overview and live pages ([0005 D9][d5-9]).
 | `interface_bytes_total` | `interface`, `direction` = `up`, `down`; the bytes of each decision whose `interface` field is not empty |
 | `interface_rechecks_total` | `interface`, `result` = `connected`, `failed`, `inconclusive`; the recorded rechecks of demoted interfaces ([0012 D10][d12-10]) |
 | `stats_write_errors_total`, `stats_folded_total` | — (M2, [0005 D4][d5-4]) |
+| `rd_gateway_auth_total` | `result` = `ok`, `failed` ([0013 D13][d13-13]) |
+| `rd_gateway_session_errors_total` | `reason` = `pairing`, `protocol`, `setup_timeout` ([0013 D13][d13-13]) |
 
 `connections_total` and `connections_active` count only accepted
 connections. A connection that the source check or a connection limit
@@ -448,8 +470,9 @@ label takes only configured interface names and `other`. Without any
 Per-host data lives in the log and in statistics
 ([0005](0005-statistics-and-admin.md)). The status response also lists
 active tunnels and upgraded connections with authority, kind (`connect`,
-`forward` with the forward's name, or `upgrade`), route, source,
-interface (D8), age, and bytes, capped at 500 entries, oldest first.
+`forward` with the forward's name, `channel` with its gateway session,
+or `upgrade`), route, source, interface (D8), age, and bytes, capped at
+500 entries, oldest first.
 `tunnels_active` counts `CONNECT` tunnels only; an upgraded connection
 stays in `http_requests_active` until it ends, and `forwards_active`
 counts the open connections of forward listeners, from accept to close
@@ -471,7 +494,9 @@ dur=12.402s
 ```
 
 The line is wrapped here for width; it is one line in the log. A
-forward's line has kind `forward` and `forward=<name>` after `kind`
+forward's line has kind `forward` and `forward=<name>` after `kind`; a
+channel's has kind `channel`, `session=<id>` after `kind`, and
+`hresult=0x…` after `status` when the client did not get `S_OK`
 ([0013 D13][d13-13]). The
 `interface` field follows `upstream` on every line and names the
 interface that carried the outbound connection, `other`, or nothing;
@@ -519,7 +544,7 @@ type Network interface {
 
 type Decision struct {
     Target        authority.Authority // normalized host and port
-    Kind          Kind                // Connect, HTTP, or Forward (0013 D2)
+    Kind          Kind                // Connect, HTTP, Forward, or Channel (0013 D2, D10)
     Source        SourceClass         // Local or Remote
     Rule          string              // rule name, "default", "remote-default",
                                       // "port", or "remote-direct"
@@ -556,7 +581,8 @@ type Lookup func() ([]netip.Addr, error)
 // Decide performs no I/O itself: it calls lookup only when a name reaches
 // an address condition. A nil lookup behaves as one that returns
 // ErrNotResolved. proxy.remote.ports applies to remote KindConnect and
-// KindHTTP decisions; KindForward has no port policy (0013 D2).
+// KindHTTP decisions, rd_gateway.ports to remote KindChannel decisions;
+// KindForward has no port policy (0013 D2, D10).
 func (p *Policy) Decide(t authority.Authority, k Kind, s SourceClass, lookup Lookup) Decision
 ```
 
@@ -665,8 +691,16 @@ All checks are T1 tests run with the mocks in
 [d10-fail]: 0010-resolved-address-rules-and-remote-private-reach.md#failure-behavior
 [d12-3]: 0012-private-route-failover-and-rechecks.md#d3-placing-private-addresses-by-their-route-failover_private
 [d12-10]: 0012-private-route-failover-and-rechecks.md#d10-observability
+[d13-1]: 0013-rd-gateway-relay.md#d1-scope-and-placement
 [d13-2]: 0013-rd-gateway-relay.md#d2-the-forward
+[d13-4]: 0013-rd-gateway-relay.md#d4-the-rd-gateway-endpoint
+[d13-6]: 0013-rd-gateway-relay.md#d6-authentication
+[d13-9]: 0013-rd-gateway-relay.md#d9-keepalives-idle-limits-and-timers
+[d13-10]: 0013-rd-gateway-relay.md#d10-channels-routing-the-target
+[d13-11]: 0013-rd-gateway-relay.md#d11-failure-mapping
 [d13-13]: 0013-rd-gateway-relay.md#d13-observability
+[d13-17]: 0013-rd-gateway-relay.md#d17-room-for-a-microsoft-rd-gateway-upstream
+[d13-if]: 0013-rd-gateway-relay.md#interfaces
 [d3-2]: 0003-upstream-chaining-and-exposure.md#d2-via-entries-and-loop-detection
 [d3-3]: 0003-upstream-chaining-and-exposure.md#d3-connect-through-an-upstream
 [d3-5]: 0003-upstream-chaining-and-exposure.md#d5-non-disclosure-toward-an-egress-proxy

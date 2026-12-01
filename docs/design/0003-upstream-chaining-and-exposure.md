@@ -398,7 +398,9 @@ plain HTTP, the edge relays the gateway's `503` unchanged (D6).
   order of `proxy.listen`.
 - Forward listeners follow these rules ([0013 D2][d13-2]), and so do
   their connections: classified, limited, and admitted on accept as on
-  the proxy port (D10, D12).
+  the proxy port (D10, D12). So does the RD Gateway's own listener,
+  `rd_gateway.listen`, whose connections are admitted before TLS starts
+  ([0013 D4][d13-4]).
 - Listener changes take effect at the next start
   ([0004 D6][d4-6]).
 - On Windows, remote clients reach a non-loopback listener only through
@@ -429,7 +431,10 @@ plain HTTP, the edge relays the gateway's `503` unchanged (D6).
   `[80, 443]`); RFC 9110 asks for `CONNECT` port limits, and only a remote
   instance is exposed ([research 0002 §7][r2-7]). Other ports get `403`
   with rule `port`. A forward's connection has no port policy: its client
-  chooses nothing, and the operator named the port ([0013 D2][d13-2]).
+  chooses nothing, and the operator named the port ([0013 D2][d13-2]). A
+  remote gateway session's channels have `rd_gateway.ports`, default
+  `[3389]`, as their port policy instead, so that 3389 is open to channels
+  only ([0013 D10][d13-10]).
 - Rules apply to remote clients as to local ones. When no rule matches,
   `proxy.remote.default` applies; its default is `block`.
 - A remote client whose action is `direct` gets `403` with rule
@@ -852,6 +857,8 @@ deployment of D13 ([OI-0001][oi]).
 [d4-3]: 0004-configuration-and-reload.md#d3-schema
 [d4-6]: 0004-configuration-and-reload.md#d6-reload
 [d13-2]: 0013-rd-gateway-relay.md#d2-the-forward
+[d13-4]: 0013-rd-gateway-relay.md#d4-the-rd-gateway-endpoint
+[d13-10]: 0013-rd-gateway-relay.md#d10-channels-routing-the-target
 [d13-ex]: 0013-rd-gateway-relay.md#configuration-examples
 [d5-1]: 0005-statistics-and-admin.md#d1-recorded-data
 [d6-4]: 0006-packaging-paths-and-lifecycle.md#d4-control-socket

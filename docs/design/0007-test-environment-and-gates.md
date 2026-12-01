@@ -57,6 +57,17 @@ All mocks live in `internal/testenv` and are started by tests on
 
 A refused upstream is an address whose port the test bound and closed.
 
+For the RD Gateway ([0013 Interfaces][d13-if]), `internal/testenv` also
+has a mock RDP target, a TCP listener that records the bytes each
+connection sends and can stay silent, echo, send a given number of
+bytes, or close; and `internal/testenv/tsgu` has the MS-TSGU test
+client, with NTLM under either scheme, both IN body forms, the resend on
+OUT, keepalives, and hooks for malformed packets. The client is a
+package of its own because the RD Gateway imports the configuration
+package, whose tests import `internal/testenv`. Neither is linked into
+`cmd/cuttle`, and the client shares 0013's reading of MS-TSGU, so it is
+no independent client.
+
 ### D3. Name resolution and dial control
 
 `testenv.Net` implements the `Network` seam of
@@ -348,7 +359,7 @@ CUTTLE_REQUIRE_CURL=1 go test -race -count=1 -timeout 10m ./...
 
 ### D8. Client checks
 
-`tools/mockenv` has three subcommands:
+`tools/mockenv` has four subcommands:
 
 - `go run ./tools/mockenv serve [-dir <dir>] [-mode <name>=<mode> ...]`
   starts the D2 mocks with fresh roots in a new session directory, by
@@ -401,6 +412,12 @@ CUTTLE_REQUIRE_CURL=1 go test -race -count=1 -timeout 10m ./...
   appends every client command line to each session's `commands.txt`,
   and exits 1 if any case fails. `TestM1CheckCurl` runs it with curl in T1,
   also against a gateway that discloses, which must fail.
+- `go run ./tools/mockenv rdp-target [-listen <loopback IP:port>] [-mode
+  silent|echo|close|send:N]` runs the mock RDP target for the RD
+  Gateway's device checks, and on stop prints the bytes each connection
+  sent and whether they began with an X.224 connection request. M6's
+  client checks are 0013's H1, H2, and RD1–RD3 ([0013 Device
+  checks][d13-dc]).
 
 The three configurations use `default = "block"` and rules only for
 `cuttle.test` and loopback. The recording upstreams answer `403` to every
@@ -514,6 +531,8 @@ macOS versions, the tested commit, and evidence links.
 [d10-6]: 0010-resolved-address-rules-and-remote-private-reach.md#d6-private-addresses-under-an-interface-list-bind_private
 [d10-ac]: 0010-resolved-address-rules-and-remote-private-reach.md#acceptance-criteria
 [d10-if]: 0010-resolved-address-rules-and-remote-private-reach.md#interfaces
+[d13-dc]: 0013-rd-gateway-relay.md#device-checks
+[d13-if]: 0013-rd-gateway-relay.md#interfaces
 [d2-ac]: 0002-proxy-core-and-routing.md#acceptance-criteria
 [d3-5]: 0003-upstream-chaining-and-exposure.md#d5-non-disclosure-toward-an-egress-proxy
 [d3-ac]: 0003-upstream-chaining-and-exposure.md#acceptance-criteria

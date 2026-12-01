@@ -154,6 +154,21 @@ and before the rules. `[[forward]]` (added by TASK-0051) is refused as
 an unknown key by every binary released before it, so the release notes
 of the first version with it say so for operators who downgrade.
 
+`[rd_gateway]`, optional; present means the RD Gateway is on
+([0013 D4][d13-4], [D12][d13-12]):
+
+| Key | Type | Default | Applies | Meaning |
+| --- | --- | --- | --- | --- |
+| `names` | array of DNS names | required | reload | The names clients use for the gateway, at most 16; the certificate's SANs ([0013 D7][d13-7]) |
+| `listen` | `IP:port` | none | restart | A listener of its own ([0003 D9][d3-9]) |
+| `ports` | array of integers | `[3389]` | reload | Target ports of remote sessions' channels; `[]` refuses every remote channel |
+| `keepalive` | duration | `"1m"` | reload | Server keepalive interval in the data state, 100 ms–10 min; `"0s"` turns it off |
+
+The canonical form writes `[rd_gateway]` after `[proxy.remote]`, even
+without keys, since its presence turns the RD Gateway on. Like
+`[[forward]]`, `[rd_gateway]` (added by TASK-0052) is an unknown key to
+every earlier binary.
+
 `resolved_cidrs` (added by TASK-0029), `allow_remote_private` (added by
 TASK-0031), and `bind_private` (added by TASK-0034) are refused as
 unknown keys by every binary released before them, so the release notes
@@ -242,7 +257,8 @@ Errors:
 - A `note` longer than 120 characters or with a control character; the
   message does not repeat the note.
 - The exposure errors of [0003 D9][d3-9] and [D10][d3-10].
-- An upstream address equal to a listener ([0003 D1][d3-1]).
+- An upstream address equal to a listener ([0003 D1][d3-1]): a proxy
+  listener, a forward's, or the RD Gateway's ([0013 D12][d13-12]).
 - An `admin.listen` that is not a loopback literal, or whose effective
   value, the default `127.0.0.1:3129` included, equals a proxy listener.
 - The forward errors of [0013 D12][d13-12]: a `[[forward]]` without
@@ -251,7 +267,13 @@ Errors:
   admin, or other forward listener; a non-loopback `listen` without
   `proxy.remote.sources`; a `target` that is not `host:port` in the
   [0002 D3][d2-3] syntax; and a `target` whose IP literal, or
-  `localhost`, and port equal a forward listener, which would loop.
+  `localhost`, and port equal a forward listener, which would loop; a
+  forward's `listen` equal to `rd_gateway.listen` is refused too.
+- The `[rd_gateway]` errors of [0013 D12][d13-12]: `names` missing,
+  empty, longer than 16 entries, with a duplicate, or with an entry that
+  is not a name in the [0002 D3][d2-3] syntax, an IP literal included;
+  `listen` under the forward's listener rules; a port outside 1–65535 in
+  `ports`; `keepalive` outside its range.
 - The interface errors of [0008 D6][d8-6]: an `[[interface]]` without
   `mac` and `device`, an invalid `mac`, `device`, or `kind`, a duplicate
   definition name, `mac`, or `device`, the name `other`, a list naming an
@@ -312,6 +334,13 @@ Warnings, printed by `cuttle check` and the settings page:
 - A forward whose target the rules and default send to `block` for its
   listener's class, local for a loopback listener and remote otherwise,
   decided without a lookup ([0013 D12][d13-12]).
+- An entry of `rd_gateway.names` that is `localhost` or has no dot; an
+  `[rd_gateway]` without `listen`, which nothing reaches until a rule
+  hands tunnels to it; and `proxy.idle_timeout` not longer than
+  `rd_gateway.keepalive`, unless either is `"0s"` ([0013 D12][d13-12]).
+  `cuttle check` also reports, from the files of [0013 D7][d13-7], a
+  certificate that does not cover `names`, expires within 30 days, or has
+  expired.
 - The interface warnings of [0008 D6][d8-6]: a definition with `device`
   and neither `mac` nor `kind`; a rule with `interfaces` and
   `allow_loopback` or `allow_private`, or whose `cidrs` are all loopback or
@@ -445,12 +474,17 @@ delivers it, so there `cuttle reload` and the settings page reload
 4. Swap the snapshot pointer atomically. Apply `log.level` and `[stats]`
    settings.
 5. Record which restart-only keys, `proxy.listen` and `admin.listen`,
-   differ from the values the instance started with, and `forward` when
-   the set of forward listeners differs ([0013 D12][d13-12]). `cuttle
+   differ from the values the instance started with, `forward` when
+   the set of forward listeners differs, and `rd_gateway.listen` while
+   it differs, a removed `[rd_gateway]` with a listener included
+   ([0013 D12][d13-12]). `cuttle
    status`, `cuttle reload`, and the settings page list them as
    `restart_required`. A forward listener whose entry the reload removed
    closes each new connection at accept until the next start; a
-   forward's `name` and `target` apply to its next connection.
+   forward's `name` and `target` apply to its next connection. Adding or
+   removing `[rd_gateway]` turns the RD Gateway on or off at once, its
+   certificate pair is loaded again, and its other keys apply to the next
+   gateway session or channel; open sessions keep their settings.
 
 In-flight work:
 
@@ -561,5 +595,7 @@ target's DACL was, as they are 0600 whatever its mode was on macOS.
 [d8-14]: 0008-interface-selection.md#d14-reload
 [d9-6]: 0009-web-configuration.md#d6-configuration-model-and-canonical-writer
 [d13-2]: 0013-rd-gateway-relay.md#d2-the-forward
+[d13-4]: 0013-rd-gateway-relay.md#d4-the-rd-gateway-endpoint
+[d13-7]: 0013-rd-gateway-relay.md#d7-certificate
 [d13-12]: 0013-rd-gateway-relay.md#d12-configuration-validation-and-reload
 [d9-7]: 0009-web-configuration.md#d7-edit-and-save-pipeline

@@ -44,6 +44,7 @@ calls `os.UserConfigDir` or `os.UserCacheDir`.
 | --- | --- | --- |
 | Configuration | `$XDG_CONFIG_HOME/cuttle/config.toml`, plus `config.toml.bak` beside it, or beside the link's target when the path is a symbolic link ([0004 D7][d4-7]) | 0600 |
 | Admin password hash | `$XDG_DATA_HOME/cuttle/admin-password` | 0600 |
+| RD Gateway certificate | `$XDG_DATA_HOME/cuttle/rd-gateway/cert.pem` and `key.pem` ([0013 D7][d13-7]) | directory 0700, files 0600 |
 | Statistics | `$XDG_STATE_HOME/cuttle/stats.db`, plus `-wal` and `-shm` | 0600 |
 | Log | `$XDG_STATE_HOME/cuttle/cuttle.log`, plus `.1` to `.5` | 0600 |
 | Control socket | `$XDG_RUNTIME_DIR/cuttle/control.sock`, or `$TMPDIR/cuttle/control.sock` when `XDG_RUNTIME_DIR` is unset, empty, or relative | directory 0700 |
@@ -80,7 +81,8 @@ calls `os.UserConfigDir` or `os.UserCacheDir`.
   must be set and absolute, a drive letter with `\` or a UNC path;
   `HOME` and `TMPDIR` are not read. The files are
   `%LOCALAPPDATA%\cuttle\config.toml`, `admin-password`, `stats.db`,
-  and `cuttle.log`, each source naming `LOCALAPPDATA` and the unused
+  `cuttle.log`, and the `rd-gateway` directory, each source naming
+  `LOCALAPPDATA` and the unused
   variable, such as `LOCALAPPDATA; XDG_CONFIG_HOME unset`. The control
   socket is `%XDG_RUNTIME_DIR%\cuttle\control.sock` when that directory
   passes the private-directory check and the path fits 107 bytes, and
@@ -99,11 +101,12 @@ calls `os.UserConfigDir` or `os.UserCacheDir`.
 `cuttle paths` prints the resolved paths and where each came from:
 
 ```text
-config    /Users/me/.config/cuttle/config.toml        XDG_CONFIG_HOME unset
-password  /Users/me/.local/share/cuttle/admin-password  missing
-stats     /Users/me/.local/state/cuttle/stats.db      XDG_STATE_HOME unset
-log       /Users/me/.local/state/cuttle/cuttle.log    XDG_STATE_HOME unset
-control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
+config      /Users/me/.config/cuttle/config.toml          XDG_CONFIG_HOME unset
+password    /Users/me/.local/share/cuttle/admin-password  missing
+stats       /Users/me/.local/state/cuttle/stats.db        XDG_STATE_HOME unset
+log         /Users/me/.local/state/cuttle/cuttle.log      XDG_STATE_HOME unset
+control     /var/folders/<id>/T/cuttle/control.sock       TMPDIR
+rd-gateway  /Users/me/.local/share/cuttle/rd-gateway      XDG_DATA_HOME unset
 ```
 
 `--json` prints the same as an object.
@@ -149,6 +152,9 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
 | `cuttle paths [--json]` | Print resolved paths (D1) |
 | `cuttle interfaces [--json] [--all] [--watch] [--config PATH]` | List the system interfaces with their kind, MAC, media, addresses, and default routes, and how they match the configuration's `[[interface]]` definitions; `--watch` prints state changes ([0008 D15][d8-15]) |
 | `cuttle admin passwd [--stdin]` | Set the admin password ([0005 D6][d5-6]) |
+| `cuttle rd-gateway cert [--config PATH] [--json]` | Show the RD Gateway's certificate: names, SHA-256 fingerprint, validity, and whether it covers `rd_gateway.names` ([0013 D7][d13-7]) |
+| `cuttle rd-gateway export [--out FILE]` | Write the certificate as PEM to standard output or `FILE`, mode 0644, and print the fingerprint and the trust commands to standard error |
+| `cuttle rd-gateway renew [--config PATH]` | Create a new key and certificate for the current `names` and ask the running service to reload, which applies `config.toml` as it is on disk |
 | `cuttle version`, `cuttle --version` | Print the version and Go version |
 
 - Exit status 0 means success, 1 failure, and 2 a usage error. Warnings
@@ -264,7 +270,7 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
 
 | Method | Path | Response |
 | --- | --- | --- |
-| `GET` | `/v1/status` | Version, PID, start time, name, paths, listeners with state, the admin listener with state, upstreams with state, interfaces with state ([0008 D15][d8-15]), forward listeners with state ([0013 D13][d13-13]), configuration state, counters ([0002 D7][d2-7]), up to 500 active tunnels, statistics state with the last failed write, log state with the rotation failure count, open-file limit |
+| `GET` | `/v1/status` | Version, PID, start time, name, paths, listeners with state, the admin listener with state, upstreams with state, interfaces with state ([0008 D15][d8-15]), forward listeners with state and the RD Gateway with its listener, certificate, and sessions ([0013 D13][d13-13]), configuration state, counters ([0002 D7][d2-7]), up to 500 active tunnels, statistics state with the last failed write, log state with the rotation failure count, open-file limit |
 | `POST` | `/v1/reload` | `200` with `restart_required` and warnings, or `422` with errors |
 | `POST` | `/v1/stop` | `202` with `{"pid": <pid>, "stopping": true}`, then the shutdown of D6 with the full budget; a repeated request changes nothing ([0011 D8][d11-8]) |
 
@@ -322,6 +328,15 @@ control   /var/folders/<id>/T/cuttle/control.sock     TMPDIR
   removed its entry), `since`, and `active` connections; the text form
   shows one line per forward, such as `forwards    rdg 127.0.0.1:443 ->
   rdg.internal.example:443 bound, 1 active` ([0013 D13][d13-13]). A
+  channel of the RD Gateway is a tunnel of kind `channel` with its
+  gateway session in `session`. `rd_gateway` has `state` (`off`,
+  `serving`, or `unavailable` with `error`), its `listener` with an
+  `address` and the state of a proxy listener, or `none`, its `names`,
+  the `certificate` in use (`sha256`, `names`, `not_before`,
+  `not_after`, `covers_names`), and `sessions_active`; it never holds a
+  name that a client sent. The text form adds a line such as
+  `rd-gateway  serving on 127.0.0.1:18443 (bound), any credentials, 1
+  session` and the certificate's names, fingerprint, and expiry. A
   tunnel's `interface` is the decision-log value of [0008 D15][d8-15]: a
   configured interface name, `other`, or empty. `interfaces` lists the
   `[[interface]]` definitions in
@@ -399,13 +414,14 @@ captures the crash output (D7), and no `crash.log` is created.
 On `SIGTERM`, `SIGINT`, or a stop request (`POST /v1/stop`, D4, which
 `cuttle stop` sends):
 
-1. Close the proxy, forward ([0013 D2][d13-2]), admin, and control
-   listeners.
+1. Close the proxy, forward ([0013 D2][d13-2]), RD Gateway
+   ([0013 D4][d13-4]), admin, and control listeners.
 2. Close idle client connections and stop reading new requests.
 3. Wait up to 5 s for in-flight plain-HTTP exchanges, and stop retrying
    listeners that have not bound ([0003 D9][d3-9]).
 4. Close every tunnel, every forward's connection, also one still
-   deciding or dialing, every connection upgraded after a `101`
+   deciding or dialing, every gateway session with its channel, every
+   connection upgraded after a `101`
    ([0002 D5][d2-5]), and every remaining connection with outcome
    `shutdown`. An exchange still in flight when the drain ends also logs
    `shutdown`. Then wait, for at most 1 s, until every request handler
@@ -480,7 +496,12 @@ shutdown, and Task Scheduler's End terminate cuttle without a drain.
   forward that a reload removed (`forward removed; restart to close its
   listener`, at most once a minute, [0013 D12][d13-12]), statistics
   write errors, interfaces going offline or demoted,
-  and the interface identity warnings ([0008 D3][d8-3]);
+  the interface identity warnings ([0008 D3][d8-3]), and the RD
+  Gateway's state lines of [0013 D13][d13-13]: `rd gateway unavailable`,
+  the certificate's coverage and expiry, and `rd gateway session error`;
+  `info` also has `rd gateway certificate created` and `rd gateway auth
+  failed`, and `debug` the `rd gateway request` and `rd gateway packet`
+  lines that the device checks read;
   `error` has failures that stop a component. Rejected-source and limit
   warnings come at most once per source per minute and at most 60 per
   minute in all. One `warnings suppressed` line per minute then gives the
@@ -993,6 +1014,8 @@ outside the workflow.
 [d2-7]: 0002-proxy-core-and-routing.md#d7-byte-accounting-and-live-counters
 [d2-8]: 0002-proxy-core-and-routing.md#d8-decision-log
 [d13-2]: 0013-rd-gateway-relay.md#d2-the-forward
+[d13-4]: 0013-rd-gateway-relay.md#d4-the-rd-gateway-endpoint
+[d13-7]: 0013-rd-gateway-relay.md#d7-certificate
 [d13-12]: 0013-rd-gateway-relay.md#d12-configuration-validation-and-reload
 [d13-13]: 0013-rd-gateway-relay.md#d13-observability
 [d3-8]: 0003-upstream-chaining-and-exposure.md#d8-unreachable-upstream-hold

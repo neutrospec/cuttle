@@ -94,6 +94,7 @@ Windows.
 | Proxy | Rules, `direct`, `block`, upstreams, chaining, disclosure modes, loop detection, the unreachable hold, `CONNECT`, plain HTTP, WebSocket | — |
 | Exposure | Listeners, remote clients, sources, ports, limits; the gateway role with an administrator's firewall rule (D11) | — |
 | Forwards | From M6.1 ([design 0013][d13] D2, TASK-0051): `[[forward]]` listeners with the source check and limits, decided by the rules as on macOS; the guide's steps come with M6.4 | — |
+| RD Gateway | From M6.2 ([design 0013][d13] D4–D11, D16, TASK-0052): `[rd_gateway]` with its listener, the generated certificate in `%LOCALAPPDATA%\cuttle\rd-gateway\` with the private DACLs of D5, and `cuttle rd-gateway`, as on macOS; the firewall and trust steps of the guide come with M6.4 | — |
 | Operation | CLI, control socket, `cuttle stop` (D8), reload through `cuttle reload` and the admin UI, logging and rotation, admin UI, statistics | Reload on `SIGHUP`, which Windows never delivers |
 | Interfaces | Refused with a clear message (D9) | Interface selection after checks W1–W6 (D16) |
 | Background | A console window, or a per-user logon task that the guide documents (D11) | A Windows service, service registration code, the Event Log |
