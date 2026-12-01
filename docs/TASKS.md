@@ -45,15 +45,15 @@ A closed task becomes one line under Closed:
 
 - Milestone: none (new scope; design 0013 proposes its place in the
   roadmap)
-- Status: design (review fix round)
+- Status: review (re-check of the fixes)
 - Iteration: 2/3
-- Workers: designer on `t3/design-rd-gateway-relay`; a fresh reviewer
-  re-checks the fixes
+- Workers: designer (done) on `t3/design-rd-gateway-relay`; a fresh
+  reviewer re-checks the fixes
 - Base: `6ccfe1a` and this entry
 - Candidate: research 0005 `fcb09f0` (tree `b4fd5cb`), applied to
   `main` as `588929d`; design 0013 `4ffd212` (tree `a0a176f`) on
   `t3/design-rd-gateway-relay`, based on `1f5f116`, with the proposed
-  M6 roadmap section
+  M6 roadmap section; fix commit `692eca9` (tree `aa6e99f`)
 - Evidence: docs only; the designer's link and anchor check passed and
   the scan patterns match only the author line
 - Findings: the iteration 1 review returned the change for one fix
@@ -78,8 +78,8 @@ A closed task becomes one line under Closed:
   follow the functional stages after a prototype (Q5); the user runs the
   `mstsc` check on a Windows PC (Q6); M6 goes ahead of M3.2 and M3.3,
   whose checks and guide run alongside (Q7)
-- Next action: designer — address F1–F11 and N1–N8 and record the
-  user's decisions in 0013
+- Next action: reviewer — re-check the fixes for F1–F11 and N1–N8 in
+  `692eca9`
 
 ### TASK-0048 — Publish v0.4.0
 
