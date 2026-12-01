@@ -989,8 +989,10 @@ The [prototype](0013-prototype.html) (TASK-0054) draws every screen and
 state below with the shipped stylesheet and the rules that M6.4 adds to
 it. Its bar switches between an edge instance with forwards and a
 gateway instance with the RD Gateway, between the states, between macOS
-and Windows, and between light and dark. Where the prototype and this
-section differ, this section holds.
+and Windows, and between light and dark. The user approved it on
+2026-12-02, at `2fb62cf`, as the visual reference: where the prototype
+and this section differ on appearance, the prototype holds; on
+behavior, this section holds, as for [0009][d9-2]'s prototype.
 
 - **Navigation** ([0009 D2][d9-2]): two Configuration pages after
   Interfaces, "Forwards" (`/forwards`) and "RD Gateway"

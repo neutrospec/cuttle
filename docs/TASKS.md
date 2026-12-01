@@ -44,17 +44,19 @@ A closed task becomes one line under Closed:
 ### TASK-0054 — M6.4 admin pages and the RD Gateway guide
 
 - Milestone: M6.4 (design 0013)
-- Status: blocked (waiting for the user's approval of the prototype)
+- Status: implement
 - Iteration: 1/3
-- Workers: designer (done) on `t3/admin-prototype-m64`
+- Workers: designer (done); implementer on its own branch
 - Base: `4b435cb` and this entry
-- Candidate: `e3ca7ba` (tree `5aa32e1`): `docs/design/0013-prototype.html`
-  and the D14 and RU1–RU3 changes that drawing the screens exposed
+- Candidate: none; the prototype `e3ca7ba` landed as `2fb62cf`, and the
+  user approved it on 2026-12-02
 - Evidence: the designer's headless Chrome checks, 36 scenarios at 1280
   and 390 px in light and dark, with no script error or sideways
   overflow, and 30 click-through assertions passing
 - Findings: none
-- Next action: user — approve the prototype or ask for changes
+- Next action: implementer — build the M6.4 pages and guide per 0013
+  D14, the prototype, and RU1–RU5, settling BA-R2, BB-R5, BD-R4, and
+  BE-R1
 
 ### TASK-0048 — Publish v0.4.0
 
