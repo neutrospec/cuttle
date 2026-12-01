@@ -80,10 +80,17 @@ A closed task becomes one line under Closed:
   Arm64 runner (an exited PID could still be opened); `internal/sysx`
   is unchanged since 0.3.0, whose run passed (AY-R1)
 - Tap: the bump branch `bump-cuttle-0.4.0` (`cuttle v0.4.0`, url and
-  tarball sha256 only) passes the tap push check and is not pushed
+  tarball sha256 only) passed the tap push check and opened PR #3;
+  audit and test-bot (macOS 15 and 26) passed on `32f7d7f`; `publish.yml`
+  run 46547065345 published the release `cuttle-0.4.0` with the
+  arm64_tahoe and arm64_sequoia bottles and moved tap main to `3eb8e3e`
+  and `036c0cf`; both bottles match the formula's sums and verify
+  against the tap's `publish.yml` attestation on GitHub-hosted runners;
+  PR #3 is closed with a comment; `install-check.yml` run 46547504538
+  passed on all three jobs
 - Findings: none
-- Next action: orchestrator — with the user's approval, push the tap
-  bump branch and open its pull request
+- Next action: orchestrator — with the user's approval, upgrade both
+  Macs to 0.4.0 and add the 0012 keys to the gateway's egress upstream
 
 ### TASK-0043 — Publish v0.3.0
 
