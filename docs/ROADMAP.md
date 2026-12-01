@@ -193,7 +193,10 @@ account; clients use one DNS name that a hosts entry maps to the edge;
 the WebSocket form waits for a device check that needs it; the forward
 is general; the admin pages follow the functional stages after a
 prototype the user approves; and the user runs the `mstsc` check on a
-Windows PC of their own.
+Windows PC of their own. Revised (user, 2026-12-02): after the Windows
+App check RD1 showed the client asking for the WebSocket form first and
+falling back to two connections, the WebSocket form is stage M6.5 of
+M6.
 
 | Stage | Done when |
 | --- | --- |
@@ -201,13 +204,14 @@ Windows PC of their own.
 | M6.2 — RD Gateway | `[rd_gateway]` serves MS-TSGU on its own listener over TLS 1.2+ and HTTP/1.1 with a self-signed RSA certificate that cuttle creates, exports, and renews; NTLM under `Negotiate` and `NTLM` with a Windows-like CHALLENGE accepts any credentials; the two-connection transport, the packet state machine, server keepalives, and the setup and idle timers work; channels are decided by the rules for the session's class with `rd_gateway.ports`, and refusals and failures reach the client as HRESULTs; no user name or machine name is logged; the listener checks sources on accept. Criteria: 0013 RG1–RG15. |
 | M6.3 — Through the chain | A rule with `action = "rd-gateway"` hands a `CONNECT` tunnel or a forward's connection to the instance's RD Gateway without a dial, so that an edge forward reaches it through the chain, with one decision line per hop and the session id on both sides of the RD Gateway; keepalives keep an idle session open across every hop. Criteria: 0013 RH1–RH6. |
 | M6.4 — Admin pages and guide | After the user approves a prototype, the Forwards and RD Gateway pages, the certificate download and renewal, the route in the dashboard, and Test a URL for channels; a deployment guide with client steps and trust commands. Criteria: 0013 RU1–RU5. |
-| M6.5 — WebSocket (conditional) | Only if a device check shows that a client needs it: the WebSocket form on `RDG_OUT_DATA`. Criteria written then. |
+| M6.5 — WebSocket | The RD Gateway also serves the WebSocket form of the HTTP transport: an authenticated `RDG_OUT_DATA` with an RFC 6455 opening handshake gets `101` and carries the whole session on its one connection, with masked client frames, fragmented and coalesced frames, ping, pong, and close in both directions, and the keepalives and timers of the two-connection form; the connection id may come as `ConId`; `GET` and `RDG_IN_DATA` never upgrade, and clients that do not ask for the upgrade, or whose upgrade is declined, keep the two-connection form; debug lines name each session's form. Criteria: 0013 WS1–WS9. |
 
-M6 closes when M6.1–M6.4 have landed with their evidence and the
+M6 closes when M6.1–M6.5 have landed with their evidence and the
 Windows App check RD1, the `mstsc` check RD2 on the user's Windows PC,
-and the end-to-end check RD3 pass; M6.5 joins only if a check calls for
-it. A release that carries M6 changes decisions of design 0011, so the
-outside tester's Part A runs on its draft under 0011 D15.
+and the end-to-end check RD3 pass; RD2 and RD3 also record which
+transport form each client uses. A release that carries M6 changes
+decisions of design 0011, so the outside tester's Part A runs on its
+draft under 0011 D15.
 
 ## Later
 

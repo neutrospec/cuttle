@@ -4,7 +4,10 @@
 iterations and the user's answers to the seven
 [questions](#questions-for-the-user), recorded in
 [Decisions of the user](#decisions-of-the-user)); stages M6.1 (TASK-0051),
-M6.2 (TASK-0052), M6.3 (TASK-0053), and M6.4 (TASK-0054) landed.
+M6.2 (TASK-0052), M6.3 (TASK-0053), M6.4 (TASK-0054), and M6.5
+(TASK-0055) landed. On 2026-12-02 the user revised Q3 after device check
+RD1, which made the WebSocket form stage M6.5 of M6 (TASK-0055; D5,
+WS1–WS9).
 
 **Review history** — Iteration 1 was proposed on 2026-12-01; its review
 findings F1–F11 and N1–N8 are addressed in iteration 2, together with
@@ -60,8 +63,9 @@ Terms used here:
   this instance's RD Gateway in process, decided by a rule with the
   action `rd-gateway` (D3).
 - **Gateway session.** What MS-TSGU calls a tunnel: the OUT and IN
-  connections of one client, paired by `RDG-Connection-Id`, with their
-  authentication result and packet state. This record says gateway
+  connections of one client, paired by `RDG-Connection-Id`, or its one
+  WebSocket connection (D5), with their authentication result and
+  packet state. This record says gateway
   session so that "tunnel" keeps its cuttle meaning, a `CONNECT` relay.
 - **Channel.** The MS-TSGU channel of a gateway session: the byte stream
   to the target PC that a channel create names. A channel is a routing
@@ -106,8 +110,9 @@ room for a Microsoft RD Gateway upstream that the user wants later
      the gateway instance, or a Microsoft RD Gateway reached by its own
      name ([research 0005 §9.1][r5-9-1]).
   2. **The RD Gateway** (D4–D11), an MS-TSGU endpoint with its own TLS
-     certificate, NTLM, the two-connection HTTP transport, the packet
-     state machine, and channels that cuttle's routing opens.
+     certificate, NTLM, the HTTP transport in its two-connection and
+     WebSocket forms, the packet state machine, and channels that
+     cuttle's routing opens.
   3. **The `rd-gateway` action** (D3), which hands a `CONNECT` tunnel to
      this instance's RD Gateway, so that an edge instance reaches it
      through the existing chain.
@@ -127,9 +132,10 @@ room for a Microsoft RD Gateway upstream that the user wants later
   and service messages, reauthentication, server session timeouts, iOS,
   Android, and web clients, `localhost` and IP addresses as gateway
   names (Q2), and a Microsoft RD Gateway upstream of cuttle (room kept,
-  D17). The WebSocket form is a conditional later stage (D5, Q3).
+  D17). The WebSocket form is stage M6.5, which the user asked for on
+  2026-12-02 (D5, Q3 revised).
 - No new module and no cgo. The code uses `crypto/tls`, `crypto/x509`,
-  `crypto/rsa`, `crypto/hmac`, `crypto/md5`, `net/http`,
+  `crypto/rsa`, `crypto/hmac`, `crypto/md5`, `crypto/sha1`, `net/http`,
   `net/http/httputil`, `encoding/binary`, and `unicode/utf16` from the
   standard library; the test client's NTLMv2 responses also use
   `golang.org/x/crypto/md4`, which cuttle already requires
@@ -269,19 +275,29 @@ reaches the instance's own addresses.
   not offered.
 - `Host` and the TLS server name are not checked: they carry whatever
   name the client used for the edge ([research 0005 §8.1][r5-8-1]).
-- The endpoint reads `RDG-Connection-Id`, `Authorization`, and the
-  framing fields of the IN request. It ignores `RDG-Correlation-Id`,
-  `RDG-User-Id`, `User-Agent`, and `Upgrade` (D5), and never logs them
-  (D15).
+- The endpoint reads `RDG-Connection-Id` or the `ConId` query
+  parameter, `Authorization`, the framing fields of the IN request, and
+  on `RDG_OUT_DATA` the opening-handshake fields `Upgrade`, `Connection`,
+  `Sec-WebSocket-Key`, and `Sec-WebSocket-Version` (D5). It ignores
+  `RDG-Correlation-Id`, `RDG-User-Id`, `User-Agent`, `Origin`,
+  `Sec-WebSocket-Protocol`, `Sec-WebSocket-Extensions`, and the other
+  query parameters of MS-TSGU 2.2.3.3, and logs none of these values,
+  the connection id and the key included (D15).
 - Responses that cuttle writes before a transport starts carry
   `Content-Type: text/plain; charset=utf-8`, `Cache-Control: no-store`,
   `Content-Length`, and a one-line body, and keep the connection open,
   except those that end it (D5).
 
-### D5. Transport: the two-connection form
+### D5. Transport: the two-connection and WebSocket forms
 
-The client opens OUT, then IN ([research 0005 §1.2][r5-1-2]); each runs
-the authentication of D6 on its own connection.
+The client opens OUT, then IN ([research 0005 §1.2][r5-1-2]), or one OUT
+that it upgrades to a WebSocket ([§1.3][r5-1-3]); each connection runs
+the authentication of D6 on its own.
+
+The connection id is `RDG-Connection-Id`, or, when that field is absent,
+the `ConId` query parameter of the request target, which MS-TSGU lets a
+client send instead of the field ([MS-TSGU 2.2.3.3][tsgu-2233]); the
+field wins when both are present. The checks below apply to either.
 
 1. **OUT.** On the authenticated `RDG_OUT_DATA`, the endpoint hijacks the
    connection and writes `HTTP/1.1 200 OK\r\nContent-Type:
@@ -291,7 +307,7 @@ the authentication of D6 on its own connection.
    FreeRDP reads and Windows Server sends; 100 bytes, as the
    specification's text says, would break FreeRDP's parsing
    ([research 0005 §1.2][r5-1-2]). The endpoint creates the gateway
-   session, keyed by `RDG-Connection-Id`, with the connection's source
+   session, keyed by the connection id, with the connection's source
    class and client address and the authentication result. A missing
    id, one longer than 128 bytes or with a byte outside printable
    ASCII, or one that a live session already holds, gets `400` and the
@@ -322,23 +338,98 @@ instance's for both connections, so the source comparison passes and
 tells nothing apart, as research noted; it still keeps two clients of
 different sources from joining one session ([research 0005 §8.2][r5-8-2]).
 
-**WebSocket.** Not in the first stages. A `RDG_OUT_DATA` with `Upgrade:
-websocket` gets the same `401` and `200` as any other, and the clients
-continue in the two-connection form, FreeRDP by its code and Windows
-clients because Windows Server 2012 R2 gateways have no WebSocket
-([research 0005 §1.3][r5-1-3]; assumption A3). The WebSocket form saves
-one TLS connection and one authentication per session and carries the
-client's keepalives on its only connection, but the two-connection form
-already serves every client and D9's keepalives keep its OUT connection
-active. Stage M6.5 adds it only if a device check shows that a client
-needs it. Its constraints are recorded now: the upgrade only on
-`RDG_OUT_DATA`, never on `GET`, so that a browser's WebSocket API cannot
-open it; the `ConId` query parameter as an alternative to the header;
-binary payloads read as a byte stream of packets; ping, pong, and close;
-no `Sec-WebSocket-Protocol` echo unless check W1 shows Windows App
-needs it; the RFC 6455 server side written in cuttle, since
-`golang.org/x/net/websocket` refuses custom methods and is never linked
-into `cmd/cuttle` ([research 0005 §7.3][r5-7-3]).
+**WebSocket.** Stage M6.5, which the user asked for on 2026-12-02
+(Q3, revised): device check RD1 showed Windows App 11.4.5 on macOS
+asking for the upgrade first, completing NTLM on that request, and
+opening the two-connection form only after the `200`. The form saves
+one TLS connection and one NTLM exchange per session, and the failed
+first attempt; throughput is the same. The two-connection form stays for
+clients that do not ask for the upgrade, and for those whose upgrade is
+declined.
+
+- **The upgrade.** An authenticated `RDG_OUT_DATA` whose head is an
+  RFC 6455 opening handshake ([RFC 6455 §4.2.1][rfc6455-421]) apart from
+  its method is upgraded: `Upgrade` lists the token `websocket` and
+  `Connection` the token `Upgrade`, without regard to case;
+  `Sec-WebSocket-Key` decodes from base64 to 16 bytes; and
+  `Sec-WebSocket-Version` is `13`. The endpoint checks the connection id
+  as in step 1, creates the session with the same `400`s, hijacks the
+  connection, and writes exactly
+
+  ```text
+  HTTP/1.1 101 Switching Protocols
+  Upgrade: websocket
+  Connection: Upgrade
+  Sec-WebSocket-Accept: <accept>
+  ```
+
+  with CRLF line ends and an empty line after the head, where
+  `<accept>` is the base64 of the SHA-1 of the key followed by
+  `258EAFA5-E914-47DA-95CA-C5AB0DC85B11`. From then on the connection
+  carries the packets in both directions; no IN joins the session, and
+  an `RDG_IN_DATA` with its id gets `400` and is closed (`IN for a
+  WebSocket session`).
+- **Only after authentication.** The `101` answers only the request
+  that completes NTLM, as Windows Server answers the last authenticated
+  request ([research 0005 §1.3][r5-1-3]); the requests before it get the
+  `401`s of D6, whether or not they carry the handshake fields, and the
+  connection stays open between them.
+- **Declined.** An authenticated `RDG_OUT_DATA` whose `Upgrade` lists
+  `websocket` but that fails another check above, such as a missing
+  `Connection: Upgrade`, a key that does not decode to 16 bytes, or
+  another version, gets the OUT `200` of step 1 and continues in the
+  two-connection form, as clients that offered the upgrade do after a
+  `200` ([research 0005 §1.3][r5-1-3]; assumption A3).
+- **Never on `GET`, never on IN.** `GET` gets `405` before any
+  authentication (D4), so a browser's WebSocket API, which sends only
+  `GET`, cannot open the RD Gateway; `RDG_IN_DATA` ignores the handshake
+  fields and is the IN of step 2, never answered `101`.
+- **Client frames** ([RFC 6455 §5][rfc6455-5]). Each must be masked,
+  with the RSV bits clear and a defined opcode. Binary frames and their
+  continuations carry the packets: their unmasked payloads form one byte
+  stream, read as D8 reads IN, so a packet may span frames and a frame
+  may hold several packets. A message may be fragmented, and control
+  frames may come between its fragments. A payload is read as it arrives
+  and never held whole, so a data frame's length is bounded only by
+  RFC 6455's 63 bits and the packet limit of D8 bounds what is held.
+  Control frames carry at most 125 bytes and are never fragmented.
+- **Ping, pong, and close.** A ping gets a pong with its payload; a pong
+  is accepted unanswered; both count as client activity for D9's idle
+  limit. A client close gets a close with the client's status code, or
+  1000 when it carried none, and ends the session as a closed connection
+  does.
+- **Server frames.** Each server packet goes out as one unmasked binary
+  frame with FIN set. When the session ends for another reason, the
+  server sends a close with 1002 for a protocol error, 1001 at shutdown,
+  and 1000 otherwise, and then closes the connection without waiting
+  for the client's close. A write still pending after one second, from
+  a client that stopped reading, makes it close the connection without
+  the close frame, so that such a client never holds the session open.
+- **Errors.** An unmasked frame, a set RSV bit, an undefined opcode, a
+  control frame over 125 bytes or without FIN, a continuation without a
+  message, a new message inside a fragmented one, a 64-bit length with
+  its top bit set, a close with a one-byte payload or with a code that
+  RFC 6455 §7.4 does not allow, such as 1005, and a text frame each end
+  the session as a protocol error of D8, with the close code 1002, or
+  1003 for a text frame, since MS-TSGU sends binary only.
+- **Unchanged.** The state machine, the timers and keepalives of D9, the
+  channels and the opener of D10 and D17, the source check, the caps,
+  and the handoff work on the one connection as on OUT and IN. A
+  handed-over WebSocket session has one tunnel, so one `action=rd-gateway`
+  line, where the two-connection form has two.
+- **Subprotocol.** `Sec-WebSocket-Protocol` is never echoed and no
+  extension is accepted. RFC 6455 fails a client only when the server
+  selects a subprotocol that the client did not offer
+  ([RFC 6455 §4.1][rfc6455-41]), and a filter on
+  `Sec-WebSocket-Protocol: binary` in rdpgw cost Windows App its NTLM
+  challenge ([research 0005 §1.3, §7.1][r5-1-3]); assumption A11 records
+  the open client side.
+- **Written in cuttle.** The RFC 6455 server side lives in
+  `internal/rdgw` with the standard library, `crypto/sha1` for the
+  accept value: `golang.org/x/net/websocket` refuses methods other than
+  `GET` and is never linked into `cmd/cuttle`, and a WebSocket module
+  would need a design change ([research 0005 §7.3][r5-7-3],
+  [0007 E2][d7-ac]).
 
 ### D6. Authentication
 
@@ -524,7 +615,8 @@ clients, with one check left (assumption A1), so:
 Packets follow [research 0005 §1.4][r5-1-4]: an 8-byte header with type,
 reserved, and total length, little-endian; strings as a 2-byte byte
 count and UTF-16LE including the terminating zero. Client packets are
-read as a byte stream across chunk boundaries. A packet shorter than its
+read as a byte stream across chunk boundaries, or across WebSocket
+frame boundaries in that form (D5). A packet shorter than its
 header or longer than 65,545 bytes, the largest data packet (an 8-byte
 header, a 2-byte length, and 65,535 data bytes), ends the session as a
 protocol error.
@@ -580,7 +672,8 @@ protocol error.
   a channel dial runs, which its own timeouts bound. It covers a missing
   IN and a client that stops between packets.
 - **Server keepalives.** In `data`, the server sends a keepalive `0x0D`
-  on OUT when `rd_gateway.keepalive`, default 1 min, has passed without
+  on OUT, or in a binary frame on the WebSocket connection (D5), when
+  `rd_gateway.keepalive`, default 1 min, has passed without
   any other server packet. `"0s"` turns them off. MS-TSGU lets both
   sides send keepalives on their own timers
   ([research 0005 §1.6][r5-1-6]); none are sent before `data`, where a
@@ -590,13 +683,14 @@ protocol error.
   (MS-TSGU note 53); the note lists Windows clients only, so whether and
   how often Windows App on macOS sends them is assumption A10, which RD1
   and RD3 record ([research 0005 §1.6][r5-1-6]).
-- **Session idle.** A session ends when neither a client packet nor a
-  target byte has moved for `proxy.idle_timeout`; the server's own
-  keepalives do not count. A client that answers each server keepalive
-  with one of its own, as FreeRDP does, or that sends its own every
-  minute, as Windows clients do, therefore keeps an idle session open
-  for as long as it stays connected; the limit ends only sessions whose
-  client has gone quiet as well. `"0s"` turns it off, as for tunnels.
+- **Session idle.** A session ends when neither a client packet, nor a
+  WebSocket ping or pong from the client (D5), nor a target byte has
+  moved for `proxy.idle_timeout`; the server's own keepalives do not
+  count. A client that answers each server keepalive with one of its
+  own, as FreeRDP does, or that sends its own every minute, as Windows
+  clients do, therefore keeps an idle session open for as long as it
+  stays connected; the limit ends only sessions whose client has gone
+  quiet as well. `"0s"` turns it off, as for tunnels.
 - **Why.** Through the forward, OUT and IN are separate tunnels at every
   cuttle hop, each closed after `proxy.idle_timeout` without bytes in
   either direction ([0003 D7][d3-7]). IN carries the client's
@@ -608,7 +702,11 @@ protocol error.
   keepalives and does not answer the server's, if Windows App is one
   (A10), leaves IN silent while the session is idle, so an idle session
   of that client ends after the shortest `proxy.idle_timeout` along the
-  path, one hour by default.
+  path, one hour by default. In the WebSocket form one connection, so
+  one tunnel at every hop, carries both directions: the server's
+  keepalives keep it moving at every hop, and the session idle limit
+  still counts only the client's packets, pings, and pongs and the
+  target's bytes.
 - **Budget.** `cuttle check` warns when `proxy.idle_timeout` is not
   longer than `rd_gateway.keepalive` on the same instance. Other hops'
   settings are invisible to it, so the guide states the rule for the
@@ -850,10 +948,22 @@ OUT connection's peer.
   complete NTLM, so the device checks record the framing (OI-0006
   BB-R1). And `debug` `rd gateway packet` per control packet,
   keepalives in both directions included, with `session`, the type, the
-  connection it travelled on (`in` or `out`), and for a channel create
-  the number of resource names and alternatives. These record what the
-  device checks need (Device checks) without a capture, such as the
-  client's keepalives on IN (A10).
+  connection it travelled on (`in` or `out`; in the WebSocket form `in`
+  for the client's packets and `out` for the server's, on the one
+  connection), and for a channel create the number of resource names
+  and alternatives. These record what the device checks need (Device
+  checks) without a capture, such as the client's keepalives on IN
+  (A10).
+- `debug` `rd gateway transport` once per session, when its OUT is
+  answered, with `session`, `client`, `form` (`websocket` or
+  `two-connection`), and `upgrade`: `accepted` for a `101`, `declined`
+  with a fixed `detail` such as `no Connection: Upgrade` or `invalid
+  Sec-WebSocket-Key` when the request named `websocket` but failed a
+  check of D5, or `none`. And `debug` `rd gateway frame` per WebSocket
+  control frame with `session`, `opcode` (`ping`, `pong`, or `close`),
+  `conn` (`in` from the client, `out` from the server), and a close's
+  `code`. Neither line carries a key, a connection id, or another
+  field value.
 - Forward listeners log `listener bound` and the retry warnings with
   `forward=<name>`, as proxy listeners do.
 
@@ -1206,8 +1316,9 @@ addresses.
   trusts the certificate. It cannot drive MS-TSGU: the methods
   `RDG_OUT_DATA` and `RDG_IN_DATA` are not CORS-safelisted, so a
   cross-origin `fetch` sends a preflight `OPTIONS`, which gets `405`; a
-  `GET` gets `405`; and a later WebSocket form accepts the upgrade only
-  on `RDG_OUT_DATA` (D5).
+  `GET` gets `405`, the WebSocket opening handshake of a browser's
+  WebSocket API included; and the WebSocket form accepts the upgrade
+  only on an authenticated `RDG_OUT_DATA` (D5).
 - **Web content and forwards.** A forward is a plain TCP port, and the
   browser reaches it without cuttle's policy in between. Any web page on
   a machine that can connect to the forward's listener, the edge
@@ -1258,8 +1369,10 @@ addresses.
   required for the source checks on accept of the forward listener
   (FW5) and the RD Gateway listener (RG15), RG8's remote-class
   refusals, RG9's source comparison of IN and OUT, RG12's privacy check
-  and RU2's privacy check of the admin page, and RH2's rule-only
-  handoff.
+  and RU2's privacy check of the admin page, RH2's rule-only handoff,
+  and, for the WebSocket form, WS3's refusal of unmasked frames, WS6's
+  refusal of `GET` and IN upgrades and its `101` only after
+  authentication, and WS7's privacy check.
 
 ### D16. Windows
 
@@ -1629,7 +1742,12 @@ func (s *CertStore) Create(names []string, now time.Time, rand io.Reader) error
   option to resend `RDG_OUT_DATA` on OUT after its `200` as MS-TSGU
   describes, every packet, keepalives on a timer and, as an option, an
   answer to each server keepalive, and both closes, with hooks to send
-  malformed or out-of-state packets; and a mock RDP target that records
+  malformed or out-of-state packets; with M6.5, the WebSocket form on
+  one connection, with the connection id as a field or as `ConId`,
+  packets split into frames of a given size or coalesced into one frame,
+  pings, pongs, and closes on demand or between fragments, raw frames
+  for malformed cases, and a record of the server's control frames; and
+  a mock RDP target that records
   the bytes it receives and can echo, stay silent, send a given number
   of bytes, or close. Neither is linked into `cmd/cuttle`
   ([0007 E2][d7-ac]).
@@ -1697,7 +1815,7 @@ M6.2, the RD Gateway:
 | RG7 | A remote session: a channel to port 3390 gets `0x800759DA` with rule `port`; to `10.20.0.5:3389` under a rule without `allow_remote_private`, to the `self` address `192.0.2.50`, to `127.0.0.1`, and under a `block` rule, `0x800759DA`, each without a dial; a `direct` channel with `proxy.remote.allow_direct = false` gets `0x800759DA` with rule `remote-direct` and no dial; under a rule with `allow_remote_private` and `allow_direct`, `S_OK`. A blackholed target gets `0x800759DD` after 300 ± 100 ms with `outcome=timeout status=504`; an unknown name `0x800759DD` with `dns_error`; the resource names `bücher.test` and `a..b` get `0x800759DD` with no lookup; after a refusal a second channel create on the same session succeeds. Through a recording upstream the head is `CONNECT pc.cuttle.test:3389 HTTP/1.1` and `Host` only toward `none`; its `403` gives `0x800759DD`. Only the first of two resource names is dialed. | `TestRDGatewayChannels` |
 | RG8 | Remote-class refusals of RG7 are proven by mutation: treating a remote session as local makes the test fail. | Mutation proof |
 | RG9 | IN with an unknown `RDG-Connection-Id` gets `400` and is closed while OUT keeps waiting; IN from another source address gets `400`; a second OUT with a live id gets `400`; an OUT without IN for 60 s by the injected clock is closed with `rd_gateway_session_errors_total{reason="setup_timeout"}` 1 and one warning. The source comparison is proven by mutation. | `TestRDGatewayPairing` |
-| RG10 | A keepalive before tunnel create is accepted; an unknown packet type, a channel create before authorize, and an oversized packet end the session with `reason="protocol"`; an SPNEGO token under `Negotiate` gets `401` with only `WWW-Authenticate: NTLM`; `Basic` gets the first-row `401`; `/other` gets `404`, `GET /remoteDesktopGateway/` and `OPTIONS` get `405`; a client offering `h2` and `http/1.1` negotiates `http/1.1`; an OUT with `Upgrade: websocket` gets `401` and then `200`, never `101`. | `TestRDGatewayProtocol` |
+| RG10 | A keepalive before tunnel create is accepted; an unknown packet type, a channel create before authorize, and an oversized packet end the session with `reason="protocol"`; an SPNEGO token under `Negotiate` gets `401` with only `WWW-Authenticate: NTLM`; `Basic` gets the first-row `401`; `/other` gets `404`, `GET /remoteDesktopGateway/` and `OPTIONS` get `405`; a client offering `h2` and `http/1.1` negotiates `http/1.1`; an OUT with `Upgrade: websocket` but no `Sec-WebSocket-Key` gets `401` and then `200`, never `101` (amended by M6.5, which answers a complete opening handshake with `101`, WS1). | `TestRDGatewayProtocol` |
 | RG11 | With `keepalive = "1s"`, the injected clock, and a silent target, the client receives keepalives on OUT only after the channel opened, one per second without other server packets and none while target data flows; with `"0s"`, none. With `proxy.idle_timeout = "2s"`, a session whose target is silent and whose client neither sends keepalives nor answers the server's ends after 2 s although server keepalives flow; one whose client sends a keepalive every 500 ms stays, and so does one whose client answers each server keepalive. | `TestRDGatewayKeepalive` |
 | RG12 | A client that sends a distinctive user, domain, workstation, `RDG-User-Id`, `RDG-Correlation-Id`, and client machine name, in a successful and in a failed attempt: none of the values appears in the log at `debug`, in `/v1/status`, or in the statistics rows. Proven by mutation. | `TestRDGatewayPrivacy` |
 | RG13 | `cuttle serve` with `[rd_gateway]` and no pair creates one and logs its fingerprint; `cuttle rd-gateway cert --json` shows it; `export --out` writes the PEM with mode 0644 and prints the install commands; `renew` writes a new pair and the running instance presents it at the next handshake after the reload it requested; a key file readable by the group makes `rd_gateway.state` `unavailable` with the reason while the proxy serves; a certificate missing a name of `names` gets the D12 warning in `cuttle check` and `covers_names: false`. | binary `TestRDGatewayCLI`; `TestRDGatewayStatus` |
@@ -1725,8 +1843,20 @@ M6.4, admin pages and guide:
 | RU4 | The new pages pass the admin browser check at 1280 and 390 px in light and dark appearance, with and without the script, as [0009](0009-web-configuration.md) requires. | T2 `scripts/admin-check` |
 | RU5 | The guide gives the configurations, client steps, trust commands, hosts entries, idle budget, D15's advice on forwards, and troubleshooting by the decision log, and the Windows guide gains the firewall and trust steps. | Review of the docs; link check |
 
-M6.5, the WebSocket form, if a device check shows it is needed: RW
-criteria are written then, from D5's constraints.
+M6.5, the WebSocket form (D5). The same mocks; each test runs the
+session over the test client's WebSocket form unless it says otherwise.
+
+| ID | Criterion | Check |
+| --- | --- | --- |
+| WS1 | A local session on the listener, under `Negotiate` and under `NTLM`: the first `RDG_OUT_DATA` with the opening-handshake fields and `Sec-WebSocket-Protocol: binary` gets `401` with exactly `Negotiate` and `NTLM`, and the NEGOTIATE a `401` with the CHALLENGE under the client's scheme, on the same connection; the AUTHENTICATE gets exactly the `101` head of D5, with `Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=` for the key `dGhlIHNhbXBsZSBub25jZQ==` of RFC 6455 §1.3 and no `Sec-WebSocket-Protocol`; the handshake, tunnel, and authorize answers have the D8 values, each in one unmasked binary frame with FIN set; a channel create for `pc.cuttle.test:3389` gets `S_OK` and a channel id; 19 bytes of an X.224 request reach the target unchanged and 100,000 target bytes return in order in data packets of at most 32 KiB payload; a client close channel gets its response and closes the target; the channel line has `kind=channel session=` and the payload bytes; `rd_gateway_auth_total{result="ok"}` grows by one per session; `rd_gateway_sessions_active` returns to 0. One run names the session by `RDG-Connection-Id`, another by `ConId` alone. | `TestRDGatewayWebSocket` |
+| WS2 | With each packet split into a binary frame and continuations of 1, 7, or 4,096 bytes; with the packets of each setup step coalesced into one frame; with frame boundaries inside packet headers; and with a ping, a pong, and a ping of 125 bytes between the fragments of a message, the session runs as in WS1 and the target receives the bytes unchanged, and each ping gets a pong with its payload. One binary frame of 1,048,640 bytes, 16 data packets of 65,540 bytes each, reaches the target whole. | `TestRDGatewayWebSocketFrames` |
+| WS3 | Each of an unmasked frame, a set RSV1 bit, opcode `0x3`, a ping of 126 bytes, a ping without FIN, a continuation without a message, a binary frame inside a fragmented message, a 64-bit length with its top bit set, a close with a one-byte payload, a close with the code 1005, and a text frame ends the session: the client receives a close with 1002, or 1003 for the text frame, then the connection closes, and `rd_gateway_session_errors_total{reason="protocol"}` and a warning with a fixed detail record it. A data packet whose header announces 65,546 bytes, split over two frames, ends the session the same way. The refusal of unmasked frames is proven by mutation. | `TestRDGatewayWebSocketErrors` |
+| WS4 | A client close with 1000, one with 4000, and one without a code get a close with 1000, 4000, and 1000, after which the gateway closes the connection, the session ends, and its channel's line has `outcome=ok`. When the target closes, the client receives the close channel packet and, after its close channel response, a close with 1000. At shutdown an open session's client receives a close with 1001, and its channel line has `outcome=shutdown`. | `TestRDGatewayWebSocketClose` |
+| WS5 | With `keepalive = "1s"` and the injected clock, server keepalives arrive in binary frames only after the channel opened, one per second of silence; an upgraded session that sends no packet ends after `SetupLimit` with `reason="setup_timeout"` and a close with 1000. With `proxy.idle_timeout = "2s"`, a session whose target is silent and whose client sends nothing ends after about 2 s although server keepalives flow, while one whose client sends a keepalive packet every 500 ms, and one whose client sends only a ping every 500 ms, stay open. | `TestRDGatewayWebSocketTimers` |
+| WS6 | `GET /remoteDesktopGateway/` with a complete opening handshake gets `405`, also with an NTLM `Authorization`, never `101`; an unauthenticated `RDG_OUT_DATA` with the handshake gets `401`; an `RDG_IN_DATA` with the handshake for a waiting OUT gets the IN `200` with `Content-Length: 0` and carries the session's packets; an `RDG_IN_DATA` with the id of a WebSocket session gets `400` with `IN for a WebSocket session`, and a second upgrade with a live id `400`; an authenticated OUT whose `Upgrade` names `websocket` but that lacks `Connection: Upgrade`, carries no key, a key of 15 bytes, or version 8 gets the OUT `200` and the 10-byte seed and completes a session in the two-connection form. The refusals of `GET` and IN upgrades and the `101` only after authentication are proven by mutation. | `TestRDGatewayWebSocketRefusals` |
+| WS7 | `rd gateway transport` shows `form=websocket upgrade=accepted` for an upgraded session, `form=two-connection upgrade=declined` with a fixed `detail` for each declined case of WS6, and `form=two-connection upgrade=none` without the fields; `rd gateway frame` records a client ping, its pong, and the closes in both directions; `rd gateway packet` records the client's packets with `conn=in` and the server's with `conn=out`. A client that sends a distinctive `Sec-WebSocket-Key`, `Sec-WebSocket-Protocol`, `Origin`, the query parameters `ConId`, `CorId`, and `UsrId`, and the values of RG12, in a successful and in a failed attempt: none of them appears in the log at `debug`, in `/v1/status`, or in the statistics rows. Proven by mutation. | `TestRDGatewayWebSocketLog`; the declined lines in `TestRDGatewayWebSocketRefusals` |
+| WS8 | A remote `CONNECT rdg.cuttle.test:443` decided by the `rd-gateway` rule and upgraded runs a whole session to the mock target over its one tunnel, which status lists with the session and which logs one `action=rd-gateway` line with the channel line's session; a channel under the remote default gets `0x800759DA` with rule `remote-default` and no dial. Through the RH3 chain, NTLM completes once, the X.224 bytes arrive, 100,000 target bytes return, the edge logs one `kind=forward` line, and the gateway one `action=rd-gateway` line and one channel line with the same session. The RH4 chain with `idle_timeout = "2s"` on both instances, a silent target, and a client keepalive every 500 ms keeps the session after 5 s with `keepalive = "500ms"`, and also with `"0s"`, because the client's keepalives move bytes on the one connection. | `TestRDGatewayWebSocketHandoff`, `TestRDGatewayWebSocketChain` |
+| WS9 | Clients that do not ask for the upgrade keep the two-connection form unchanged: the tests of RG5–RG15 and RH1–RH6 pass, RG10 with its amended upgrade clause; `cmd/cuttle` links no `golang.org/x/net` package. | The existing tests; T0 E2 commands |
 
 With the user:
 
@@ -1808,6 +1938,12 @@ on both instances shows the forward, the handoff tunnels, and the
 channel. The installed services take the candidate only with the
 user's consent; otherwise RD2 and RD3 wait for the release.
 
+From M6.5 on, the `rd gateway transport` line names each session's form
+(D13). RD2 step 2 and RD3 record it for each client, and in the
+WebSocket form whether the client keeps the session with keepalive
+packets or WebSocket pings, from the `rd gateway packet` and `rd gateway
+frame` lines (A11, A12). RD1 ran before M6.5.
+
 ## Assumptions
 
 | ID | Assumption | Smallest check |
@@ -1822,6 +1958,8 @@ user's consent; otherwise RD2 and RD3 wait for the release.
 | A8 | macOS lets a user process bind a port below 1024 on a specific address | RD3 (the forward on 443); otherwise 8443 |
 | A9 | Windows App honors trust settings in the user's login keychain | RD1 step 3 |
 | A10 | Windows App on macOS sends keepalives on IN about once a minute, or answers the server's, as Windows clients do; MS-TSGU note 53 lists Windows clients only. Without either, an idle session of Windows App ends after the shortest `proxy.idle_timeout` along the path, one hour by default (D9) | RD3; RD1 step 4 when the session lasts a minute |
+| A11 | `mstsc` and Windows App accept the `101` without `Sec-WebSocket-Protocol`, although Windows App offers `binary`, and run the session in the WebSocket form. A client that refuses it might not fall back to two connections, and nothing turns the form off (Follow-ups) | RD3 (Windows App); RD2 step 2 (`mstsc`) |
+| A12 | In the WebSocket form clients send keepalive packets, or WebSocket pings, on the one connection, as they send keepalives on IN (A10) | RD3; RD2 step 4 |
 
 ## Implementation split
 
@@ -1831,15 +1969,16 @@ user's consent; otherwise RD2 and RD3 wait for the release.
 | M6.2 | `[rd_gateway]` with its listener: `internal/ntlm` (accepting any credentials), `internal/rdgw` (packets, sessions, two-connection transport, keepalives, timers), certificate store and `cuttle rd-gateway cert`, `export`, `renew`, the opener with kind `channel` and `rd_gateway.ports`, logs, counters, status, `paths`; test client and mock target; `mockenv rdp-target` | RG1–RG15 | T0, T1 |
 | M6.3 | The `rd-gateway` action, its validation and policy, the handoff for `CONNECT` and forwards, `session=` on tunnel lines, explain, the rule editor's option; the chain tests | RH1–RH6 | T0, T1, T2 (`scripts/admin-check`) |
 | M6.4 | After the user approves a prototype: the Forwards and RD Gateway pages, overview, domains, live, Test a URL, the route color; `docs/RD_GATEWAY.md`, the Windows guide's additions, the README link; the exemption emptied | RU1–RU5 | T0, T1, T2 (`scripts/admin-check`) |
-| M6.5 | Conditional (D5, Q3): the WebSocket form, only if a device check shows that a client needs it | written then | T0, T1 |
+| M6.5 | The WebSocket form (D5, Q3 revised): the RFC 6455 server side in `internal/rdgw`, the `ConId` alternative, the transport and frame debug lines, the test client's WebSocket form with options for fragmentation and control frames, and RG10's amended clause | WS1–WS9 | T0, T1 |
 
 M6.1 and M6.2 are independent and may land in either order; M6.3 needs
 both; M6.4 needs M6.3 and the prototype. RD1 can run after M6.2 with
 the listener alone; RD2 and RD3 need M6.3 and the deployment. The
 device checks run alongside M6.4, as AGENTS.md allows, unless their
-outcome would change it. M6 closes when M6.1–M6.4 have landed with
-their evidence and RD1, RD2, and RD3 pass; M6.5 joins only if a check
-calls for it.
+outcome would change it. M6.5 needs M6.3 and is independent of M6.4.
+M6 closes when M6.1–M6.5 have landed with their evidence and RD1, RD2,
+and RD3 pass; RD1 ran before M6.5, and RD2 and RD3 record the transport
+form (A11, A12).
 
 ## Changes to other records
 
@@ -1875,8 +2014,8 @@ design index are applied with this record.
   `rd_gateway`, tunnel kinds); D6 (forwards and sessions in steps 1 and
   4); D7 (the D13 lines).
 - **0007:** D2 (the MS-TSGU test client and the mock RDP target,
-  `mockenv rdp-target`); D8 (H1, H2, and RD1–RD3 as M6's client
-  checks).
+  `mockenv rdp-target`; the client's WebSocket form, with M6.5); D8
+  (H1, H2, and RD1–RD3 as M6's client checks).
 - **0009:** D2, D3, D4, D6, D8, and D11 as D14 describes.
 - **0011:** D1 (scope rows for the forward and the RD Gateway); D11 (the
   Windows guide's firewall and trust steps). Because these change
@@ -1884,7 +2023,8 @@ design index are applied with this record.
   tester's Part A under D15 (D16). D15 itself and the
   [Windows checklist](../WINDOWS_CHECKLIST.md) are unchanged.
 - **GLOSSARY:** RD Gateway, forward, handoff, gateway session, channel,
-  target PC.
+  target PC; the gateway session's one WebSocket connection, with
+  M6.5.
 - **COMPATIBILITY:** rows for H1, H2, and RD1–RD3.
 - **ROADMAP:** the M6 section, placed ahead of M3.2 and M3.3 by the
   user's answer to Q7, and a Later entry for the Microsoft RD Gateway
@@ -1901,8 +2041,9 @@ Out of scope; the orchestrator decides whether to record them in
   one; research 0005's Q10 checks need its Windows Server.
 - A generated private CA with name constraints, if check M5 shows that
   `mstsc` refuses the self-signed certificate (D7).
-- The WebSocket form (D5), stage M6.5, if a device check shows a client
-  needs it.
+- A setting that turns the WebSocket form off, or an echo of
+  `Sec-WebSocket-Protocol: binary`, if a device check shows a client
+  that fails with the `101` instead of falling back (A11).
 - One account checked with NTLMv2, if the user later wants a check
   beyond the allowlist, or if check M1 shows that `mstsc` needs SPNEGO
   with a `mechListMIC` (D6). Described here so that the seam stays
@@ -2026,7 +2167,7 @@ Answers to the questions of iteration 1:
   not the supported path, so `names` refuses IP literals and warns
   about `localhost` (D7, D12).
 - **Q3.** The WebSocket form waits for a device check that needs it,
-  as the conditional stage M6.5 (D5).
+  as the conditional stage M6.5 (D5). Revised on 2026-12-02, below.
 - **Q4.** The forward is general, to any name and port (D2).
 - **Q5.** The admin pages follow the functional stages, after a
   prototype that the user approves (D14, M6.4).
@@ -2035,6 +2176,19 @@ Answers to the questions of iteration 1:
   rule applies separately (D16).
 - **Q7.** M6 goes ahead of M3.2 and M3.3, whose checks and guide run
   alongside ([roadmap](../ROADMAP.md)).
+
+Revised on 2026-12-02:
+
+- **Q3, revised.** Build the WebSocket form as stage M6.5 of M6. Device
+  check RD1 (2026-12-01, [compatibility matrix](../COMPATIBILITY.md))
+  showed Windows App 11.4.5 on macOS first sending `RDG_OUT_DATA` with
+  `Upgrade: websocket`, completing NTLM on that request with NEGOTIATE
+  flags `0xE208A235`, and, after the gateway's `200`, opening the
+  two-connection form on new connections. The user chose to serve the
+  form the client asks for first: one TLS connection and one
+  authentication per session and no failed attempt; throughput is the
+  same. The two-connection form stays for clients that do not ask for
+  the upgrade (D5, WS1–WS9).
 
 ## Consequences
 
@@ -2065,7 +2219,12 @@ Answers to the questions of iteration 1:
   older release records statistics again.
 - An idle session's OUT connection carries a server keepalive every
   minute through every hop; whether its IN connection carries the
-  client's depends on the client (assumption A10, D9).
+  client's depends on the client (assumption A10, D9). In the WebSocket
+  form one connection carries both (A12).
+- Clients that ask for the upgrade, as Windows App does, take one TLS
+  connection and one NTLM exchange per session, and a handed-over
+  session of theirs logs one `action=rd-gateway` line instead of two
+  (D5).
 - The forward gives cuttle a general TCP port forward, routed by the
   rules, for other services too.
 - The same features also allow the placement the user did not choose:
@@ -2101,7 +2260,8 @@ Answers to the questions of iteration 1:
   the far end.
 - **The WebSocket form first, or only.** A WebSocket-only gateway fails a
   client that does not ask for the upgrade, as one Mac client release
-  did; both forms first cost more for no client that needs it (D5).
+  did, so the form came as stage M6.5 beside the two-connection form,
+  once RD1 showed Windows App asking for it first (D5, Q3 revised).
 - **A private CA.** Its trusted key vouches for every name on every
   client; a self-signed `CA:FALSE` certificate vouches only for the
   gateway names (D7). It stays the fallback if check M5 fails.
@@ -2139,6 +2299,10 @@ Answers to the questions of iteration 1:
   enough to follow a session (D15).
 
 [kb5135557]: https://support.microsoft.com/en-us/help/5135557
+[rfc6455-41]: https://www.rfc-editor.org/rfc/rfc6455#section-4.1
+[rfc6455-421]: https://www.rfc-editor.org/rfc/rfc6455#section-4.2.1
+[rfc6455-5]: https://www.rfc-editor.org/rfc/rfc6455#section-5
+[tsgu-2233]: https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-tsgu/29df58fb-131e-4e46-99b0-7dfec0cc33b9
 [d2-1]: 0002-proxy-core-and-routing.md#d1-toolchain-dependencies-and-layout
 [d2-2]: 0002-proxy-core-and-routing.md#d2-front-end-on-nethttpserver
 [d2-3]: 0002-proxy-core-and-routing.md#d3-authority-normalization
