@@ -41,6 +41,26 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0050 — RD Gateway relay: research 0005 and design 0013
+
+- Milestone: none (new scope; design 0013 proposes its place in the
+  roadmap)
+- Status: design
+- Iteration: 1/3
+- Workers: researcher on its own branch
+- Base: `6ccfe1a` and this entry
+- Candidate: none
+- Evidence: none
+- Findings: none
+- Context: on 2026-12-01 the user asked for cuttle to relay Remote
+  Desktop as an RD Gateway, besides the HTTPS proxy, and chose research
+  first. The clients are Windows `mstsc` and Windows App on macOS. Both
+  ends sit behind firewalls and the sources are known addresses, so
+  gateway authentication only has to satisfy the clients
+- Next action: researcher — write research note 0005 on MS-TSGU over
+  HTTPS, its authentication, certificate trust, and the two clients'
+  behavior
+
 ### TASK-0048 — Publish v0.4.0
 
 - Milestone: none (design 0012)
