@@ -41,34 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0064 — Quick start guides
-
-- Milestone: none
-- Status: implement
-- Iteration: 2/3
-- Workers: docs on `t3/add-two-quick-start-guides`; a fresh reviewer
-- Base: `9b3526a`
-- Candidate: `6a7ddd4`, tree `3cfc9de`: `docs/QUICKSTART.md` with both
-  guides in a homelab scenario (a laptop on a public network as the edge,
-  a Mac in the homelab as the gateway), pointers from the README, the
-  documentation index, and the RD Gateway guide, and the guide's
-  `office` example names replaced; every configuration block, `check`,
-  and `explain` output verified in sandboxes, and a two-instance chain
-  on loopback; links resolve
-- Evidence: the user reported on 2026-12-03 that a reader found the RD
-  Gateway setup hard, and asked for two quick start guides: sending
-  traffic to an upstream proxy, and the RD Gateway. Decision: a new
-  `docs/QUICKSTART.md` with both, the second building on the first,
-  linked from the README and the RD Gateway guide; the RD guide's quick
-  start follows the proxy setup that device check RD3 confirmed. The
-  user then asked for no "office" in the guides and for the scenario
-  of a laptop on a public network reaching a homelab
-- Findings: the review approved `6a7ddd4` with three minor findings
-  (the channel line quoted without `session=`, `504` missing from a
-  problem row, no check of the rule order for the gateway name) and
-  three nits; all go back to the producer before landing
-- Next action: docs — fix the findings on the same branch
-
 ### TASK-0060 — Publish v0.5.1
 
 - Milestone: M6 (design 0013), the TASK-0059 fix
@@ -272,6 +244,11 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0064 — Quick start guides — landed `e031c59` and `f642f65`
+  (cherry-picked from `6a7ddd4` and `3d5805f`), gates: none @ `465adf9`,
+  the fixed tree; each landed file equals the candidate's; the review
+  approved `6a7ddd4` after rerunning the guides in a sandbox, with three
+  minor findings and three nits, all fixed in `3d5805f`; iteration 2 of 3
 - TASK-0063 — Record RD3's completion and the proxy setup for Windows
   App — landed `bdd042b` and `c6cfdc6` (cherry-picked from `cb4f3e0` and
   `16ed422`), gates: none @ `2eb12b0`, the re-checked tree; each landed
