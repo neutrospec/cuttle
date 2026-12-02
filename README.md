@@ -22,6 +22,10 @@ released under the [MIT licence](LICENSE).
   statistics, and a password-protected admin UI on loopback, which also
   edits the whole configuration with a review of each change.
 
+New to cuttle? The [quick start guides](docs/QUICKSTART.md) set up a
+laptop that reaches a homelab through a second instance, and then
+Remote Desktop with Windows App, in a few steps each.
+
 ## Status
 
 The [changelog](CHANGELOG.md) names the current release and lists the
@@ -439,6 +443,8 @@ go run ./tools/release notes X.Y.Z                           # the release body
 ## Documentation
 
 - [Changelog](CHANGELOG.md), with the upgrade steps of each release
+- [Quick start](docs/QUICKSTART.md): a chain to a homelab, and Remote
+  Desktop through it
 - [Windows guide](docs/WINDOWS.md)
 - [RD Gateway guide](docs/RD_GATEWAY.md): Remote Desktop through cuttle
 - [Compatibility matrix](docs/COMPATIBILITY.md): checks on real clients

@@ -1,5 +1,9 @@
 # Remote Desktop through cuttle
 
+New to cuttle? [Quick start 2](QUICKSTART.md#quick-start-2-remote-desktop-with-windows-app)
+sets up Windows App on a Mac in six steps; this guide is the full
+reference.
+
 cuttle can carry Remote Desktop from Windows `mstsc` and from Windows
 App on macOS to Windows PCs that only another network reaches. An edge
 instance carries each client's gateway connection through the chain to
@@ -302,7 +306,7 @@ When the clients are on the gateway machine's own network, one instance
 serves them with a listener of its own:
 
 ```toml
-name = "cuttle-office"
+name = "cuttle-lan"
 
 [proxy]
 listen = ["127.0.0.1:3128"]
@@ -313,12 +317,12 @@ sources = ["192.168.10.21/32", "192.168.10.22/32"]   # the client machines
 allow_direct = true
 
 [rd_gateway]
-names = ["rdg.office.example"]
+names = ["rdg.lan.example"]
 listen = "192.168.10.5:8443"        # this machine's LAN address
 
 [[rule]]
-name = "office-pcs"                 # the target PCs
-hosts = ["pc1.office.example", "pc2.office.example"]
+name = "lan-pcs"                    # the target PCs
+hosts = ["pc1.lan.example", "pc2.lan.example"]
 cidrs = ["192.168.10.50/32", "192.168.10.51/32"]
 ports = [3389]
 action = "direct"
@@ -331,7 +335,7 @@ allow_remote_private = true
   and the source check on accept, before TLS starts. It applies at the
   next start. On a Mac it cannot use port 443, as a forward cannot
   ([Port 8443](#edge-instance)), so the clients type the gateway name
-  with the port, `rdg.office.example:8443`.
+  with the port, `rdg.lan.example:8443`.
 - The clients on the LAN are remote clients, so their channels need
   `allow_direct` and a `direct` rule as through a chain. A remote
   session never reaches a private address inside
@@ -339,7 +343,7 @@ allow_remote_private = true
   whole network, when the target PCs share it. `cuttle check` warns
   when a rule's `cidrs` overlap the sources.
 - Each client maps the gateway name to the listener with the hosts
-  entry `192.168.10.5 rdg.office.example`.
+  entry `192.168.10.5 rdg.lan.example`.
 
 ## The admin UI
 
@@ -474,7 +478,7 @@ has passed, and when the certificate does not cover every entry of
 still served. `cuttle check` says, for example:
 
 ```text
-warning: <path>: rd_gateway.names: the RD Gateway certificate does not cover rdg.office.example; run cuttle rd-gateway renew, then install the new certificate on every client
+warning: <path>: rd_gateway.names: the RD Gateway certificate does not cover rdg.lan.example; run cuttle rd-gateway renew, then install the new certificate on every client
 ```
 
 **Your own pair.** Any PEM certificate, with its chain after it, and
@@ -501,7 +505,7 @@ on to the gateway instance by name (device check RD3).
 | --- | --- |
 | The edge machine, with a loopback forward | `127.0.0.1 rdg.internal.example` |
 | A PC on the edge's LAN | `192.168.1.20 rdg.internal.example` |
-| A client of one instance with `rd_gateway.listen` | `192.168.10.5 rdg.office.example` |
+| A client of one instance with `rd_gateway.listen` | `192.168.10.5 rdg.lan.example` |
 
 - macOS: add the line to `/etc/hosts` as an administrator, for example
   with `sudo nano /etc/hosts`. `ping -c 1 rdg.internal.example` then
