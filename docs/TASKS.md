@@ -44,11 +44,14 @@ A closed task becomes one line under Closed:
 ### TASK-0059 — Keep RD Gateway data packets within the client's buffer
 
 - Milestone: M6 (design 0013), found by device check RD3
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: implementer on its own worktree branch
-- Base: `b40ffc6`
-- Candidate: none
+- Workers: implementer on `t3/limit-rdgw-data-packets`; a fresh reviewer
+- Base: `b7b9fb8`
+- Candidate: `f95e3b9`, tree `c1f017e`; `sh scripts/gate t0` and
+  `sh scripts/gate t1` pass on that tree; with the limit set back to
+  32 KiB, or to 4087, `TestRDGatewaySession` and
+  `TestRDGatewayWebSocket` fail
 - Evidence: in RD3 on the deployment (Windows App on macOS through the
   edge's forward to the gateway instance, WebSocket transport), every
   session froze after its first screen burst and the client reconnected
@@ -62,8 +65,8 @@ A closed task becomes one line under Closed:
   data; rdpgw, an open-source RD Gateway that Windows clients use, sends
   at most 4086 data bytes, a 4096-byte packet.
 - Findings: none
-- Next action: implementer — cap the server's data packets at 4086 data
-  bytes on both transports, with tests and the design text
+- Next action: reviewer — review the candidate; the orchestrator reruns
+  RD3 on a sandbox instance of the candidate meanwhile
 
 ### TASK-0058 — Publish v0.5.0
 
