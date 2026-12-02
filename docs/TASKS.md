@@ -41,6 +41,26 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0061 — Rewrite the README for users
+
+- Milestone: none
+- Status: implement
+- Iteration: 1/3
+- Workers: docs on its own worktree branch
+- Base: `e3b0b97`
+- Candidate: none
+- Evidence: the user asked on 2026-12-03 to find what in `README.md` is
+  out of date and to rewrite its Status section from the view of someone
+  who wants to use cuttle: milestone and stage codes such as M1 or M2.1
+  mean nothing to that reader. Known so far: every GitHub release of
+  cuttle, 0.3.0 to 0.5.1, is still a draft waiting for the outside
+  tester, so the README's pointers to Windows zips "attached to its
+  GitHub releases" reach nothing public; the Status text still calls
+  0.5.0 the RD Gateway release and RD3 open
+- Findings: none
+- Next action: docs — audit the README against the code and the docs,
+  and restructure it for users
+
 ### TASK-0060 — Publish v0.5.1
 
 - Milestone: M6 (design 0013), the TASK-0059 fix
