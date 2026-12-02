@@ -44,8 +44,8 @@ A closed task becomes one line under Closed:
 ### TASK-0063 — Record RD3's completion and the proxy setup for Windows App
 
 - Milestone: M6 (design 0013)
-- Status: review
-- Iteration: 1/3
+- Status: implement
+- Iteration: 2/3
 - Workers: docs on `t3/document-rd3-proxy-setup`; a fresh reviewer
 - Base: `888ae87`
 - Candidate: `cb4f3e0`, tree `cae89d1`: RD3 complete in the
@@ -60,8 +60,13 @@ A closed task becomes one line under Closed:
   port, the gateway connection arrived at the edge's proxy as `CONNECT`
   to the gateway name on 443 and reached the RD Gateway through the
   edge's rule, with no forward and, in a second run, no hosts entry (W5)
-- Findings: none
-- Next action: reviewer — review the candidate
+- Findings: the review of `cb4f3e0` requested one fix round: one major
+  (the W6 step recorded in the forward setup; it ran in the proxy setup
+  with the edge's hosts entry present), two minor (research 0005
+  credits Microsoft's page with the 11.4.5 label; an inference recorded
+  as an outcome), and four nits; the round also adds how to count RD
+  traffic to the guide's Statistics section
+- Next action: docs — fix the findings on the same branch
 
 ### TASK-0060 — Publish v0.5.1
 
