@@ -24,9 +24,9 @@ released under the [MIT licence](LICENSE).
 
 ## Status
 
-The current release is 0.5.1, from 2026-12-02. The
-[changelog](CHANGELOG.md) lists the changes and upgrade notes of each
-release, and the [roadmap](docs/ROADMAP.md) lists what is planned.
+The [changelog](CHANGELOG.md) names the current release and lists the
+changes and upgrade notes of each release, and the
+[roadmap](docs/ROADMAP.md) lists what is planned.
 
 - **Platforms:** macOS, installed with Homebrew; Windows 11 and Windows 10
   22H2 on x64 and Arm64, built from source for now, because no Windows
@@ -34,9 +34,9 @@ release, and the [roadmap](docs/ROADMAP.md) lists what is planned.
 - **Checked:** an automated client check runs headless Chrome and
   `/usr/bin/curl` on macOS through cuttle against test servers; an edge
   and a gateway instance have been checked together on two Macs; and
-  Windows App on macOS works through the RD Gateway, on its own and
-  through an edge and a gateway instance on a real deployment. The
-  [compatibility matrix](docs/COMPATIBILITY.md) records the checks.
+  Windows App on macOS works through an edge and a gateway instance on a
+  real deployment. The [compatibility matrix](docs/COMPATIBILITY.md)
+  records the checks.
 - **Not checked yet:** Safari; Windows `mstsc` through the RD Gateway;
   interface selection on real adapters and tethered phones; and cuttle on
   a Windows machine, beyond the automated builds and tests on GitHub's
@@ -119,11 +119,13 @@ happened, run `launchctl bootout gui/$(id -u)/sh.brew.cuttle` and then
 `brew services cleanup`. Uninstalling alone leaves the configuration,
 password, statistics, and logs in place.
 
-To try cuttle without installing it, build it with Go 1.26 or later; it
-uses the same files and ports as the service, so stop that first:
+To try cuttle without installing it, build it inside a clone of this
+repository with Go 1.26 or later. It uses the same files and ports as the
+service, so stop that first:
 
 ```sh
 go build -o cuttle ./cmd/cuttle
+./cuttle init                 # optional: only writes the starter file
 ./cuttle serve                # Ctrl-C stops it
 curl -x http://127.0.0.1:3128 https://example.com/   # in another terminal
 ```
@@ -132,17 +134,24 @@ curl -x http://127.0.0.1:3128 https://example.com/   # in another terminal
 
 cuttle runs on Windows 11 and Windows 10 22H2, on x64 and Arm64, from
 `cuttle-X.Y.Z-windows-amd64.zip` or `cuttle-X.Y.Z-windows-arm64.zip`.
-These zips are built for every release, but they are published on the
-GitHub release only after a person outside the project has checked them
-on a Windows machine, and no release has passed that check yet. Until
-then, build the zips from the release's tag on a Mac or a Linux machine
-with Go 1.27.4, the toolchain that release builds require:
+These zips are built for every release, but the first Windows release is
+published only after a person outside the project has checked it on a
+Windows machine, and none has passed that check yet. Until then, build
+the zips from a release tag on a Mac or a Linux machine, with `X.Y.Z` the
+newest version in the changelog:
 
 ```sh
-git clone --branch v0.5.1 https://github.com/neutrospec/cuttle.git
+git clone https://github.com/neutrospec/cuttle.git
 cd cuttle
-go run ./tools/release build -ref v0.5.1 -out ../cuttle-zips
+git -c advice.detachedHead=false checkout vX.Y.Z
+go run ./tools/release build -ref vX.Y.Z -out ../cuttle-zips
 ```
+
+`tools/release` runs the `go` command on your `PATH` and accepts only
+Go 1.27.4, whatever `GOTOOLCHAIN` says. If `go version` prints another
+version, download the Go 1.27.4 archive for your system from
+<https://go.dev/dl/>, unpack it, and put its `go/bin` directory first on
+`PATH`.
 
 The output directory then holds both zips and their `SHA256SUMS`, the
 same files that the release will publish. Put the zip for your processor
@@ -367,8 +376,8 @@ for `mstsc`.
   ([details](docs/design/0002-proxy-core-and-routing.md#d2-front-end-on-nethttpserver)).
 - A host name in raw UTF-8 gets `400`; clients must send the ASCII
   `xn--` form of an internationalized name.
-- Upstreams are plain HTTP proxies without authentication, and cuttle
-  itself never asks clients for credentials.
+- Upstreams are plain HTTP proxies without authentication, and the proxy
+  listener never asks its clients for credentials.
 
 ## Development
 
@@ -413,7 +422,8 @@ skipped test with its reason;
 its commands and the rules for tests that cannot run on Windows. At each
 tag, [windows-release.yml](.github/workflows/windows-release.yml) builds
 the Windows zips into a draft release, which `scripts/release-asset-check`
-checks and which is published after the outside tester's check
+checks. The first Windows release, and later releases that change Windows
+code, are published only after the outside tester's check
 ([D13](docs/design/0011-windows-platform.md#d13-release-assets),
 [D15](docs/design/0011-windows-platform.md#d15-outside-tester-and-milestone-close)).
 `tools/release` builds the same zips outside the workflow, byte for byte,
