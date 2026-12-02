@@ -8,15 +8,15 @@
   §1.4 (note 47 concerns the RPC transport and the `HRESULT_CODE` form),
   §1.6 (note 53 lists Windows clients only), and §2.3 (the flags that
   the Windows value adds and drops).
-- Corrected on 2026-12-03 (TASK-0063), after device check RD3 of design
-  0013: Windows App 11.4.5 labels its proxy option "Use HTTP proxy",
-  which this note first called "Use system proxy configuration" (§5.2,
-  §9.1, and question 11), and describes it as "Use the HTTP proxy
-  specified in network settings when downloading workspaces and
-  connecting to RD gateway servers." RD3 answered W5, the gateway
-  connection follows the Mac's proxy with the option on, and W6, Windows
-  App on macOS passes a target name to the gateway without needing to
-  resolve it; the
+- Annotated on 2026-12-03 (TASK-0063), after device check RD3 of design
+  0013: the [Windows App network settings][winapp-network] page
+  documents the macOS option as "Use system proxy configuration", which
+  §5.2, §9.1, and question 11 quote, while Windows App 11.4.5 shows it
+  as "Use HTTP proxy", described as "Use the HTTP proxy specified in
+  network settings when downloading workspaces and connecting to RD
+  gateway servers." RD3 answered W5, the gateway connection follows the
+  Mac's proxy with the option on, and W6, Windows App on macOS passes a
+  target name to the gateway without needing to resolve it; the
   [compatibility matrix](../COMPATIBILITY.md#rd3-windows-app-end-to-end)
   records both.
 - Question: what a design needs to know so that cuttle can act as a
@@ -757,8 +757,9 @@ Microsoft's requirements for an RD Gateway certificate
   ("Use PC Credential", an existing credential, or a new user name and
   password).
 - Per PC: Edit, General, Gateway; optional "Bypass for local addresses".
-- Settings, General: "Use HTTP proxy" makes Windows App use the Mac's
-  proxy settings.
+- Settings, General: "Use system proxy configuration" makes Windows App
+  use the Mac's proxy settings (Windows App 11.4.5 labels it "Use HTTP
+  proxy", RD3, 2026-12-03).
 - Port: the legacy Mac client accepted `name:port`
   ([Mac client doc][rd-mac]); the rdpgw test setup uses port 9443 with
   the Mac client ([rdpgw README][rdpgw-readme]). Windows App is
@@ -1077,8 +1078,9 @@ unchanged, so certificate validation and authentication stay end to end
 and the target login too (§3).
 
 - Through cuttle as an HTTP proxy: Windows App on macOS uses the Mac's
-  proxy settings when "Use HTTP proxy" is on
-  ([Windows App network settings][winapp-network]); its gateway
+  proxy settings when "Use system proxy configuration" is on
+  ([Windows App network settings][winapp-network]; Windows App 11.4.5
+  labels it "Use HTTP proxy", RD3, 2026-12-03); its gateway
   connection would then arrive as `CONNECT gw.example:443`, which
   cuttle's existing `CONNECT` path already routes. Whether the gateway
   connection, and not only other traffic, follows the setting is
@@ -1267,7 +1269,9 @@ Several W and M items can share one prototype run.
     client's UI and in `gatewayhostname`? Check: the prototype on 8443.
 11. **M7 / W5 — Proxy.** Does the gateway connection follow a configured
     proxy: `mstsc` with the Windows proxy setting and with
-    `netsh winhttp set proxy`, Windows App with "Use HTTP proxy"?
+    `netsh winhttp set proxy`, Windows App with "Use system proxy
+    configuration" ([Windows App network settings][winapp-network];
+    Windows App 11.4.5 labels it "Use HTTP proxy", RD3, 2026-12-03)?
     Check: point the proxy at a cuttle instance in a sandbox and read
     its decision log for a `CONNECT` to the gateway. This also settles
     the proxy variant of Q10 (a).

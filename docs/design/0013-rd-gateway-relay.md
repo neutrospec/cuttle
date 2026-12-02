@@ -1540,7 +1540,8 @@ falls to `restricted` and goes to the egress proxy as `CONNECT
 <name>:3389`, which such a proxy usually refuses. A client machine maps
 the gateway name to its edge with a hosts entry: `127.0.0.1
 rdg.internal.example` on the edge machine, `192.168.1.20
-rdg.internal.example` on the LAN PC (Q2).
+rdg.internal.example` on the LAN PC (Q2). Windows App's proxy setup on
+the edge machine needs no hosts entry (W5, Client configuration).
 
 One instance for clients on its own network, without a chain. The
 sources name the client machines one by one: D10 keeps a private
@@ -1945,7 +1946,7 @@ gateway instance's log runs at `debug` for the check.
 | # | Step | Record | Settles |
 | --- | --- | --- | --- |
 | 1 | Set `mstsc` as in Client configuration; before installing the certificate, connect to a work PC | The message | M5 (baseline) |
-| 2 | `certutil -user -addstore Root cuttle-rd-gateway.crt`; connect to a work PC by its fully qualified name, sign in, and work | Connected without a certificate, revocation, or name warning; the edge's `kind=forward` line with the PC's LAN address, and the gateway's two `action=rd-gateway` lines and one `kind=channel` line with one session id; the scheme, flags, transport form, and channel contents in the gateway's debug lines | A1, A2, A3, A4, A7; M1, M5 (a), M6, M9, M10 |
+| 2 | `certutil -user -addstore Root cuttle-rd-gateway.crt`; connect to a work PC by its fully qualified name, sign in, and work | Connected without a certificate, revocation, or name warning; the edge's `kind=forward` lines with the PC's LAN address, and the gateway's `action=rd-gateway` lines, one in the WebSocket form and two in the two-connection form, and one `kind=channel` line with one session id; the scheme, flags, transport form, and channel contents in the gateway's debug lines | A1, A2, A3, A4, A7; M1, M5 (a), M6, M9, M10 |
 | 3 | Only if the forward does not listen on 443: the gateway name with `:<port>` in the dialog and in `gatewayhostname` | Accepted or not | A6, M8 |
 | 4 | Leave the session idle for 15 minutes, then use it | Still usable; client keepalives on `in` and server keepalives on `out` in the gateway's debug lines | A5, M12 |
 | 5 | Set the gateway's log level back | — | — |
@@ -2005,26 +2006,31 @@ a Windows PC of the gateway's network, named by its address and decided
 [compatibility matrix](../COMPATIBILITY.md#rd3-windows-app-end-to-end)
 records it. RD3 is complete.
 
+The first two steps used the forward setup, with "Use HTTP proxy" off,
+so that the client connects to the gateway name itself; the last three
+used the proxy setup, with the option on.
+
 - A session to a second PC worked.
 - The idle step: a session stayed open through 15 idle minutes, with
   the client sending keepalives every 8 s and no buffer error or
   reconnect, and worked afterwards (H2 on the real chain).
-- W6: the gateway machine got a temporary hosts entry, removed
-  afterwards, for a name that the edge machine could not resolve. A
-  channel to that name was looked up by the gateway instance, decided
-  `direct` by its rules, and reached the PC.
-- W5: with Windows App's "Use HTTP proxy" on, the edge instance as the
-  Mac's HTTPS proxy, and the gateway name without a port, the client
-  sent its gateway connection to the edge's proxy port as
+- W5: with "Use HTTP proxy" on, the edge instance as the Mac's HTTPS
+  proxy, the gateway name without a port, and the edge machine's hosts
+  entry for the gateway name still in place, the client sent its
+  gateway connection to the edge's proxy port as
   `CONNECT <gateway name>:443`. The edge's rule for the gateway name
   sent it `upstream` to the gateway instance, whose `rd-gateway` rule
-  handed it to the RD Gateway, and the session worked. It worked again
-  with the edge machine's hosts entry for the gateway name removed, so
-  this proxy setup needs no forward, no hosts entry, and no port in the
-  gateway name. The client still checks the gateway's certificate end
-  to end, so the trust step stays. RD3's earlier runs had the option
-  off; with it off, the client connects to the gateway name itself, the
-  forward setup.
+  handed it to the RD Gateway, and the session worked. The tunnel
+  carries the client's own TLS to the RD Gateway, so the client checks
+  the gateway's certificate as before, and the trust step stays.
+- W6, in the same proxy setup with the hosts entry still in place: the
+  gateway machine got a temporary hosts entry, removed afterwards, for
+  a name that the edge machine could not resolve. A channel to that
+  name was looked up by the gateway instance, decided `direct` by its
+  rules, and reached the PC.
+- With the edge machine's hosts entry for the gateway name removed, a
+  session in the proxy setup worked again, so this setup needs no
+  forward, no hosts entry, and no port in the gateway name (W5).
 
 RD2 has not run, and M6 closes with it. Since A8 failed, a Mac edge's
 LAN forward listens on 8443, so RD2 step 3 applies whenever the edge is
@@ -2047,7 +2053,7 @@ a Mac.
 | A11 | `mstsc` and Windows App accept the `101` without `Sec-WebSocket-Protocol`, although Windows App offers `binary`, and run the session in the WebSocket form. A client that refuses it might not fall back to two connections, and nothing turns the form off (Follow-ups) | RD3 (Windows App); RD2 step 2 (`mstsc`) |
 | A12 | In the WebSocket form clients send keepalive packets, or WebSocket pings, on the one connection, as they send keepalives on IN (A10) | RD3; RD2 step 4 |
 | W5 | Windows App on macOS sends its gateway connection through the Mac's proxy settings when its proxy option is on, so that it reaches the edge's proxy port as a `CONNECT` to the gateway name ([research 0005 W5][r5-oq]) | RD3. **Held** (2026-12-03, RD3): with "Use HTTP proxy" on, the edge instance as the Mac's HTTPS proxy, and the gateway name without a port, the gateway connection arrived at the edge's proxy as `CONNECT` to the gateway name on 443 and reached the RD Gateway through the edge's rule and the gateway's `rd-gateway` rule, also without a hosts entry on the edge machine; with the option off, the client connects to the gateway name itself (Client configuration) |
-| W6 | Windows App on macOS passes a target name to the gateway without needing to resolve it on the client, so a PC that only the gateway's network resolves can be reached ([research 0005 W6][r5-oq]) | RD3. **Held** (2026-12-03, RD3): a channel to a name that only the gateway instance resolved, and the edge machine could not, was looked up by the gateway instance, decided `direct`, and reached the PC |
+| W6 | Windows App on macOS passes a target name to the gateway without needing to resolve it on the client, so a PC that only the gateway's network resolves can be reached ([research 0005 W6][r5-oq]) | RD3. **Held** (2026-12-03, RD3, in the proxy setup): a channel to a name that only the gateway instance resolved, and the edge machine could not, was looked up by the gateway instance, decided `direct`, and reached the PC |
 
 ## Implementation split
 
@@ -2286,9 +2292,9 @@ Revised on 2026-12-02:
   gateway instance, and each PC is dialed under the gateway instance's
   rules, address policy, and interface plans.
 - Each client machine installs the gateway certificate once and, in
-  the forward setup, keeps a hosts entry for the gateway name. Renewing the certificate, at most
-  every 825 days or after `names` change, means installing it again on
-  every client.
+  the forward setup, keeps a hosts entry for the gateway name. Renewing
+  the certificate, at most every 825 days or after `names` change,
+  means installing it again on every client.
 - The gateway instance needs `allow_direct` and an
   `allow_remote_private` rule naming the target PCs, as remote private
   reach does elsewhere, and port 3389 is open only to channels.

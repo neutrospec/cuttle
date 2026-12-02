@@ -209,18 +209,20 @@ created certificate trusted for the run and removed afterwards.
 
 Device check RD3 of [design 0013][rd-dc] ran with the user on their
 deployment, as far as one target PC on 2026-12-02 and to its end on
-2026-12-03. In the runs before the proxy setup steps, Windows App on
-the edge machine had "Use HTTP proxy" off and used a gateway name that
-a hosts entry maps to the edge instance's loopback forward on port
-8443: the forward setup. The edge's rules sent the forward's target
+2026-12-03. Up to and including the idle step, Windows App on the
+edge machine had "Use HTTP proxy" off and used a gateway name that a
+hosts entry maps to the edge instance's loopback forward on port 8443:
+the forward setup. The edge's rules sent the forward's target
 `upstream` over the private link to the gateway instance on another
 Mac, whose `rd-gateway` rule handed it to its RD Gateway; the session
 took the WebSocket form, with any credentials. The targets were Windows
 PCs of the gateway's network, which the gateway's rules decided
 `direct`; they were named by their addresses except in the W6 step.
-The two proxy setup steps used the edge's proxy port instead of the
-forward. Rows record outcomes and quoted messages only: no name,
-address, or count of the deployment.
+The last three steps used the proxy setup, through the edge's proxy
+port instead of the forward: the first two with the edge machine's
+hosts entry for the gateway name still in place, the last without it.
+Rows record outcomes and quoted messages only: no name, address, or
+count of the deployment.
 
 | Step | Outcome | Evidence | Settles |
 | --- | --- | --- | --- |
@@ -230,10 +232,10 @@ address, or count of the deployment.
 | A session under 0.5.0 | Sign-in and the channel worked and the first screen appeared; then the session froze, and the client reconnected every 25 to 90 s | Windows App's log: `Not enough space left to read extra data from lower layer!` from its HTTPS gateway endpoint, then its heartbeat monitor dropping the connection after 12 missed heartbeats | The data packet size of [0013 D10][d13-10], fixed in 0.5.1 (TASK-0059) |
 | A plain forward to the same PC over the same chain, under 0.5.0 | Worked without a stall | — | Places the stall in the RD Gateway, not the chain |
 | A session with the fix: a sandbox instance of the TASK-0059 candidate, then 0.5.1 installed on both Macs | Worked without a buffer error or a reconnect | Client keepalives every 8 s | A10 and A12 (Windows App), again, through the chain |
-| A session to a second PC, under 0.5.1 | Worked | — | — |
-| The idle step: a session left idle for 15 minutes, then used | Stayed open, with no buffer error and no reconnect, and worked afterwards | Client keepalives every 8 s throughout | The idle step of RD3 (H2 on the real chain); A10 and A12 (Windows App), again |
-| A channel to a name that only the gateway instance resolves: a temporary hosts entry on the gateway machine, removed afterwards, and none on the edge machine, which could not resolve the name | The gateway instance looked the name up, its rules decided it `direct`, and the session reached the PC | The gateway's decision for the channel | W6: Windows App on macOS passes the target name to the gateway without needing to resolve it |
-| The proxy setup: "Use HTTP proxy" on, the edge instance as the Mac's HTTPS proxy (`127.0.0.1:3128`), and the gateway name without a port | Windows App sent its gateway connection to the edge's proxy as `CONNECT` to the gateway name on port 443; the edge's rule for the gateway name, on port 443 with an `upstream` action toward the gateway instance, carried it there, and the gateway's `rd-gateway` rule handed it to the RD Gateway. The session worked. The client still checked the gateway's certificate itself, which stayed trusted on the client | The edge's `kind=connect` decision for the gateway name on port 443 | W5: with the option on, the gateway connection follows the Mac's proxy settings; with it off, the client connects to the gateway name itself (the forward setup) |
+| A session to a second PC, under 0.5.1, in the forward setup | Worked | — | — |
+| The idle step, in the forward setup: a session left idle for 15 minutes, then used | Stayed open, with no buffer error and no reconnect, and worked afterwards | Client keepalives every 8 s throughout | The idle step of RD3 (H2 on the real chain); A10 and A12 (Windows App), again |
+| The proxy setup: "Use HTTP proxy" on, the edge instance as the Mac's HTTPS proxy (`127.0.0.1:3128`), the gateway name without a port, and the edge machine's hosts entry for the gateway name still in place | Windows App sent its gateway connection to the edge's proxy as `CONNECT` to the gateway name on port 443; the edge's rule for the gateway name, on port 443 with an `upstream` action toward the gateway instance, carried it there, and the gateway's `rd-gateway` rule handed it to the RD Gateway. The session worked | The edge's `kind=connect` decision for the gateway name on port 443 | W5: with the option on, the gateway connection follows the Mac's proxy settings; with it off, the client connects to the gateway name itself (the forward setup) |
+| In the same proxy setup, with the hosts entry still in place: a channel to a name that only the gateway instance resolves, from a temporary hosts entry on the gateway machine, removed afterwards; the edge machine could not resolve the name | The gateway instance looked the name up, its rules decided it `direct`, and the session reached the PC | The gateway's decision for the channel | W6: Windows App on macOS passes the target name to the gateway without needing to resolve it |
 | The proxy setup again, with the edge machine's hosts entry for the gateway name removed | The session worked | — | W5: the proxy setup needs no forward, no hosts entry, and no port in the gateway name |
 
 | Item | Value |

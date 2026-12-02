@@ -637,10 +637,13 @@ limited to port 443, does not hand to the RD Gateway.
    the PC directly and never contacted the gateway in device check RD1.
 2. Name the PC by its fully qualified name, such as
    `pc1.internal.example`. A name that only the gateway's network
-   resolves works: Windows App passes it to the gateway, which looks it
-   up (device check RD3). Windows App on mobile systems has resolved
-   short names on the client before using the gateway, so a short name
-   may fail.
+   resolves works in both setups: Windows App passes the name to the
+   gateway in its channel request, and the gateway instance looks it
+   up. Device check RD3 showed this in the proxy setup. The forward
+   setup changes only how the gateway connection reaches the edge, not
+   the channel request, so the name is resolved at the gateway there
+   too. Windows App on mobile systems has resolved short names on the
+   client before using the gateway, so a short name may fail.
 
 Before the certificate is trusted, Windows App asks whether to trust
 it and can continue; once it is trusted, it connects without asking
