@@ -41,6 +41,27 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0063 — Record RD3's completion and the proxy setup for Windows App
+
+- Milestone: M6 (design 0013)
+- Status: implement
+- Iteration: 1/3
+- Workers: docs on its own worktree branch
+- Base: the commit that opens this entry
+- Candidate: none
+- Evidence: on 2026-12-03 the rest of RD3 ran on the deployment with
+  0.5.1: the second PC worked; a session stayed open through 15 idle
+  minutes with client keepalives and no reconnect; a channel to a name
+  that only the gateway instance resolved reached the PC (W6). With
+  Windows App's "Use HTTP proxy" on (its label in 11.4.5; the docs call
+  it "Use system proxy configuration") and the gateway name without a
+  port, the gateway connection arrived at the edge's proxy as `CONNECT`
+  to the gateway name on 443 and reached the RD Gateway through the
+  edge's rule, with no forward and, in a second run, no hosts entry (W5)
+- Findings: none
+- Next action: docs — record RD3 as done and W5 and W6 answered, and
+  describe the proxy setup in the RD Gateway guide
+
 ### TASK-0060 — Publish v0.5.1
 
 - Milestone: M6 (design 0013), the TASK-0059 fix
