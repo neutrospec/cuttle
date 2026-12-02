@@ -70,11 +70,11 @@ A closed task becomes one line under Closed:
   (`cuttle v0.5.0`, the tree of `70763f7`) and `a2d6d69` (`cuttle: add
   0.5.0 bottle.`), the branch is gone, and the pull request is closed
   with a comment naming those commits; `install-check.yml` run
-  46772490781 passed on `macos-15` and `xcode-27`, and its `macos-26`
-  job got no runner in 15 min and was cancelled
+  46772490781 passed on `macos-15`, `macos-26` (rerun after the first
+  attempt got no runner in 15 min), and `xcode-27`
 - Findings: none
-- Next action: user — approve rerunning the cancelled `install-check`
-  job
+- Next action: user — approve upgrading the gateway and the edge to
+  0.5.0
 
 ### TASK-0048 — Publish v0.4.0
 
