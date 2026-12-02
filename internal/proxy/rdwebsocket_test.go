@@ -65,10 +65,12 @@ func checkOnePacketFrames(t *testing.T, c *tsgu.Client) {
 // connection, then exactly the 101 with the RFC 6455 accept value and no
 // subprotocol although the client offered binary; the D8 answers arrive in
 // one unmasked binary frame each; a channel relays the X.224 request and
-// 100,000 target bytes; a client close channel closes the target; the
-// channel line carries the session and the payload bytes; and one
-// authentication counts per session. The session id comes from
-// RDG-Connection-Id in one run and from ConId alone in another.
+// 100,000 target bytes, written in one write, in order in packets of at
+// most 4,096 bytes with at most 4,086 data bytes, one packet per frame; a
+// client close channel closes the target; the channel line carries the
+// session and the payload bytes; and one authentication counts per
+// session. The session id comes from RDG-Connection-Id in one run and
+// from ConId alone in another.
 func TestRDGatewayWebSocket(t *testing.T) {
 	g := newGatewayEnv(t, gatewayConfig, envOptions{}, testenv.RDPSend(100000))
 	for i, v := range []struct {
@@ -123,9 +125,11 @@ func TestRDGatewayWebSocket(t *testing.T) {
 			if err != nil || !bytes.Equal(got, testenv.TargetPattern(100000)) {
 				t.Errorf("target bytes: %d, %v", len(got), err)
 			}
-			for _, n := range sizes {
-				if n > 32<<10 {
-					t.Errorf("data payload of %d bytes", n)
+			checkDataSizes(t, sizes)
+			// Each frame holds one whole packet (checkOnePacketFrames).
+			for _, f := range c.ServerFrames() {
+				if f.Op == rdgw.OpBinary && f.Len > maxServerPacket {
+					t.Errorf("server packet of %d bytes, want at most %d", f.Len, maxServerPacket)
 				}
 			}
 			if err := c.Send(rdgw.CloseChannel{Status: rdgw.SOK}); err != nil {

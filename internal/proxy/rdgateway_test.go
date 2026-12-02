@@ -177,13 +177,35 @@ var sessionIDRe = regexp.MustCompile(`^[0-9a-f]{8}$`)
 // x224 is the 19 bytes of an X.224 connection request with a TPKT header.
 var x224 = []byte{0x03, 0x00, 0x00, 0x13, 0x0e, 0xe0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x08, 0x00, 0x03, 0x00, 0x00, 0x00}
 
+// The limits of design 0013 D10 on the server's data packets: at most
+// 4,086 data bytes, so that a whole packet, with its 8-byte header and
+// 2-byte length, is at most 4,096 bytes. They are written as numbers,
+// not as rdgw's constant, so that a change of the constant fails the
+// tests.
+const (
+	maxServerData   = 4086
+	maxServerPacket = 4096
+)
+
+// checkDataSizes checks the payload sizes of the server's data packets
+// against maxServerData.
+func checkDataSizes(t *testing.T, sizes []int) {
+	t.Helper()
+	for _, n := range sizes {
+		if n > maxServerData {
+			t.Errorf("data packet with %d data bytes, want at most %d", n, maxServerData)
+		}
+	}
+}
+
 // TestRDGatewaySession checks RG5 (design 0013 D5, D6, D8, D10): a local
 // session on the listener, under each scheme and IN form, authenticates,
 // gets the exact OUT and IN heads and the 10-byte seed, the D8 answers,
 // and a channel to the mock target that relays the X.224 request and
-// 100,000 target bytes in order in data packets of at most 32 KiB; a
-// client close gets its answer and closes the target, and the channel's
-// line has kind channel, the session, and the payload bytes.
+// 100,000 target bytes, written in one write, in order in data packets of
+// at most 4,086 data bytes; a client close gets its answer and closes the
+// target, and the channel's line has kind channel, the session, and the
+// payload bytes.
 func TestRDGatewaySession(t *testing.T) {
 	g := newGatewayEnv(t, gatewayConfig, envOptions{}, testenv.RDPSend(100000))
 	for i, v := range []struct {
@@ -258,11 +280,10 @@ func TestRDGatewaySession(t *testing.T) {
 			if string(got) != string(testenv.TargetPattern(100000)) {
 				t.Error("target bytes out of order or changed")
 			}
-			for _, n := range sizes {
-				if n > 32<<10 {
-					t.Errorf("data payload of %d bytes", n)
-				}
-			}
+			// rdgw.ReadPacket refuses a data packet whose length is not its
+			// 8-byte header, 2-byte length, and data, so each packet here
+			// is 10 bytes more than its data, at most 4,096 bytes.
+			checkDataSizes(t, sizes)
 			if err := c.Send(rdgw.CloseChannel{Status: rdgw.SOK}); err != nil {
 				t.Fatal(err)
 			}

@@ -27,9 +27,16 @@ const (
 	SetupLimit = 60 * time.Second
 	// ClosingWait is how long a session stays in closing.
 	ClosingWait = 5 * time.Second
-	// relayBuffer is the read size of target bytes, and so the largest
-	// payload of the data packets the server sends.
-	relayBuffer = 32 << 10
+	// maxServerData is the read size of target bytes, and so the largest
+	// payload of the data packets the server sends: 4,086 data bytes,
+	// with the 8-byte header and the 2-byte length, make a whole data
+	// packet of at most 4,096 bytes. In device check RD3, Windows App on
+	// macOS stopped reading the gateway's stream after the first screen
+	// update, when data packets of up to 32 KiB arrived, logged that its
+	// gateway receive buffer had no space left for them, and reconnected.
+	// rdpgw, an RD Gateway that Windows clients use, sends data packets
+	// of at most 4,096 bytes too (design 0013 D10).
+	maxServerData = 4086
 	// closeWriteWait bounds how long the end of a WebSocket session waits
 	// for a pending write before its close frame, and for the close
 	// frame's own write (design 0013 D5).
@@ -547,11 +554,11 @@ func (s *Session) toTarget(payload []byte) bool {
 	return true
 }
 
-// fromTarget sends the target's bytes as data packets of at most 32 KiB
-// payload, in order, until the target closes or fails (design 0013 D8,
-// D10).
+// fromTarget sends the target's bytes as data packets of at most
+// maxServerData payload, each read as one packet, in order, until the
+// target closes or fails (design 0013 D8, D10).
 func (s *Session) fromTarget(ch Channel) {
-	buf := make([]byte, relayBuffer)
+	buf := make([]byte, maxServerData)
 	for {
 		n, err := ch.Read(buf)
 		if n > 0 {

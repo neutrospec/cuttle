@@ -4,6 +4,18 @@ Notable changes to cuttle. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Windows App sessions through the RD Gateway froze right after the
+  first screen update, and the client reconnected every 25 to 90
+  seconds: the gateway sent the target's bytes in data packets of up to
+  32 KiB, which Windows App on macOS could not take, and the client
+  stopped reading the gateway's stream. Data packets now stay within
+  4,096 bytes, 4,086 of them data, on both transports
+  ([design 0013 D10](docs/design/0013-rd-gateway-relay.md#d10-channels-routing-the-target)).
+
 ## [0.5.0] - 2026-12-02
 
 cuttle can now carry Remote Desktop from Windows `mstsc` and from Windows
@@ -559,6 +571,7 @@ The first release.
   user-level service under `brew services`, with paths that follow the
   XDG Base Directory specification.
 
+[Unreleased]: https://github.com/neutrospec/cuttle/compare/v0.5.0...HEAD
 [0.5.0]: https://github.com/neutrospec/cuttle/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/neutrospec/cuttle/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/neutrospec/cuttle/compare/v0.2.0...v0.3.0
