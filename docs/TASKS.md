@@ -44,23 +44,24 @@ A closed task becomes one line under Closed:
 ### TASK-0063 — Record RD3's completion and the proxy setup for Windows App
 
 - Milestone: M6 (design 0013)
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: docs on its own worktree branch
-- Base: the commit that opens this entry
-- Candidate: none
+- Workers: docs on `t3/document-rd3-proxy-setup`; a fresh reviewer
+- Base: `888ae87`
+- Candidate: `cb4f3e0`, tree `cae89d1`: RD3 complete in the
+  compatibility matrix, design 0013, and the roadmap; W5 and W6 held; the
+  option label fixed; the RD Gateway guide presents the proxy setup and
+  the forward setup; a link check resolves all 1,101 relative links
 - Evidence: on 2026-12-03 the rest of RD3 ran on the deployment with
   0.5.1: the second PC worked; a session stayed open through 15 idle
   minutes with client keepalives and no reconnect; a channel to a name
   that only the gateway instance resolved reached the PC (W6). With
-  Windows App's "Use HTTP proxy" on (its label in 11.4.5; the docs call
-  it "Use system proxy configuration") and the gateway name without a
+  Windows App's "Use HTTP proxy" on (its label in 11.4.5) and the gateway name without a
   port, the gateway connection arrived at the edge's proxy as `CONNECT`
   to the gateway name on 443 and reached the RD Gateway through the
   edge's rule, with no forward and, in a second run, no hosts entry (W5)
 - Findings: none
-- Next action: docs — record RD3 as done and W5 and W6 answered, and
-  describe the proxy setup in the RD Gateway guide
+- Next action: reviewer — review the candidate
 
 ### TASK-0060 — Publish v0.5.1
 
