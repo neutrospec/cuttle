@@ -41,33 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0059 — Keep RD Gateway data packets within the client's buffer
-
-- Milestone: M6 (design 0013), found by device check RD3
-- Status: review
-- Iteration: 1/3
-- Workers: implementer on `t3/limit-rdgw-data-packets`; a fresh reviewer
-- Base: `b7b9fb8`
-- Candidate: `f95e3b9`, tree `c1f017e`; `sh scripts/gate t0` and
-  `sh scripts/gate t1` pass on that tree; with the limit set back to
-  32 KiB, or to 4087, `TestRDGatewaySession` and
-  `TestRDGatewayWebSocket` fail
-- Evidence: in RD3 on the deployment (Windows App on macOS through the
-  edge's forward to the gateway instance, WebSocket transport), every
-  session froze after its first screen burst and the client reconnected
-  every 25–90 s. The client's log shows `Not enough space left to read
-  extra data from lower layer!` from its HTTPS gateway endpoint after a
-  burst, then its heartbeat monitor dropping the connection after 12
-  missed heartbeats. Byte counters at the gateway showed both directions
-  relayed within 0.5 s while the target stopped sending screen updates.
-  A plain TCP forward to the same target over the same chain worked
-  without a stall. The gateway sends data packets of up to 32 KiB of
-  data; rdpgw, an open-source RD Gateway that Windows clients use, sends
-  at most 4086 data bytes, a 4096-byte packet.
-- Findings: none
-- Next action: reviewer — review the candidate; the orchestrator reruns
-  RD3 on a sandbox instance of the candidate meanwhile
-
 ### TASK-0058 — Publish v0.5.0
 
 - Milestone: M6 (design 0013)
@@ -222,6 +195,14 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0059 — Keep RD Gateway data packets within the client's buffer —
+  landed `4de5138` (cherry-picked from `f95e3b9`), gates: T0 T1 @
+  `c1f017e`, the reviewed tree; the landed tree differs from it only in
+  `docs/TASKS.md`; the review approved with one nit, the cause stated
+  before a device check, which the RD3 rerun on the candidate settled:
+  in a sandbox instance at the gateway, one Windows App session moved
+  3.1 MB in its first 64 s with no buffer error and no reconnect;
+  iteration 1 of 3
 - TASK-0057 — v0.5.0 release preparation — landed `500040c` and
   `eec68b9` (cherry-picked from `4a48e07` and `3d56f62`) and `136ed35`
   (the review's four wording findings fixed at landing), gates: T0 T1 @
