@@ -41,30 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0063 — Record RD3's completion and the proxy setup for Windows App
-
-- Milestone: M6 (design 0013)
-- Status: review
-- Iteration: 2/3
-- Workers: docs on `t3/document-rd3-proxy-setup`; a fresh reviewer
-- Base: `888ae87`
-- Candidate: `16ed422`, tree `2eb12b0`, after `cb4f3e0` (tree
-  `cae89d1`); a link check resolves all 1,101 relative links
-- Evidence: on 2026-12-03 the rest of RD3 ran on the deployment with
-  0.5.1: the second PC worked; a session stayed open through 15 idle
-  minutes with client keepalives and no reconnect; a channel to a name
-  that only the gateway instance resolved reached the PC (W6). With
-  Windows App's "Use HTTP proxy" on (its label in 11.4.5) and the gateway name without a
-  port, the gateway connection arrived at the edge's proxy as `CONNECT`
-  to the gateway name on 443 and reached the RD Gateway through the
-  edge's rule, with no forward and, in a second run, no hosts entry (W5)
-- Findings: the review of `cb4f3e0` requested one fix round: one major
-  (the W6 step recorded in the forward setup; it ran in the proxy setup
-  with the edge's hosts entry present), two minor (research 0005
-  credits Microsoft's page with the 11.4.5 label; an inference recorded
-  as an outcome), and four nits
-- Next action: reviewer — re-check the fixes
-
 ### TASK-0060 — Publish v0.5.1
 
 - Milestone: M6 (design 0013), the TASK-0059 fix
@@ -268,6 +244,12 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0063 — Record RD3's completion and the proxy setup for Windows
+  App — landed `bdd042b` and `c6cfdc6` (cherry-picked from `cb4f3e0` and
+  `16ed422`), gates: none @ `2eb12b0`, the re-checked tree; each landed
+  file equals the candidate's; the review of `cb4f3e0` returned one major
+  (W6 recorded in the wrong setup), two minor, and four nits, and the
+  re-check found all fixed; settles OI-0006 BI-R4; iteration 2 of 3
 - TASK-0062 — Record the deployment check and correct the guides —
   landed `65e721c` and `b192012` (cherry-picked from `d2a2f47` and
   `8111649`), gates: none @ `255db81`, the fixed tree; each landed file
