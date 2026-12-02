@@ -4,7 +4,10 @@ Notable changes to cuttle. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.5.1] - 2026-12-02
+
+A fix for Remote Desktop through the RD Gateway with Windows App on
+macOS. Nothing else changes, and configuration files need no edits.
 
 ### Fixed
 
@@ -571,7 +574,7 @@ The first release.
   user-level service under `brew services`, with paths that follow the
   XDG Base Directory specification.
 
-[Unreleased]: https://github.com/neutrospec/cuttle/compare/v0.5.0...HEAD
+[0.5.1]: https://github.com/neutrospec/cuttle/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/neutrospec/cuttle/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/neutrospec/cuttle/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/neutrospec/cuttle/compare/v0.2.0...v0.3.0
