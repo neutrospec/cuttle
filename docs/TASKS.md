@@ -75,8 +75,9 @@ A closed task becomes one line under Closed:
   attestations verify; the tap's `main` ends with `e638d78` (`cuttle
   v0.5.1`, the tree of `f20d545`) and `920aa7c` (`cuttle: add 0.5.1
   bottle.`), the branch is gone, and the pull request is closed with a
-  comment naming those commits; `install-check.yml` run 46864649268 is
-  running
+  comment naming those commits; `install-check.yml` run 46864649268
+  passed on `macos-15`, `macos-26`, and `xcode-27` (rerun twice with the
+  user's approval after two attempts got no runner in 15 min)
 - Machines: with the user's approval both instances took 0.5.1 from the
   bottle, after their files and statistics databases were kept beside
   them as `*.pre-051`; `cuttle check` passed on both, both services
@@ -86,9 +87,8 @@ A closed task becomes one line under Closed:
   candidate is stopped and its directory, with its copy of the gateway
   key, deleted
 - Findings: none
-- Next action: orchestrator — confirm `install-check.yml` on all three
-  runners; then the user — RD3 on 0.5.1 (the second PC and the idle
-  check) and RD2
+- Next action: user — RD3 on 0.5.1 (the second PC and the idle check)
+  and RD2; then the outside tester's Part A on the 0.5.1 Windows draft
 
 ### TASK-0058 — Publish v0.5.0
 
