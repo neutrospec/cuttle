@@ -41,6 +41,30 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0059 — Keep RD Gateway data packets within the client's buffer
+
+- Milestone: M6 (design 0013), found by device check RD3
+- Status: implement
+- Iteration: 1/3
+- Workers: implementer on its own worktree branch
+- Base: `b40ffc6`
+- Candidate: none
+- Evidence: in RD3 on the deployment (Windows App on macOS through the
+  edge's forward to the gateway instance, WebSocket transport), every
+  session froze after its first screen burst and the client reconnected
+  every 25–90 s. The client's log shows `Not enough space left to read
+  extra data from lower layer!` from its HTTPS gateway endpoint after a
+  burst, then its heartbeat monitor dropping the connection after 12
+  missed heartbeats. Byte counters at the gateway showed both directions
+  relayed within 0.5 s while the target stopped sending screen updates.
+  A plain TCP forward to the same target over the same chain worked
+  without a stall. The gateway sends data packets of up to 32 KiB of
+  data; rdpgw, an open-source RD Gateway that Windows clients use, sends
+  at most 4086 data bytes, a 4096-byte packet.
+- Findings: none
+- Next action: implementer — cap the server's data packets at 4086 data
+  bytes on both transports, with tests and the design text
+
 ### TASK-0058 — Publish v0.5.0
 
 - Milestone: M6 (design 0013)
