@@ -44,11 +44,14 @@ A closed task becomes one line under Closed:
 ### TASK-0061 — Rewrite the README for users
 
 - Milestone: none
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: docs on its own worktree branch
-- Base: `e3b0b97`
-- Candidate: none
+- Workers: docs on `t3/rewrite-user-focused-readme`; a fresh reviewer
+- Base: `1dc02a4`
+- Candidate: `ef392d6`, tree `3250207`: 476 lines down to 439, Status
+  20 lines, seven feature sections, ten stale statements fixed; a link
+  check resolves all 33 links; the Windows build-from-source steps ran
+  at `v0.5.1` and gave the draft's `SHA256SUMS`
 - Evidence: the user asked on 2026-12-03 to find what in `README.md` is
   out of date and to rewrite its Status section from the view of someone
   who wants to use cuttle: milestone and stage codes such as M1 or M2.1
@@ -57,9 +60,9 @@ A closed task becomes one line under Closed:
   tester, so the README's pointers to Windows zips "attached to its
   GitHub releases" reach nothing public; the Status text still calls
   0.5.0 the RD Gateway release and RD3 open
-- Findings: none
-- Next action: docs — audit the README against the code and the docs,
-  and restructure it for users
+- Findings: the writer reports `docs/WINDOWS.md:13-14` and its download
+  steps as false while every release is a draft; out of this task's scope
+- Next action: reviewer — review the candidate
 
 ### TASK-0060 — Publish v0.5.1
 
