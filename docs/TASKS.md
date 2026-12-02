@@ -44,11 +44,15 @@ A closed task becomes one line under Closed:
 ### TASK-0062 — Record the deployment check and correct the guides
 
 - Milestone: M6 (design 0013)
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: docs on its own worktree branch
+- Workers: docs on `t3/record-rd3-device-check`; a fresh reviewer
 - Base: `8b5a0fc`
-- Candidate: none
+- Candidate: `d2a2f47`, tree `6601ed0`: an RD3 record in the
+  compatibility matrix, RD3 in part and A8 not holding in design 0013,
+  M6 in the roadmap, the RD Gateway guide on 8443 for a Mac edge with two
+  troubleshooting entries, and the Windows guide's build from the tag; a
+  link check resolves all 223 links in the five files
 - Evidence: device check RD3 ran on the deployment on 2026-12-02 (Windows
   App 11.4.5 on macOS 27.2.1, the edge's loopback forward, the gateway
   instance's RD Gateway, a Windows PC on the gateway's network): under
@@ -58,9 +62,7 @@ A closed task becomes one line under Closed:
   `127.0.0.1:443` (assumption A8 answered). The TASK-0061 review found
   `docs/WINDOWS.md` naming zips on releases that are all drafts
 - Findings: none
-- Next action: docs — record RD3 as far as it ran and correct
-  COMPATIBILITY, ROADMAP, the RD Gateway guide, design 0013's device
-  checks, and the Windows guide
+- Next action: reviewer — review the candidate
 
 ### TASK-0061 — Rewrite the README for users
 
