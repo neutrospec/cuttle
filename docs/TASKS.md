@@ -41,6 +41,24 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0064 — Quick start guides
+
+- Milestone: none
+- Status: implement
+- Iteration: 1/3
+- Workers: docs on its own worktree branch
+- Base: the commit that opens this entry
+- Candidate: none
+- Evidence: the user reported on 2026-12-03 that a reader found the RD
+  Gateway setup hard, and asked for two quick start guides: sending
+  traffic to an upstream proxy, and the RD Gateway. Decision: a new
+  `docs/QUICKSTART.md` with both, the second building on the first,
+  linked from the README and the RD Gateway guide; the RD guide's quick
+  start follows the proxy setup that device check RD3 confirmed
+- Findings: none
+- Next action: docs — write the two guides and verify every step in a
+  sandbox
+
 ### TASK-0060 — Publish v0.5.1
 
 - Milestone: M6 (design 0013), the TASK-0059 fix
