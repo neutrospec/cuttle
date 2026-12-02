@@ -1,8 +1,8 @@
 # Remote Desktop through cuttle
 
 New to cuttle? [Quick start 2](QUICKSTART.md#quick-start-2-remote-desktop-with-windows-app)
-sets up Windows App on a Mac in six steps; this guide is the full
-reference.
+sets up Windows App on a Mac in six steps, on top of the chain that
+Quick start 1 builds; this guide is the full reference.
 
 cuttle can carry Remote Desktop from Windows `mstsc` and from Windows
 App on macOS to Windows PCs that only another network reaches. An edge
@@ -822,7 +822,7 @@ Then connect. Each session leaves these decision lines, wrapped here
   time=2026-12-01T09:00:02.104Z level=INFO msg=decision id=5d1e
   client=127.0.0.1:50123 source=local kind=forward forward=rdg
   target=rdg.internal.example:443 rule=restricted action=upstream
-  upstream=gateway interface= outcome=ok status=200 up=48211
+  upstream=gateway interface="" outcome=ok status=200 up=48211
   down=901233 dur=1h2m3.004s
   ```
 
@@ -837,13 +837,13 @@ Then connect. Each session leaves these decision lines, wrapped here
   ```text
   time=2026-12-01T09:00:02.161Z level=INFO msg=decision id=77a0
   client=10.8.0.2:51234 source=remote kind=connect session=c41f9a02
-  target=rdg.internal.example:443 rule=rdg action=rd-gateway upstream=
-  interface= outcome=ok status=200 up=2210 down=905120 dur=1h2m2.950s
+  target=rdg.internal.example:443 rule=rdg action=rd-gateway upstream=""
+  interface="" outcome=ok status=200 up=2210 down=905120 dur=1h2m2.950s
 
   time=2026-12-01T09:00:02.233Z level=INFO msg=decision id=77a2
   client=10.8.0.2:51234 source=remote kind=channel session=c41f9a02
-  target=pc1.internal.example:3389 rule=work-pcs action=direct upstream=
-  interface= outcome=ok status=200 up=40112 down=880044 dur=1h2m2.871s
+  target=pc1.internal.example:3389 rule=work-pcs action=direct upstream=""
+  interface="" outcome=ok status=200 up=40112 down=880044 dur=1h2m2.871s
   ```
 
   A channel line's `client` is the OUT connection's peer, here the

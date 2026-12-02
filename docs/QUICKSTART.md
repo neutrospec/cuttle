@@ -168,8 +168,8 @@ line per request.
 
 | What you see | What to do |
 | --- | --- |
-| curl reports `502` or `503`, and the laptop's `cuttle status` shows `gateway` `down` with a `last error` | The laptop cannot reach `10.8.0.6:3128`. Check the private link, and that the homelab Mac lists `10.8.0.6:3128  bound`. After a failure, requests get `503` at once for 5 s. |
-| The homelab Mac logs `rejected source` | Put the address after `source=` in `sources` and run `cuttle reload` there. |
+| curl reports `502`, `503`, or `504`, and the laptop's `cuttle status` shows `gateway` `down` with a `last error` | The laptop cannot reach `10.8.0.6:3128`. Check the private link, the homelab Mac's firewall, and that the homelab Mac lists `10.8.0.6:3128  bound`. After a failure, requests get `503` at once for 5 s. |
+| The homelab Mac logs `rejected source` | Add the address after `source=` to `sources` as `<address>/32`, and run `cuttle reload` there. |
 | The homelab Mac's line has `rule=port` | Add the service's port to `ports` under `[proxy.remote]`, such as `ports = [80, 443, 8080]`, and run `cuttle reload` there. |
 | The homelab Mac's line has `rule=remote-default` | The name or address is outside its `lab` rule; add it there. |
 | The homelab Mac's line has `outcome=dns_error` | The homelab Mac cannot look the name up; check its DNS. |
@@ -252,7 +252,11 @@ and `rd_gateway.ports` admits Remote Desktop's port 3389 by default;
 
 You should see in `cuttle status`:
 `rd-gateway  serving through rd-gateway rules, any credentials, 0 sessions`
-and `certificate  rdg.lab.example, sha256 …, expires … (824 days)`.
+and `certificate  rdg.lab.example, sha256 …, expires … (824 days)`. To
+check the rule order, `cuttle explain --remote rdg.lab.example:443`
+should print `rule rdg (#2)` and
+`action rd-gateway (this instance's RD Gateway; nothing is dialed)`;
+`rule lab` there means that `rdg` is below `lab`: move it up and reload.
 
 ### 2. Trust the RD Gateway's certificate on the laptop
 
@@ -321,7 +325,7 @@ You should see: the PC's desktop.
 While the session is open, run on each Mac:
 
 ```sh
-cuttle status                 # the tunnels at the end; the RD Gateway at the top
+cuttle status                 # the RD Gateway at the top; the tunnels before the paths
 ```
 
 You should see: on the laptop, the tunnel
@@ -331,14 +335,16 @@ and a tunnel of kind `channel` to `pc1.lab.example:3389`. When the
 session ends, the laptop's log gets the line
 `kind=connect target=rdg.lab.example:443 rule=lab action=upstream
 upstream=gateway`, and the homelab Mac's log gets `rule=rdg
-action=rd-gateway` and `kind=channel target=pc1.lab.example:3389
-rule=lab action=direct`.
+action=rd-gateway` and `kind=channel session=… target=pc1.lab.example:3389
+rule=lab action=direct`. For a PC added by its address, the channel's
+target is that address, such as `10.20.0.5:3389`.
 
 ### If something fails
 
 | What you see | What to do |
 | --- | --- |
 | Windows App never connects, for example it stays at the credentials prompt | Search the laptop's log for `rdg.lab.example`. No line: turn on "Use HTTP proxy" and check the Mac's "Secure web proxy (HTTPS)" ([Quick start 1, step 5](#5-on-the-laptop-point-your-apps-at-cuttle)). A line for another name or port: type the gateway name exactly as in `rd_gateway.names`, without a port. |
+| The laptop's line for `rdg.lab.example:443` has `upstream_status=502`, and the homelab Mac's has `rule=lab action=direct` | The `rdg` rule is below `lab` on the homelab Mac: move it above, run `cuttle reload` there, and check with `cuttle explain --remote rdg.lab.example:443` (step 1). |
 | The session freezes after the first screen, and Windows App reconnects every 25 to 90 s | Upgrade cuttle to 0.5.1 or later on both Macs, above all the homelab Mac: `brew upgrade cuttle`, `cuttle check`, `brew services restart cuttle`. |
 | Windows App asks whether to trust the certificate | Run the trust command of step 2 on the laptop, as the user who runs Windows App. If the homelab Mac's `cuttle status` says `does not cover`, run `cuttle rd-gateway renew` there and trust the new certificate. |
 | "Your user account is not listed in the permission list of the Remote Desktop Gateway" | The homelab Mac refused the PC, and its `kind=channel` line names the rule: name the PC under `lab.example` or by an address in `10.20.0.0/24`, or add it to the `lab` rule. |
