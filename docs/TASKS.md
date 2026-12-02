@@ -41,11 +41,32 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0062 — Record the deployment check and correct the guides
+
+- Milestone: M6 (design 0013)
+- Status: implement
+- Iteration: 1/3
+- Workers: docs on its own worktree branch
+- Base: `8b5a0fc`
+- Candidate: none
+- Evidence: device check RD3 ran on the deployment on 2026-12-02 (Windows
+  App 11.4.5 on macOS 27.2.1, the edge's loopback forward, the gateway
+  instance's RD Gateway, a Windows PC on the gateway's network): under
+  0.5.0 sessions froze, the cause was fixed in 0.5.1 (TASK-0059), and
+  with the fix a session worked; the second PC and the idle check are
+  still to run, and RD2 has not run. On macOS a user process cannot bind
+  `127.0.0.1:443` (assumption A8 answered). The TASK-0061 review found
+  `docs/WINDOWS.md` naming zips on releases that are all drafts
+- Findings: none
+- Next action: docs — record RD3 as far as it ran and correct
+  COMPATIBILITY, ROADMAP, the RD Gateway guide, design 0013's device
+  checks, and the Windows guide
+
 ### TASK-0061 — Rewrite the README for users
 
 - Milestone: none
-- Status: review
-- Iteration: 1/3
+- Status: implement
+- Iteration: 2/3
 - Workers: docs on `t3/rewrite-user-focused-readme`; a fresh reviewer
 - Base: `1dc02a4`
 - Candidate: `ef392d6`, tree `3250207`: 476 lines down to 439, Status
@@ -60,9 +81,12 @@ A closed task becomes one line under Closed:
   tester, so the README's pointers to Windows zips "attached to its
   GitHub releases" reach nothing public; the Status text still calls
   0.5.0 the RD Gateway release and RD3 open
-- Findings: the writer reports `docs/WINDOWS.md:13-14` and its download
-  steps as false while every release is a draft; out of this task's scope
-- Next action: reviewer — review the candidate
+- Findings: the review approved with one medium finding, the Status
+  claim of a deployment check that no record holds yet (TASK-0062 adds
+  the record in the same push), three minor (the publication rule
+  stated too broadly, the exact Go version for the Windows build, the
+  hard-coded version), and three nits; all go back to the producer
+- Next action: docs — fix the review's findings on the same branch
 
 ### TASK-0060 — Publish v0.5.1
 
