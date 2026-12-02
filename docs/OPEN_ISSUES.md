@@ -1326,12 +1326,24 @@ Move resolved items to Closed with their resolving commit or evidence.
     `cmd/cuttle/main_test.go` compares `filepath.Rel` results with
     `/`-containing paths; harmless while the binary sandbox skips Windows,
     but a port of the sandbox needs `filepath.ToSlash`.
+  - BI-R1 (from device check RD3, medium, design): a loopback forward
+    that cannot bind stops `cuttle serve` at start (design 0013 D2, as the
+    RD Gateway guide says). On the deployment, a forward on
+    `127.0.0.1:443`, which macOS refuses to a user process, took the
+    edge's whole proxy down until the forward moved to 8443. Candidates:
+    `cuttle check` warns about a port below 1024 on a specific address on
+    macOS, and the loopback forward is retried like other forwards
+    instead of failing the start.
+  - BI-R2 (from the TASK-0059 review, nit): the `[Unreleased]` and design
+    notes stated the packet-size cause before a device confirmed it; the
+    RD3 rerun on the candidate confirmed it, so the wording stands.
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
-  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BC-R1, BD-R1–BD-R3, BD-R5, BF-R1–BF-R5, BG-R1–BG-R6, and BH-R1) in the
+  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BC-R1, BD-R1–BD-R3, BD-R5, BF-R1–BF-R5, BG-R1–BG-R6, BH-R1, and BI-R1) in the
   briefs of the stages they affect; the producer closes each item with
-  the commit that settles it. TASK-0054 settled BA-R2, BB-R5, BD-R4, and
+  the commit that settles it. TASK-0060 settled BI-R2;
+  TASK-0054 settled BA-R2, BB-R5, BD-R4, and
   BE-R1; TASK-0053 settled BB-R1–BB-R4 and BB-R6;
   TASK-0052 settled AZ-R2–AZ-R4 and BA-R1;
   TASK-0049 settled AY-R1; TASK-0046 settled
