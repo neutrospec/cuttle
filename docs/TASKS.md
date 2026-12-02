@@ -64,8 +64,7 @@ A closed task becomes one line under Closed:
   (the W6 step recorded in the forward setup; it ran in the proxy setup
   with the edge's hosts entry present), two minor (research 0005
   credits Microsoft's page with the 11.4.5 label; an inference recorded
-  as an outcome), and four nits; the round also adds how to count RD
-  traffic to the guide's Statistics section
+  as an outcome), and four nits
 - Next action: docs — fix the findings on the same branch
 
 ### TASK-0060 — Publish v0.5.1
