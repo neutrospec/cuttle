@@ -50,13 +50,27 @@ A closed task becomes one line under Closed:
 - Base: `b193e3d` (`Prepare the 0.5.1 changelog`), tree `0b3c094`: the
   reviewed TASK-0059 `[Unreleased]` entry stamped `0.5.1` with a one-line
   summary
-- Candidate: `b193e3d`, to be tagged `v0.5.1`
+- Candidate: `b193e3d`, tagged `v0.5.1` and pushed with `main` (`1b00b91`)
+  with the user's approval, after the pre-push scan showed only the two
+  matches OI-0004 accepts; draft release for `v0.5.1` from
+  `windows-release` run 46856766004
 - Evidence: `go run ./tools/release notes 0.5.1` exits 0;
   `sh scripts/gate t0` passes on tree `0b3c094`, with the Windows
-  cross-checks
+  cross-checks; the remote scan after the push showed only the two
+  OI-0004 matches; `windows-test` run 46856762520 passed;
+  `scripts/release-asset-check v0.5.1` passes: both binaries verified at
+  the tag with go1.27.4, the text scan and both binary scans clean, both
+  zips reproduced identically, and both attestations verified. Kept
+  `SHA256SUMS`:
+  `d93cbcebcbeb5f4caf24f9bd8e927ddba0c806693991aef405b90dd4ea125097  cuttle-0.5.1-windows-amd64.zip`
+  and
+  `82547e01b1dd8b03f99a47603b93586d1750d0ad3fbf9ca01f7e6b85122c7dcd  cuttle-0.5.1-windows-arm64.zip`
+- Tap: `bump-cuttle-0.5.1` (`f20d545`, only `url` and `sha256`) passed the
+  tap push check and was pushed with the user's approval; pull request
+  #5 is open
 - Findings: none
-- Next action: orchestrator — pre-push scan of `main` and `v0.5.1`, then
-  the push with the user's approval
+- Next action: orchestrator — when the tap's tests pass, dispatch
+  `publish.yml` with the user's approval
 
 ### TASK-0058 — Publish v0.5.0
 
