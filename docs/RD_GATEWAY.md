@@ -251,10 +251,11 @@ action = "upstream:gateway"
   forward on another address is retried every 30 s and shows `retrying`
   in `cuttle status` meanwhile, for example while the LAN is down; on a
   Mac, one on port 443 would stay `retrying`.
-- **A Windows edge.** The
-  [Windows guide](WINDOWS.md#listeners-and-the-firewall) keeps port 443
-  in its example of a forward on a Windows edge, so that the gateway
-  name needs no port. No check has run a forward on Windows yet.
+- **A Windows edge.** Whether a Windows edge can bind 443 for a
+  forward, which would spare its clients the port, is still to be
+  checked: no check has run a forward on Windows yet. The
+  [Windows guide](WINDOWS.md#listeners-and-the-firewall) uses this
+  example's 8443 and opens the forward's own port in the firewall.
 - **Restart.** A forward's `listen` applies at the next start. After
   you add a forward or change its address, `cuttle reload` prints
   `restart required: forward`, and the listener starts with the next
@@ -577,12 +578,15 @@ it and can continue; once it is trusted, it connects without asking
 A PC connection without a gateway does not use the Mac's proxy
 settings, even with "Use system proxy configuration" on (device check
 RD1), so the edge's proxy port alone cannot carry Remote Desktop: use
-the RD Gateway or a forward. If Windows App follows the Mac's proxy
-settings for its gateway connection, which is still to be checked, a
-gateway name without a port reaches the edge's proxy port as
-`CONNECT rdg.internal.example:443`. The edge's rules then send
-it to the gateway instance, whose `rdg` rule hands it to the RD
-Gateway, and that client needs no forward.
+the RD Gateway or a forward. Whether Windows App follows the Mac's
+proxy settings for its gateway connection is still to be checked (W5).
+If it does, a gateway name without a port reaches the edge's proxy port
+as `CONNECT rdg.internal.example:443`. The edge's rules then send it to
+the gateway instance, whose `rdg` rule hands it to the RD Gateway, and
+that client needs no forward. A gateway name with `:8443` would instead
+arrive as `CONNECT rdg.internal.example:8443`, which the `rdg` rule,
+limited to port 443, does not hand to the RD Gateway. This guide's
+steps do not change "Use system proxy configuration".
 
 ## Other forwards
 
@@ -904,14 +908,16 @@ PC's own.
 
 ### Windows App stays at the credentials prompt
 
-Windows App asks for credentials, or keeps asking, and never connects,
-and the edge has no `kind=forward` line for the attempt: nothing
-reached cuttle. Windows App could not resolve the gateway name, and its
-log shows `Host not found (authoritative)` (device check RD3). The
-gateway name in Windows App must be the name of the hosts entry,
-spelled the same, followed by the forward's port, such as
-`rdg.internal.example:8443`. Check the entry with
-`ping -c 1 rdg.internal.example` ([Hosts entry](#hosts-entry)).
+Windows App asks for credentials and never connects, and nothing
+reaches cuttle: through an edge, the edge has no `kind=forward` line
+for the attempt; with one instance and `rd_gateway.listen`, the
+instance logs nothing for it. Windows App could not resolve the gateway
+name, and its log shows `Host not found (authoritative)` (device check
+RD3). The gateway name in Windows App must be the name of the hosts
+entry, spelled the same, followed by the port of the forward or of
+`rd_gateway.listen`, such as `rdg.internal.example:8443`. Check the
+entry with `ping -c 1 rdg.internal.example`
+([Hosts entry](#hosts-entry)).
 
 ### The session freezes after the first screen
 
@@ -984,10 +990,8 @@ the outcomes:
   subprotocol. Windows App does.
 - Whether Windows App on macOS follows the Mac's proxy settings for its
   gateway connection.
-- Whether a Windows App session through the chain stays usable after
-  15 minutes idle. Device check RD3 has shown a working session through
-  the chain, with the client's keepalives every 8 s, but not yet the
-  idle step.
-- Whether Windows App on macOS passes the gateway a PC name that only
-  the gateway's network resolves, as this guide's steps assume; device
-  check RD3 named its PC by address.
+- The rest of device check RD3, Windows App through the chain: a
+  second PC, a PC reached by a name that only the gateway's network
+  resolves (W6), and the idle step, 15 minutes idle and then use. RD3
+  has shown a working session through the chain, with the client's
+  keepalives every 8 s.

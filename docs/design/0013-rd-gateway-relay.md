@@ -1991,9 +1991,9 @@ a Windows PC of the gateway's network, named by its address and decided
   stayed at the credentials prompt, with `Host not found
   (authoritative)` in the client's log, and nothing reached cuttle.
 - Windows App accepted the gateway name with `:8443` (A6).
-- Still to run: a second target PC, and the idle step, 15 minutes idle
-  and then use (H2 on the real chain, M12, A5). The PC was named by its
-  address, so W6 is not yet shown on the chain.
+- Still to run: a second PC, a PC reached by a name that only the
+  gateway's network resolves (W6), and the idle step (15 minutes idle,
+  then use; H2 on the real chain, M12, A5).
 
 RD2 has not run. Since A8 failed, a Mac edge's LAN forward listens on
 8443, so RD2 step 3 applies whenever the edge is a Mac.

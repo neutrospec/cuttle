@@ -59,8 +59,10 @@ While no Windows release is published, build the zips on a Mac or a
 Linux machine with Git and Go 1.27.4. The `go` that comes first on the
 `PATH` must be exactly Go 1.27.4: the build refuses any other version,
 and it ignores `GOTOOLCHAIN`, so a newer Go does not fetch 1.27.4 for
-it. If you were given the draft's zip and `SHA256SUMS`, as a tester is,
-skip the build.
+it. If `go version` prints another version, download the Go 1.27.4
+archive for your system from <https://go.dev/dl/>, unpack it, and put
+its `go/bin` directory first on `PATH`. If you were given the draft's
+zip and `SHA256SUMS`, as a tester is, skip the build.
 
 ```sh
 git clone https://github.com/neutrospec/cuttle.git
@@ -535,24 +537,29 @@ this section adds what Windows needs.
 ### Listeners and the firewall
 
 A forward or an RD Gateway listener (`rd_gateway.listen`) on a
-non-loopback address needs an inbound allow rule for its port, as the
-proxy port of a gateway instance does
+non-loopback address needs an inbound allow rule for its own `listen`
+address and port, as the proxy port of a gateway instance does
 ([above](#gateway-instance-and-the-firewall)). A loopback listener
 needs none, and a handoff to the RD Gateway needs no new port: it
 arrives on the proxy port. For example, with an edge instance on its
-LAN at `192.168.1.20`, the forward `rdg-lan` on `192.168.1.20:443`,
-and `mstsc` on the PC at `192.168.1.30`, in an administrator
-PowerShell:
+LAN at `192.168.1.20`, the forward `rdg-lan` on `192.168.1.20:8443` as
+in the [RD Gateway guide](RD_GATEWAY.md#edge-instance), and `mstsc` on
+the PC at `192.168.1.30`, in an administrator PowerShell:
 
 ```powershell
 $exe = "C:\Users\<you>\AppData\Local\Programs\cuttle\cuttle.exe"
 Get-NetFirewallApplicationFilter -Program $exe | Get-NetFirewallRule |
     Where-Object { $_.Action -eq "Block" } | Remove-NetFirewallRule
 New-NetFirewallRule -DisplayName "cuttle forward listener" -Direction Inbound -Action Allow `
-    -Program $exe -Protocol TCP -LocalAddress 192.168.1.20 -LocalPort 443 `
+    -Program $exe -Protocol TCP -LocalAddress 192.168.1.20 -LocalPort 8443 `
     -RemoteAddress 192.168.1.30 -Profile Any
 ```
 
+- `-LocalAddress` and `-LocalPort` are the forward's `listen` address
+  and port. A forward on port 443 needs `-LocalPort 443` instead, and
+  its clients then type the gateway name without a port; whether a
+  Windows edge can bind 443 is still to be checked
+  ([RD Gateway guide](RD_GATEWAY.md#what-is-still-to-be-checked)).
 - For an RD Gateway listener, use its address and port, and the display
   name `"cuttle RD Gateway listener"`.
 - `-RemoteAddress` takes the same sources as `proxy.remote.sources`,

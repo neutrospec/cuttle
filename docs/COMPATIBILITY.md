@@ -234,10 +234,10 @@ messages only: no name, address, or count of the deployment.
 | Windows App | 11.4.5 |
 | macOS | 27.2.1 on the edge machine |
 
-Still to run for RD3: a second target PC, and the idle step, 15 minutes
-idle and then use. The PC was named by its address, so a name that only
-the gateway's network resolves (W6) is not yet shown on the chain. The
-`mstsc` check RD2 has not run.
+Still to run for RD3: a second PC, a PC reached by a name that only the
+gateway's network resolves (W6), and the idle step (15 minutes idle,
+then use). The deployment's PCs are reached by address, so W6 needs a
+PC with such a name. The `mstsc` check RD2 has not run.
 
 ## Known client behavior
 
