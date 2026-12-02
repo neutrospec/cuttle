@@ -1482,7 +1482,10 @@ gateway instance, for the local and the remote client alike. Port 443
 keeps the gateway name free of a port, which one check has yet to show
 both clients accept (M8, W4); otherwise the forwards listen on 8443 and
 the clients add `:8443`. On macOS a user process may bind a port below
-1024 (assumption A8).
+1024 (assumption A8). A8 did not hold (2026-12-02, device check RD3), so
+on a Mac the forwards listen on 8443 and every client adds `:8443`, as
+the [guide](../RD_GATEWAY.md#edge-instance) shows; Windows App accepts
+that name.
 
 Gateway instance, with the [0010 D13][d10-13] setup reduced to what
 matters here:
@@ -1964,6 +1967,37 @@ WebSocket form whether the client keeps the session with keepalive
 packets or WebSocket pings, from the `rd gateway packet` and `rd gateway
 frame` lines (A11, A12). RD1 ran before M6.5.
 
+**RD3 in part, 2026-12-02.** RD3 ran with the user on their deployment
+as far as one target PC, and the
+[compatibility matrix](../COMPATIBILITY.md#rd3-windows-app-end-to-end-in-part)
+records it. Windows App 11.4.5 on macOS 27.2.1 on the edge machine used
+the edge's loopback forward on 8443, because the bind on 443 failed
+(A8); the edge routed the forward's target `upstream` through the chain
+to the gateway instance on another Mac, whose RD Gateway took the
+session in the WebSocket form with any credentials; and the target was
+a Windows PC of the gateway's network, named by its address and decided
+`direct` by the gateway's rules.
+
+- Under 0.5.0, sign-in and the channel worked and the first screen
+  appeared; then every session froze, and the client reconnected again
+  and again. A plain forward to the same PC over the same chain did not
+  stall. The cause was the size of the server's data packets, fixed by
+  TASK-0059 and released in 0.5.1 (D10, Data packet size).
+- With the fix, first in a sandbox instance of the candidate and then
+  with 0.5.1 installed on both machines, a session to the PC worked
+  without a buffer error or a reconnect, and the client sent keepalives
+  every 8 s.
+- An attempt whose gateway name in the client had a wrong host name
+  stayed at the credentials prompt, with `Host not found
+  (authoritative)` in the client's log, and nothing reached cuttle.
+- Windows App accepted the gateway name with `:8443` (A6).
+- Still to run: a second target PC, and the idle step, 15 minutes idle
+  and then use (H2 on the real chain, M12, A5). The PC was named by its
+  address, so W6 is not yet shown on the chain.
+
+RD2 has not run. Since A8 failed, a Mac edge's LAN forward listens on
+8443, so RD2 step 3 applies whenever the edge is a Mac.
+
 ## Assumptions
 
 | ID | Assumption | Smallest check |
@@ -1975,7 +2009,7 @@ frame` lines (A11, A12). RD1 ran before M6.5.
 | A5 | Clients accept server keepalives in the data phase | H1; RD2 step 4; RD3 |
 | A6 | One DNS name mapped by hosts entries works in both clients, and so does `name:port` | RD1 step 3; RD2 steps 2–3; RD3 |
 | A7 | An RSA 2048 certificate with key encipherment passes `mstsc`'s key-usage check | RD2 step 2 (M6) |
-| A8 | macOS lets a user process bind a port below 1024 on a specific address | RD3 (the forward on 443); otherwise 8443 |
+| A8 | macOS lets a user process bind a port below 1024 on a specific address | RD3 (the forward on 443); otherwise 8443. **Did not hold** (2026-12-02, RD3): the edge's forward on `127.0.0.1:443` failed with `listen tcp 127.0.0.1:443: bind: permission denied`, and, being a loopback forward, stopped `cuttle serve` at start (D2); on a Mac the forwards listen on 8443, and Windows App accepts the gateway name with `:8443` |
 | A9 | Windows App honors trust settings in the user's login keychain | RD1 step 3 |
 | A10 | Windows App on macOS sends keepalives on IN about once a minute, or answers the server's, as Windows clients do; MS-TSGU note 53 lists Windows clients only. Without either, an idle session of Windows App ends after the shortest `proxy.idle_timeout` along the path, one hour by default (D9) | RD3; RD1 step 4 when the session lasts a minute |
 | A11 | `mstsc` and Windows App accept the `101` without `Sec-WebSocket-Protocol`, although Windows App offers `binary`, and run the session in the WebSocket form. A client that refuses it might not fall back to two connections, and nothing turns the form off (Follow-ups) | RD3 (Windows App); RD2 step 2 (`mstsc`) |

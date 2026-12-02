@@ -9,10 +9,16 @@ interfaces. This guide gives the Windows steps. The
 and [design 0011](design/0011-windows-platform.md) records the decisions
 behind this guide.
 
-Windows support is roadmap milestone
-[M5](ROADMAP.md#m5--windows-proxy-core), and Windows zips are
-attached to the GitHub releases of cuttle from 0.3.0 on. Below, `X.Y.Z`
-stands for the version you install.
+Every release from 0.3.0 on has Windows zips, which the project's
+release workflow builds into a draft GitHub release. The first Windows
+release is published only after a tester outside the project has run
+the [Windows checklist](WINDOWS_CHECKLIST.md) on its zips
+([design 0011 D15](design/0011-windows-platform.md#d15-outside-tester-and-milestone-close)).
+No release has passed that check yet, so none is published and no
+Windows zip can be downloaded. Until one is, build the zips from the
+release tag
+([Build the zips from the tag](#build-the-zips-from-the-tag)). Below,
+`X.Y.Z` stands for the version you install.
 
 Conventions:
 
@@ -47,6 +53,36 @@ cuttle goes into `%LOCALAPPDATA%\Programs\cuttle`, the per-user programs
 folder. The path stays the same across upgrades, which the logon task and
 a firewall rule rely on, and nothing is installed for other accounts.
 
+### Build the zips from the tag
+
+While no Windows release is published, build the zips on a Mac or a
+Linux machine with Git and Go 1.27.4. The `go` that comes first on the
+`PATH` must be exactly Go 1.27.4: the build refuses any other version,
+and it ignores `GOTOOLCHAIN`, so a newer Go does not fetch 1.27.4 for
+it. If you were given the draft's zip and `SHA256SUMS`, as a tester is,
+skip the build.
+
+```sh
+git clone https://github.com/neutrospec/cuttle.git
+cd cuttle
+git checkout vX.Y.Z
+go version          # go version go1.27.4 ...
+go run ./tools/release build -ref vX.Y.Z -out ../cuttle-X.Y.Z-windows
+```
+
+- The checkout must be clean and at the tag, and the output directory
+  outside the checkout and empty or new.
+- The output directory then holds `cuttle-X.Y.Z-windows-amd64.zip`,
+  `cuttle-X.Y.Z-windows-arm64.zip`, `SHA256SUMS`, and `notes.md`. The
+  zips and `SHA256SUMS` are the same, byte for byte, as those of the
+  release workflow's draft: the project's release check rebuilds them
+  this way for each release and has found them identical. The build
+  checks its output before it exits.
+- Copy the zip for your processor and `SHA256SUMS` to the Windows
+  machine, into `Downloads`, by any means. Then run the
+  [Download and check](#download-and-check) block without its two
+  `curl.exe` lines, and continue from there.
+
 ### Download and check
 
 ```powershell
@@ -66,8 +102,11 @@ The last line must print `SHA-256 OK`. On `MISMATCH`, delete both files
 and stop. `SHA256SUMS` has one line per zip: the 64 hex digits of its
 SHA-256, two spaces, and its name. `curl.exe` is the curl that ships with
 Windows; in Windows PowerShell 5.1, plain `curl` is a different command.
-You can also download both files from the release page with a browser
-into Downloads and run the block without its two `curl.exe` lines.
+Once a release is published, you can also download both files from the
+release page with a browser into Downloads and run the block without
+its two `curl.exe` lines. Until then the `curl.exe` lines fail, and the
+files come from your own build
+([Build the zips from the tag](#build-the-zips-from-the-tag)).
 
 With the [GitHub CLI](https://cli.github.com/), this also checks that
 the zip was built by the project's release workflow,
@@ -78,6 +117,9 @@ gh attestation verify $zip --repo neutrospec/cuttle `
     --signer-workflow neutrospec/cuttle/.github/workflows/windows-release.yml `
     --deny-self-hosted-runners
 ```
+
+For a zip that you built from the tag, the same command shows whether
+it is the file that the workflow built and attested for the draft.
 
 ### Unpack and add to the PATH
 
@@ -366,8 +408,9 @@ reload only these two ways. To restart, run `cuttle stop`, then
    accepted, and other changes that an upgrade brings.
 2. `cuttle stop`. `Expand-Archive` cannot replace `cuttle.exe` while it
    runs.
-3. Run both [install](#install) blocks with the new version in `$v`. The
-   `Path` is already set, and `-Force` replaces the files.
+3. Run both [install](#install) blocks with the new version in `$v`,
+   after building its zips while no release is published. The `Path` is
+   already set, and `-Force` replaces the files.
 4. `cuttle check`, and fix what it reports.
 5. `Start-ScheduledTask -TaskName cuttle`, or `cuttle serve` in a
    console.

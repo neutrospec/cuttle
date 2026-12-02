@@ -169,8 +169,12 @@ first Windows release before it is published (0011 H19).
 Proposed in TASK-0050 by [design 0013](design/0013-rd-gateway-relay.md),
 on [research 0005](research/0005-rd-gateway-relay.md), and accepted on
 2026-12-01. Stages M6.1 to M6.5 have landed (TASK-0051 to TASK-0055)
-and are released in 0.5.0; the Windows App check RD1 has passed, and
-the `mstsc` check RD2 and the end-to-end check RD3 remain.
+and are released in 0.5.0; the Windows App check RD1 has passed. The
+end-to-end check RD3 ran in part on 2026-12-02: under 0.5.0, Windows
+App sessions through the chain froze after the first screen, 0.5.1
+fixed the cause (TASK-0059), and with the fix a session to one target
+PC works. A second PC and the idle step of RD3 remain, and the `mstsc`
+check RD2 has not run.
 The user put M6 ahead of M3.2 and M3.3 on 2026-12-01; their checks and
 the deployment guide run alongside it. Remote Desktop clients, Windows
 `mstsc` and Windows App on macOS, reach Windows PCs through cuttle's
@@ -211,11 +215,12 @@ M6.
 
 M6 closes when M6.1–M6.5 have landed with their evidence and the
 Windows App check RD1, the `mstsc` check RD2 on the user's Windows PC,
-and the end-to-end check RD3 pass; the stages and RD1 are done, so RD2
-and RD3 close it. RD2 and RD3 also record which transport form each
-client uses. A release that carries M6 changes
-decisions of design 0011, so the outside tester's Part A runs on its
-draft under 0011 D15.
+and the end-to-end check RD3 pass; the stages, RD1, and the 0.5.1 fix
+are done, so RD2 and the rest of RD3, a second PC and the idle step,
+close it. RD2 and RD3 also record which transport form each client
+uses; RD3 has recorded the WebSocket form for Windows App. A release
+that carries M6 changes decisions of design 0011, so the outside
+tester's Part A runs on its draft under 0011 D15.
 
 ## Later
 

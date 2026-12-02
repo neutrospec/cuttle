@@ -205,6 +205,40 @@ created certificate trusted for the run and removed afterwards.
 | Close | Close frames with code 1000 in both directions when a session ended | `rd gateway frame … opcode=close code=1000` | — |
 | A channel to a name that the rules refuse | Windows App showed "Your user account is not listed in the permission list of the Remote Desktop Gateway", error code `0x5000002` | `kind=channel … outcome=prohibited hresult=0x800759DA` | — |
 
+### RD3, Windows App end to end, in part
+
+Device check RD3 of [design 0013][rd-dc] ran with the user on their
+deployment, as far as one target PC. Windows App on the edge machine
+used a gateway name that a hosts entry maps to the edge instance's
+loopback forward on port 8443. The edge's rules sent the forward's
+target `upstream` over the private link to the gateway instance on
+another Mac, whose `rd-gateway` rule handed it to its RD Gateway; the
+session took the WebSocket form, with any credentials. The target was
+a Windows PC of the gateway's network, named by its address, which the
+gateway's rules decided `direct`. Rows record outcomes and quoted
+messages only: no name, address, or count of the deployment.
+
+| Step | Outcome | Evidence | Settles |
+| --- | --- | --- | --- |
+| The forward on `127.0.0.1:443` | macOS refused the bind, so the edge's `cuttle serve` stopped at start and its proxy was down until the forward moved to 8443 | `listen tcp 127.0.0.1:443: bind: permission denied` | A8: a user process cannot bind port 443 on a specific address |
+| Gateway name with `:8443` | Windows App accepted it | The sessions below | A6 (Windows App), again |
+| A wrong host name in the client's gateway name | Windows App stayed at the credentials prompt and never connected | Windows App's log: `Host not found (authoritative)`; nothing reached cuttle | — |
+| A session under 0.5.0 | Sign-in and the channel worked and the first screen appeared; then the session froze, and the client reconnected every 25 to 90 s | Windows App's log: `Not enough space left to read extra data from lower layer!` from its HTTPS gateway endpoint, then its heartbeat monitor dropping the connection after 12 missed heartbeats | The data packet size of [0013 D10][d13-10], fixed in 0.5.1 (TASK-0059) |
+| A plain forward to the same PC over the same chain, under 0.5.0 | Worked without a stall | — | Places the stall in the RD Gateway, not the chain |
+| A session with the fix: a sandbox instance of the TASK-0059 candidate, then 0.5.1 installed on both Macs | Worked without a buffer error or a reconnect | Client keepalives every 8 s | A10 and A12 (Windows App), again, through the chain |
+
+| Item | Value |
+| --- | --- |
+| Date | 2026-12-02 |
+| cuttle | 0.5.0 at first; then the TASK-0059 candidate in a sandbox instance; then 0.5.1 (go1.27.4) on both Macs |
+| Windows App | 11.4.5 |
+| macOS | 27.2.1 on the edge machine |
+
+Still to run for RD3: a second target PC, and the idle step, 15 minutes
+idle and then use. The PC was named by its address, so a name that only
+the gateway's network resolves (W6) is not yet shown on the chain. The
+`mstsc` check RD2 has not run.
+
 ## Known client behavior
 
 From [research 0002](research/0002-proxy-chaining-and-interception.md);
@@ -226,6 +260,7 @@ Configuration references: [Chromium proxy support](https://chromium.googlesource
 
 [a6]: design/0003-upstream-chaining-and-exposure.md#assumptions
 [cc]: design/0007-test-environment-and-gates.md#d8-client-checks
+[d13-10]: design/0013-rd-gateway-relay.md#d10-channels-routing-the-target
 [dc]: design/0008-interface-selection.md#device-check-i20
 [g5]: design/0010-resolved-address-rules-and-remote-private-reach.md#acceptance-criteria
 [nd]: design/0003-upstream-chaining-and-exposure.md#d5-non-disclosure-toward-an-egress-proxy
