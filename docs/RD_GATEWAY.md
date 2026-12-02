@@ -2,14 +2,16 @@
 
 cuttle can carry Remote Desktop from Windows `mstsc` and from Windows
 App on macOS to Windows PCs that only another network reaches. An edge
-instance forwards a TCP port through the chain to a gateway instance,
-which serves as the clients' RD Gateway and dials each target PC
-through its own rules. This guide gives the configurations, the
-certificate, the steps on each client machine, and how to check and
-troubleshoot the setup. [Design 0013](design/0013-rd-gateway-relay.md)
-records the decisions behind it, the [glossary](GLOSSARY.md) defines
-the terms, and the [Windows guide](WINDOWS.md) gives the Windows steps
-for cuttle itself.
+instance carries each client's gateway connection through the chain to
+a gateway instance, which serves as the clients' RD Gateway and dials
+each target PC through its own rules. Windows App on the edge machine
+can send that connection to the edge's proxy port; other clients
+connect to a forward, a TCP port that the edge passes on. This guide
+gives the configurations, the certificate, the steps on each client
+machine, and how to check and troubleshoot the setup.
+[Design 0013](design/0013-rd-gateway-relay.md) records the decisions
+behind it, the [glossary](GLOSSARY.md) defines the terms, and the
+[Windows guide](WINDOWS.md) gives the Windows steps for cuttle itself.
 
 The names and addresses below are placeholders; use your own:
 
@@ -26,12 +28,17 @@ The names and addresses below are placeholders; use your own:
 ## How it works
 
 ```text
-mstsc on a LAN PC, or Windows App on the edge machine
-  |  TLS to rdg.internal.example:8443, which a hosts entry maps to the edge
-  v
-edge instance: forward 192.168.1.20:8443 or 127.0.0.1:8443 (TCP only)
-  |  rule "restricted" -> upstream "gateway": CONNECT rdg.internal.example:443
-  v  (private link)
+Windows App on the edge machine        mstsc on a LAN PC, or Windows App
+(proxy setup, "Use HTTP proxy" on)     with the option off (forward setup)
+  |  CONNECT rdg.internal.example:443    |  TLS to rdg.internal.example:8443,
+  v                                      v  which a hosts entry maps to a forward
+edge instance: proxy port              edge instance: forward
+  127.0.0.1:3128                         192.168.1.20:8443 or 127.0.0.1:8443
+  |                                      |  (TCP only)
+  +------------------+-------------------+
+                     |  rule "restricted" -> upstream "gateway":
+                     |  CONNECT rdg.internal.example:443
+                     v  (private link)
 gateway instance 10.8.0.6:3128: rule "rdg", action rd-gateway (handoff)
   |  RD Gateway: TLS with its own certificate, NTLM, gateway session
   |  channel to pc1.internal.example:3389, decided by the rules -> direct
@@ -47,12 +54,14 @@ checks RD1 and RD3); which form `mstsc` takes is still to be checked.
 The upgrade is answered only on an authenticated `RDG_OUT_DATA`, never
 on `GET`, so a web page cannot open the gateway.
 
-- **The forward** on the edge instance is plain TCP. It never
-  terminates TLS and adds nothing to the stream. Each client connection
-  gets its own connection through the chain, which NTLM and the two
-  connections of a gateway session need.
-- **The edge's rules** route the forward's target as a `CONNECT` to it
-  would be routed: here `restricted` sends it to the gateway instance.
+- **The edge** takes each client connection on its proxy port, as a
+  `CONNECT` tunnel to the gateway name, or on a forward, a plain TCP
+  listener. Neither terminates TLS or adds anything to the stream, and
+  each client connection gets its own connection through the chain,
+  which NTLM and the two connections of a gateway session need.
+- **The edge's rules** decide the gateway name on port 443, the
+  `CONNECT`'s target or the forward's, as they decide any `CONNECT`:
+  here `restricted` sends it to the gateway instance.
 - **The handoff.** At the gateway instance, a rule with
   `action = "rd-gateway"` passes the tunnel to the instance's own RD
   Gateway in process. Nothing is dialed, and the RD Gateway needs no
@@ -70,11 +79,11 @@ on `GET`, so a web page cannot open the gateway.
 It checks no account, stores no password, and has no setting for it.
 The boundary is the source allowlist, `proxy.remote.sources` on each
 instance, together with the firewalls in front of the machines: anyone
-who reaches the RD Gateway, through an edge's forward or a listener of
-its own, can open channels to whatever the gateway instance's rules
-grant a remote client on `rd_gateway.ports`. That is what such a client
-could already reach with `CONNECT` on those ports. Each target PC still
-asks for its own sign-in.
+who reaches the RD Gateway, through an edge's forward or proxy port or
+a listener of its own, can open channels to whatever the gateway
+instance's rules grant a remote client on `rd_gateway.ports`. That is
+what such a client could already reach with `CONNECT` on those ports.
+Each target PC still asks for its own sign-in.
 
 **Not offered.** Kerberos, smart cards, Basic, and PAA cookies; the UDP
 side channel; RPC over HTTP; iOS, Android, and web clients;
@@ -85,13 +94,15 @@ side channel; RPC over HTTP; iOS, Android, and web clients;
 1. Configure the gateway instance: `[rd_gateway]`, the `rd-gateway`
    rule, and a `direct` rule for the target PCs
    ([Gateway instance](#gateway-instance)).
-2. Configure the edge instance: a forward for each place the clients
-   run, and the rule that sends the gateway name to the gateway
-   instance; then restart it ([Edge instance](#edge-instance)).
+2. Configure the edge instance: the rule that sends the gateway name to
+   the gateway instance, and a forward for each place where clients of
+   the forward setup run; restart it after adding a forward
+   ([Edge instance](#edge-instance)). Windows App on the edge machine
+   can use the proxy setup instead, which needs no forward.
 3. Export the certificate on the gateway machine
    ([The certificate](#the-certificate)).
-4. On each client machine, once: a hosts entry, the trust step, and the
-   client's gateway settings
+4. On each client machine, once: the trust step, the client's gateway
+   settings, and, for the forward setup, a hosts entry
    ([On each client machine](#on-each-client-machine)).
 5. Check both instances, connect, and read the decision lines
    ([Checking the setup](#checking-the-setup)).
@@ -185,8 +196,8 @@ sessions keep the settings they started with.
 
 ## Edge instance
 
-Windows App runs on the edge machine, a Mac, and `mstsc` on one PC of
-the edge's LAN:
+Windows App runs on the edge machine, a Mac whose proxy settings point
+at the edge instance, and `mstsc` on one PC of the edge's LAN:
 
 ```toml
 name = "cuttle-edge"
@@ -204,9 +215,9 @@ address = "10.8.0.6:3128"
 disclosure = "via"
 response_timeout = "80s"            # the gateway's connect + response + 10 s
 
-[[forward]]
+[[forward]]                         # optional: Windows App here, forward setup
 name = "rdg"
-listen = "127.0.0.1:8443"           # Windows App on this machine
+listen = "127.0.0.1:8443"
 target = "rdg.internal.example:443"
 
 [[forward]]
@@ -220,16 +231,32 @@ domains = ["internal.example"]
 action = "upstream:gateway"
 ```
 
+- **Two setups.** Windows App on the edge machine can send its gateway
+  connection to the edge's proxy port, `127.0.0.1:3128`: the proxy
+  setup ([Windows App on macOS](#windows-app-on-macos)). It needs no
+  forward, and the `rdg` forward above can go. A forward serves the
+  clients of the forward setup, which connect to the gateway name
+  themselves: `mstsc`, whose use of a proxy is unchecked, and Windows
+  App with "Use HTTP proxy" off, as on a Mac that does not use the
+  edge's proxy.
+- **The rule for the gateway name.** Both setups need an edge rule that
+  sends the gateway name on port 443 to the gateway instance, here
+  `restricted`, with no earlier rule that matches the name. A rule with
+  `ports` must list 443. Its action is `upstream`, so the edge passes
+  the name on without needing to resolve it, and the edge machine needs
+  no hosts entry for the proxy setup (device check RD3).
+  `cuttle explain rdg.internal.example:443` shows the decision
+  ([Checking the setup](#checking-the-setup)).
 - **Forwards.** Each `[[forward]]` passes every connection on its
   `listen` address to its `target`, decided by the rules as a `CONNECT`
   to the target from a client of the listener's class. `listen` is an
   `IP:port`, never a wildcard or a host name.
 - **Who reaches a forward.** A loopback forward serves the edge machine
-  itself, here Windows App. A forward on a LAN address serves the
-  clients that `proxy.remote.sources` admits, here the PC that runs
-  `mstsc`; such a forward needs `proxy.remote.sources`, and a peer
-  outside it is closed before a byte is read. The PC reaches only the
-  forward, because the proxy port stays on loopback.
+  itself, here Windows App in the forward setup. A forward on a LAN
+  address serves the clients that `proxy.remote.sources` admits, here
+  the PC that runs `mstsc`; such a forward needs `proxy.remote.sources`,
+  and a peer outside it is closed before a byte is read. The PC reaches
+  only the forward, because the proxy port stays on loopback.
 - **Routing.** `restricted` already sends the forwards' target to the
   gateway instance, for the local and the remote client alike. A
   forward has no port policy: `proxy.remote.ports` limits the ports
@@ -238,13 +265,15 @@ action = "upstream:gateway"
 - **Port 8443.** On macOS a user's process cannot bind a port below
   1024 on a specific address: a forward on `127.0.0.1:443` fails with
   `listen tcp 127.0.0.1:443: bind: permission denied` (device check
-  RD3). The forwards therefore listen on 8443, and every client adds
-  the port to the gateway name: `rdg.internal.example:8443`. Windows
-  App accepts such a name (device checks RD1 and RD3); for `mstsc` it
-  is still to be checked
+  RD3). The forwards therefore listen on 8443, and every client of a
+  forward adds the port to the gateway name:
+  `rdg.internal.example:8443`. Windows App accepts such a name (device
+  checks RD1 and RD3); for `mstsc` it is still to be checked
   ([What is still to be checked](#what-is-still-to-be-checked)). Only
   the client's hop uses 8443: the forwards' target and the gateway
-  instance's `rdg` rule stay on 443.
+  instance's `rdg` rule stay on 443. The proxy setup needs no port in
+  the gateway name: Windows App's `CONNECT` goes to the proxy port and
+  names port 443.
 - **A forward that cannot bind.** A loopback forward that cannot bind
   stops `cuttle serve` at start, and with it the edge's proxy: a forward
   on `127.0.0.1:443` on a Mac takes the whole edge instance down. A
@@ -457,12 +486,16 @@ replaces it with a generated one.
 
 ## On each client machine
 
-Each client machine needs, once, a hosts entry for the gateway name,
-the certificate as a trusted root, and the client's gateway settings.
+Each client machine needs, once, the certificate as a trusted root and
+the client's gateway settings. The forward setup also needs a hosts
+entry for the gateway name.
 
 ### Hosts entry
 
-The gateway name must resolve to the forward that the client uses:
+In the forward setup, the gateway name must resolve to the forward
+that the client uses. Windows App's proxy setup needs no hosts entry:
+the client hands the name to the edge's proxy, and the edge passes it
+on to the gateway instance by name (device check RD3).
 
 | Client machine | Hosts entry |
 | --- | --- |
@@ -556,18 +589,56 @@ itself on a Windows PC.
 
 ### Windows App on macOS
 
-1. In Windows App, open Settings, Gateways, and choose `+`: gateway name
-   `rdg.internal.example:8443`, with the port of the edge's loopback
-   forward, credential "Use PC Credential". Windows App accepts the port
-   (device checks RD1 and RD3); the name before it must be the one in
-   the hosts entry
+Windows App reaches the edge in one of two ways, and its option "Use
+HTTP proxy" chooses between them. Windows App 11.4.5 describes the
+option as "Use the HTTP proxy specified in network settings when
+downloading workspaces and connecting to RD gateway servers." With it
+on, the gateway connection goes to the Mac's proxy; with it off,
+Windows App connects to the gateway name itself. Device check RD3 ran
+both setups.
+
+**Proxy setup**, on the edge machine, whose proxy settings point at
+the edge instance. It is the simpler one: no forward, no hosts entry,
+and no port in the gateway name.
+
+1. In the Mac's proxy settings (System Settings, Network), "Secure web
+   proxy (HTTPS)" is the edge instance's listener, `127.0.0.1:3128`.
+2. In Windows App, open Settings and turn "Use HTTP proxy" on.
+3. In Settings, Gateways, choose `+`: gateway name
+   `rdg.internal.example`, without a port, credential "Use PC
+   Credential".
+
+Windows App then sends its gateway connection to the edge's proxy port
+as `CONNECT rdg.internal.example:443`. The edge's rule for the gateway
+name sends it to the gateway instance, whose `rdg` rule hands it to the
+RD Gateway ([Edge instance](#edge-instance)). The TLS inside the tunnel
+is still the client's own, so Windows App checks the gateway's
+certificate itself, and the trust step stays ([Trust](#trust)). A
+gateway name with a port, such as `rdg.internal.example:8443`, would
+arrive as `CONNECT rdg.internal.example:8443`, which the `rdg` rule,
+limited to port 443, does not hand to the RD Gateway.
+
+**Forward setup**, for a Mac that does not use the edge's proxy:
+
+1. In Windows App, open Settings and turn "Use HTTP proxy" off; with it
+   on and a proxy set on the Mac, the gateway connection goes to that
+   proxy instead of the forward.
+2. Add the hosts entry for the forward ([Hosts entry](#hosts-entry)).
+3. In Settings, Gateways, choose `+`: gateway name
+   `rdg.internal.example:8443`, with the port of the forward, credential
+   "Use PC Credential". Windows App accepts the port (device checks RD1
+   and RD3); the name before it must be the one in the hosts entry
    ([Windows App stays at the credentials prompt](#windows-app-stays-at-the-credentials-prompt)).
-2. For each PC, choose Edit, then General, Gateway: that gateway, with
-   "Bypass for local addresses" cleared. With the box set, Windows App
-   connected to the PC directly and never contacted the gateway in
-   device check RD1.
-3. Name the PC by its fully qualified name, such as
-   `pc1.internal.example`. Windows App on mobile systems has resolved
+
+**Each PC**, in both setups:
+
+1. Choose Edit, then General, Gateway: that gateway, with "Bypass for
+   local addresses" cleared. With the box set, Windows App connected to
+   the PC directly and never contacted the gateway in device check RD1.
+2. Name the PC by its fully qualified name, such as
+   `pc1.internal.example`. A name that only the gateway's network
+   resolves works: Windows App passes it to the gateway, which looks it
+   up (device check RD3). Windows App on mobile systems has resolved
    short names on the client before using the gateway, so a short name
    may fail.
 
@@ -576,17 +647,9 @@ it and can continue; once it is trusted, it connects without asking
 (device check RD1).
 
 A PC connection without a gateway does not use the Mac's proxy
-settings, even with "Use system proxy configuration" on (device check
-RD1), so the edge's proxy port alone cannot carry Remote Desktop: use
-the RD Gateway or a forward. Whether Windows App follows the Mac's
-proxy settings for its gateway connection is still to be checked (W5).
-If it does, a gateway name without a port reaches the edge's proxy port
-as `CONNECT rdg.internal.example:443`. The edge's rules then send it to
-the gateway instance, whose `rdg` rule hands it to the RD Gateway, and
-that client needs no forward. A gateway name with `:8443` would instead
-arrive as `CONNECT rdg.internal.example:8443`, which the `rdg` rule,
-limited to port 443, does not hand to the RD Gateway. This guide's
-steps do not change "Use system proxy configuration".
+settings, even with "Use HTTP proxy" on (device check RD1), so the
+edge's proxy port alone cannot carry Remote Desktop to a PC: use the RD
+Gateway, in either setup, or a forward to the PC.
 
 ## Other forwards
 
@@ -620,11 +683,11 @@ gives the reasoning.
 
 ## Idle sessions and timeouts
 
-Through a forward, a gateway session's connections are tunnels at
-every cuttle hop, each closed after `proxy.idle_timeout` without bytes
-in either direction: one connection in the WebSocket form, two in the
-other form, OUT and IN. OUT carries only the server's packets, and an
-idle PC sends none.
+Through a forward or the edge's proxy port, a gateway session's
+connections are tunnels at every cuttle hop, each closed after
+`proxy.idle_timeout` without bytes in either direction: one connection
+in the WebSocket form, two in the other form, OUT and IN. OUT carries
+only the server's packets, and an idle PC sends none.
 
 - **Server keepalives.** Once a channel is open, the RD Gateway sends a
   keepalive on OUT whenever `rd_gateway.keepalive`, default `1m`, passes
@@ -643,9 +706,10 @@ idle PC sends none.
   the keepalive.
 - **The client's keepalives** keep IN open. Windows clients send one
   about every minute, and Windows App on macOS one every 8 s (device
-  checks RD1 and RD3). A client that sent none would see an idle
-  session end after the shortest `proxy.idle_timeout` along the path,
-  one hour by default.
+  checks RD1 and RD3); its session through the chain stayed open
+  through 15 idle minutes and worked afterwards (device check RD3). A
+  client that sent none would see an idle session end after the
+  shortest `proxy.idle_timeout` along the path, one hour by default.
 - **Session idle.** The RD Gateway also ends a session when neither the
   client nor the PC has sent anything for the gateway instance's
   `proxy.idle_timeout`; the server's keepalives do not count. `"0s"`
@@ -706,6 +770,18 @@ action      upstream:gateway -> 10.8.0.6:3128 (disclosure via)
 interfaces  system routing
 ```
 
+In the proxy setup, Windows App's `CONNECT` is a local client's; give
+the target as `host:port`, or as an `https://` URL, which means port
+443:
+
+```text
+$ cuttle explain rdg.internal.example:443
+target      rdg.internal.example:443 (connect, local client)
+rule        restricted (#1)
+action      upstream:gateway -> 10.8.0.6:3128 (disclosure via)
+interfaces  system routing
+```
+
 On the gateway, the edge's `CONNECT` and a channel to a target PC:
 
 ```text
@@ -731,8 +807,9 @@ whether each address is allowed.
 Then connect. Each session leaves these decision lines, wrapped here
 (the log is `cuttle.log`, which `cuttle paths` names):
 
-- On the edge, one `kind=forward` line per forwarded connection, two
-  per session, written when the connection closes:
+- On the edge, one `kind=forward` line per forwarded connection, one
+  per session in the WebSocket form and two in the other form, written
+  when the connection closes:
 
   ```text
   time=2026-12-01T09:00:02.104Z level=INFO msg=decision id=5d1e
@@ -743,11 +820,12 @@ Then connect. Each session leaves these decision lines, wrapped here
   ```
 
   For `mstsc` on the LAN, the line has the PC's address,
-  `source=remote`, and `forward=rdg-lan`. No later hop learns the
-  client's address.
+  `source=remote`, and `forward=rdg-lan`. In the proxy setup, the line
+  for Windows App has `kind=connect` and no `forward` field. No later
+  hop learns the client's address.
 - On the gateway, one `action=rd-gateway` line per handed-over
-  connection, two per session, and one `kind=channel` line, all with
-  the same `session`:
+  connection, one or two per session as on the edge, and one
+  `kind=channel` line, all with the same `session`:
 
   ```text
   time=2026-12-01T09:00:02.161Z level=INFO msg=decision id=77a0
@@ -797,8 +875,9 @@ and never a user name, domain, workstation, or client machine name.
 
 ## Troubleshooting
 
-Start with the decision lines: the edge's `kind=forward` line for the
-client's connection, then the gateway's lines for the same time. A
+Start with the decision lines: the edge's line for the client's
+connection, `kind=forward` or, in Windows App's proxy setup,
+`kind=connect`, then the gateway's lines for the same time. A
 connection that a source check refused on accept has no decision line;
 the instance logs `rejected source` with the address, at most once a
 minute per address, and counts it in
@@ -854,6 +933,23 @@ When the gateway's line for `rdg.internal.example:443` has
 `action=upstream`, the `rdg` rule did not match first, and the stream
 went to the egress proxy instead of the RD Gateway.
 
+### The proxy setup does not reach the gateway
+
+In Windows App's proxy setup, the edge answers a refused `CONNECT` with
+its error status instead of closing a forward's connection, and its
+`kind=connect` line for `rdg.internal.example:443` reads as in the
+table above, apart from the first row:
+
+- No line at all: the gateway connection never reached the edge's
+  proxy. Check that "Use HTTP proxy" is on in Windows App, that the
+  Mac's "Secure web proxy (HTTPS)" is the edge's listener,
+  `127.0.0.1:3128`, and that the Mac's list of hosts that bypass the
+  proxy does not cover the gateway name.
+- A line for another port, such as `rdg.internal.example:8443`: the
+  gateway name in Windows App has a port. The `rdg` rule on the gateway
+  hands only port 443 to the RD Gateway, so remove the port
+  ([Windows App on macOS](#windows-app-on-macos)).
+
 ### RD Gateway unavailable
 
 A `CONNECT` decided `rd-gateway` gets `503` with
@@ -908,16 +1004,18 @@ PC's own.
 
 ### Windows App stays at the credentials prompt
 
-Windows App asks for credentials and never connects, and nothing
-reaches cuttle: through an edge, the edge has no `kind=forward` line
-for the attempt; with one instance and `rd_gateway.listen`, the
-instance logs nothing for it. Windows App could not resolve the gateway
-name, and its log shows `Host not found (authoritative)` (device check
-RD3). The gateway name in Windows App must be the name of the hosts
-entry, spelled the same, followed by the port of the forward or of
-`rd_gateway.listen`, such as `rdg.internal.example:8443`. Check the
-entry with `ping -c 1 rdg.internal.example`
-([Hosts entry](#hosts-entry)).
+In the forward setup, Windows App asks for credentials and never
+connects, and nothing reaches cuttle: through an edge, the edge has no
+`kind=forward` line for the attempt; with one instance and
+`rd_gateway.listen`, the instance logs nothing for it. Windows App
+could not resolve the gateway name, and its log shows `Host not found
+(authoritative)` (device check RD3). The gateway name in Windows App
+must be the name of the hosts entry, spelled the same, followed by the
+port of the forward or of `rd_gateway.listen`, such as
+`rdg.internal.example:8443`. Check the entry with
+`ping -c 1 rdg.internal.example` ([Hosts entry](#hosts-entry)). The
+proxy setup needs no hosts entry: the edge's proxy takes the name as it
+is, and the Mac need not resolve it (device check RD3).
 
 ### The session freezes after the first screen
 
@@ -988,10 +1086,3 @@ the outcomes:
 - Which transport form `mstsc` takes, and, if it asks for the
   WebSocket upgrade, whether it accepts cuttle's `101`, which echoes no
   subprotocol. Windows App does.
-- Whether Windows App on macOS follows the Mac's proxy settings for its
-  gateway connection.
-- The rest of device check RD3, Windows App through the chain: a
-  second PC, a PC reached by a name that only the gateway's network
-  resolves (W6), and the idle step, 15 minutes idle and then use. RD3
-  has shown a working session through the chain, with the client's
-  keepalives every 8 s.

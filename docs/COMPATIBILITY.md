@@ -181,14 +181,14 @@ before and after. Rows record outcomes and decision-line fields only.
 | Authentication | NTLM through the `401` exchange with any credentials; NEGOTIATE flags `0xE20882B7` on the two-connection form (`0xE208A235` on the WebSocket attempt); every authentication leg without a body | `auth=negotiate scheme=NTLM`, `auth=authenticate`, `body=none` | W2, A2 (Windows App); OI-0006 BB-R1 does not arise for Windows App |
 | Channel | One resource name, no alternatives, the name and port as typed | `type=0x08 … resources=1 alternatives=0` | — |
 | Keepalives | The client sends a keepalive on IN every 8 s; the server's keepalive on OUT after a minute is accepted | `type=0x0d conn=in` every 8 s; `type=0x0d conn=out` | A10, A5 in part |
-| "Use system proxy configuration" on, PC without a gateway | The direct connection to the PC did not use the system proxy: Windows App sent its SYN to the PC's address, and the proxy logged nothing | Socket state of Windows App; the proxy's log | A direct PC connection cannot be routed through cuttle as an HTTP proxy; the RD Gateway or a forward is needed |
+| "Use HTTP proxy" on, PC without a gateway | The direct connection to the PC did not use the system proxy: Windows App sent its SYN to the PC's address, and the proxy logged nothing | Socket state of Windows App; the proxy's log | A direct PC connection cannot be routed through cuttle as an HTTP proxy; the RD Gateway or a forward is needed |
 | Cancel with a silent target | Cancelling in Windows App left the gateway connections open until the target closed; the channel lines were then written with `outcome=ok` | Socket state; the three `kind=channel` lines | — |
 
 | Item | Value |
 | --- | --- |
 | Date | 2026-12-01 |
 | cuttle | `main` at `75ffb05` (go1.27.4), sandbox |
-| Windows App | 11.4.5 |
+| Windows App | 11.4.5, which labels its proxy option "Use HTTP proxy" and describes it as "Use the HTTP proxy specified in network settings when downloading workspaces and connecting to RD gateway servers." |
 | macOS | 27.2.1 |
 
 ### RD1 again with the WebSocket form
@@ -205,18 +205,22 @@ created certificate trusted for the run and removed afterwards.
 | Close | Close frames with code 1000 in both directions when a session ended | `rd gateway frame … opcode=close code=1000` | — |
 | A channel to a name that the rules refuse | Windows App showed "Your user account is not listed in the permission list of the Remote Desktop Gateway", error code `0x5000002` | `kind=channel … outcome=prohibited hresult=0x800759DA` | — |
 
-### RD3, Windows App end to end, in part
+### RD3, Windows App end to end
 
 Device check RD3 of [design 0013][rd-dc] ran with the user on their
-deployment, as far as one target PC. Windows App on the edge machine
-used a gateway name that a hosts entry maps to the edge instance's
-loopback forward on port 8443. The edge's rules sent the forward's
-target `upstream` over the private link to the gateway instance on
-another Mac, whose `rd-gateway` rule handed it to its RD Gateway; the
-session took the WebSocket form, with any credentials. The target was
-a Windows PC of the gateway's network, named by its address, which the
-gateway's rules decided `direct`. Rows record outcomes and quoted
-messages only: no name, address, or count of the deployment.
+deployment, as far as one target PC on 2026-12-02 and to its end on
+2026-12-03. In the runs before the proxy setup steps, Windows App on
+the edge machine had "Use HTTP proxy" off and used a gateway name that
+a hosts entry maps to the edge instance's loopback forward on port
+8443: the forward setup. The edge's rules sent the forward's target
+`upstream` over the private link to the gateway instance on another
+Mac, whose `rd-gateway` rule handed it to its RD Gateway; the session
+took the WebSocket form, with any credentials. The targets were Windows
+PCs of the gateway's network, which the gateway's rules decided
+`direct`; they were named by their addresses except in the W6 step.
+The two proxy setup steps used the edge's proxy port instead of the
+forward. Rows record outcomes and quoted messages only: no name,
+address, or count of the deployment.
 
 | Step | Outcome | Evidence | Settles |
 | --- | --- | --- | --- |
@@ -226,18 +230,21 @@ messages only: no name, address, or count of the deployment.
 | A session under 0.5.0 | Sign-in and the channel worked and the first screen appeared; then the session froze, and the client reconnected every 25 to 90 s | Windows App's log: `Not enough space left to read extra data from lower layer!` from its HTTPS gateway endpoint, then its heartbeat monitor dropping the connection after 12 missed heartbeats | The data packet size of [0013 D10][d13-10], fixed in 0.5.1 (TASK-0059) |
 | A plain forward to the same PC over the same chain, under 0.5.0 | Worked without a stall | — | Places the stall in the RD Gateway, not the chain |
 | A session with the fix: a sandbox instance of the TASK-0059 candidate, then 0.5.1 installed on both Macs | Worked without a buffer error or a reconnect | Client keepalives every 8 s | A10 and A12 (Windows App), again, through the chain |
+| A session to a second PC, under 0.5.1 | Worked | — | — |
+| The idle step: a session left idle for 15 minutes, then used | Stayed open, with no buffer error and no reconnect, and worked afterwards | Client keepalives every 8 s throughout | The idle step of RD3 (H2 on the real chain); A10 and A12 (Windows App), again |
+| A channel to a name that only the gateway instance resolves: a temporary hosts entry on the gateway machine, removed afterwards, and none on the edge machine, which could not resolve the name | The gateway instance looked the name up, its rules decided it `direct`, and the session reached the PC | The gateway's decision for the channel | W6: Windows App on macOS passes the target name to the gateway without needing to resolve it |
+| The proxy setup: "Use HTTP proxy" on, the edge instance as the Mac's HTTPS proxy (`127.0.0.1:3128`), and the gateway name without a port | Windows App sent its gateway connection to the edge's proxy as `CONNECT` to the gateway name on port 443; the edge's rule for the gateway name, on port 443 with an `upstream` action toward the gateway instance, carried it there, and the gateway's `rd-gateway` rule handed it to the RD Gateway. The session worked. The client still checked the gateway's certificate itself, which stayed trusted on the client | The edge's `kind=connect` decision for the gateway name on port 443 | W5: with the option on, the gateway connection follows the Mac's proxy settings; with it off, the client connects to the gateway name itself (the forward setup) |
+| The proxy setup again, with the edge machine's hosts entry for the gateway name removed | The session worked | — | W5: the proxy setup needs no forward, no hosts entry, and no port in the gateway name |
 
 | Item | Value |
 | --- | --- |
-| Date | 2026-12-02 |
-| cuttle | 0.5.0 at first; then the TASK-0059 candidate in a sandbox instance; then 0.5.1 (go1.27.4) on both Macs |
+| Date | 2026-12-02, up to the session with the fix; 2026-12-03, from the second PC on |
+| cuttle | 0.5.0 at first; then the TASK-0059 candidate in a sandbox instance; then 0.5.1 (go1.27.4) on both Macs, for every step on 2026-12-03 |
 | Windows App | 11.4.5 |
 | macOS | 27.2.1 on the edge machine |
 
-Still to run for RD3: a second PC, a PC reached by a name that only the
-gateway's network resolves (W6), and the idle step (15 minutes idle,
-then use). The deployment's PCs are reached by address, so W6 needs a
-PC with such a name. The `mstsc` check RD2 has not run.
+RD3 is complete. The `mstsc` check RD2 has not run, and M6 closes with
+it.
 
 ## Known client behavior
 

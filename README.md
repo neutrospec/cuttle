@@ -358,8 +358,9 @@ decides who connects; each PC still asks for its own sign-in. The rules
 decide each target PC as they decide a `CONNECT`, with `rd_gateway.ports`,
 3389 by default, as the port policy of remote sessions. A rule with
 `action = "rd-gateway"` hands a tunnel to the instance's own RD Gateway,
-so that an edge instance's forward reaches a gateway instance's RD
-Gateway through the chain. `cuttle explain --forward NAME` and
+so that an edge instance's forward, or its proxy port for Windows App
+with "Use HTTP proxy" on, reaches a gateway instance's RD Gateway
+through the chain. `cuttle explain --forward NAME` and
 `--channel HOST:PORT` show how a forward's target and a target PC route,
 and the admin UI's Forwards and RD Gateway pages edit both and show their
 state, sessions, and certificate. The

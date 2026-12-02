@@ -1565,10 +1565,10 @@ with a `direct` rule for the target PCs as above.
 The guide of stage M6.4 carries these steps; they follow
 [research 0005 §5][r5-5].
 
-- **Name**, once per client machine: the hosts entry for the gateway
-  name (Configuration examples), `/etc/hosts` on macOS and
+- **Name**, once per client machine of a forward: the hosts entry for
+  the gateway name (Configuration examples), `/etc/hosts` on macOS and
   `C:\Windows\System32\drivers\etc\hosts` on Windows, both edited as an
-  administrator.
+  administrator. Windows App's proxy setup needs none (W5).
 - **Trust**, once per client machine: `cuttle rd-gateway export --out
   cuttle-rd-gateway.crt` on the gateway machine, copy the file, and run
   the command of D7 for that client.
@@ -1589,11 +1589,19 @@ The guide of stage M6.4 carries these steps; they follow
   `rdg.internal.example`, credential "Use PC Credential"; per PC, Edit,
   General, Gateway: that gateway, with "Bypass for local addresses"
   cleared. Name the PC by its fully qualified name, since Windows App on
-  mobile resolved short names on the client (check W6).
-- If Windows App follows the Mac's proxy settings for its gateway
-  connection (check W5), the connection reaches the edge's proxy port as
+  mobile resolved short names on the client (check W6). On macOS, a
+  fully qualified name that only the gateway's network resolves works
+  (W6, 2026-12-03).
+- Windows App follows the Mac's proxy settings for its gateway
+  connection when its option "Use HTTP proxy" is on (W5, 2026-12-03).
+  On the edge machine, whose proxy is the edge instance, the connection
+  then reaches the edge's proxy port as
   `CONNECT rdg.internal.example:443`, which the same rules hand to the
-  gateway instance's RD Gateway; that client then needs no forward.
+  gateway instance's RD Gateway: that client needs no forward, no hosts
+  entry, and no port in the gateway name. The guide gives this proxy
+  setup for the edge machine, and the forward setup, with the option
+  off and the forward's port in the gateway name since A8 failed, for
+  a client that does not use the edge's proxy.
 
 ## Interfaces
 
@@ -1969,7 +1977,7 @@ frame` lines (A11, A12). RD1 ran before M6.5.
 
 **RD3 in part, 2026-12-02.** RD3 ran with the user on their deployment
 as far as one target PC, and the
-[compatibility matrix](../COMPATIBILITY.md#rd3-windows-app-end-to-end-in-part)
+[compatibility matrix](../COMPATIBILITY.md#rd3-windows-app-end-to-end)
 records it. Windows App 11.4.5 on macOS 27.2.1 on the edge machine used
 the edge's loopback forward on 8443, because the bind on 443 failed
 (A8); the edge routed the forward's target `upstream` through the chain
@@ -1991,12 +1999,36 @@ a Windows PC of the gateway's network, named by its address and decided
   stayed at the credentials prompt, with `Host not found
   (authoritative)` in the client's log, and nothing reached cuttle.
 - Windows App accepted the gateway name with `:8443` (A6).
-- Still to run: a second PC, a PC reached by a name that only the
-  gateway's network resolves (W6), and the idle step (15 minutes idle,
-  then use; H2 on the real chain, M12, A5).
 
-RD2 has not run. Since A8 failed, a Mac edge's LAN forward listens on
-8443, so RD2 step 3 applies whenever the edge is a Mac.
+**RD3 completed, 2026-12-03.** The rest of RD3 ran with the user, with
+0.5.1 on both instances and the same client, and the
+[compatibility matrix](../COMPATIBILITY.md#rd3-windows-app-end-to-end)
+records it. RD3 is complete.
+
+- A session to a second PC worked.
+- The idle step: a session stayed open through 15 idle minutes, with
+  the client sending keepalives every 8 s and no buffer error or
+  reconnect, and worked afterwards (H2 on the real chain).
+- W6: the gateway machine got a temporary hosts entry, removed
+  afterwards, for a name that the edge machine could not resolve. A
+  channel to that name was looked up by the gateway instance, decided
+  `direct` by its rules, and reached the PC.
+- W5: with Windows App's "Use HTTP proxy" on, the edge instance as the
+  Mac's HTTPS proxy, and the gateway name without a port, the client
+  sent its gateway connection to the edge's proxy port as
+  `CONNECT <gateway name>:443`. The edge's rule for the gateway name
+  sent it `upstream` to the gateway instance, whose `rd-gateway` rule
+  handed it to the RD Gateway, and the session worked. It worked again
+  with the edge machine's hosts entry for the gateway name removed, so
+  this proxy setup needs no forward, no hosts entry, and no port in the
+  gateway name. The client still checks the gateway's certificate end
+  to end, so the trust step stays. RD3's earlier runs had the option
+  off; with it off, the client connects to the gateway name itself, the
+  forward setup.
+
+RD2 has not run, and M6 closes with it. Since A8 failed, a Mac edge's
+LAN forward listens on 8443, so RD2 step 3 applies whenever the edge is
+a Mac.
 
 ## Assumptions
 
@@ -2014,6 +2046,8 @@ RD2 has not run. Since A8 failed, a Mac edge's LAN forward listens on
 | A10 | Windows App on macOS sends keepalives on IN about once a minute, or answers the server's, as Windows clients do; MS-TSGU note 53 lists Windows clients only. Without either, an idle session of Windows App ends after the shortest `proxy.idle_timeout` along the path, one hour by default (D9) | RD3; RD1 step 4 when the session lasts a minute |
 | A11 | `mstsc` and Windows App accept the `101` without `Sec-WebSocket-Protocol`, although Windows App offers `binary`, and run the session in the WebSocket form. A client that refuses it might not fall back to two connections, and nothing turns the form off (Follow-ups) | RD3 (Windows App); RD2 step 2 (`mstsc`) |
 | A12 | In the WebSocket form clients send keepalive packets, or WebSocket pings, on the one connection, as they send keepalives on IN (A10) | RD3; RD2 step 4 |
+| W5 | Windows App on macOS sends its gateway connection through the Mac's proxy settings when its proxy option is on, so that it reaches the edge's proxy port as a `CONNECT` to the gateway name ([research 0005 W5][r5-oq]) | RD3. **Held** (2026-12-03, RD3): with "Use HTTP proxy" on, the edge instance as the Mac's HTTPS proxy, and the gateway name without a port, the gateway connection arrived at the edge's proxy as `CONNECT` to the gateway name on 443 and reached the RD Gateway through the edge's rule and the gateway's `rd-gateway` rule, also without a hosts entry on the edge machine; with the option off, the client connects to the gateway name itself (Client configuration) |
+| W6 | Windows App on macOS passes a target name to the gateway without needing to resolve it on the client, so a PC that only the gateway's network resolves can be reached ([research 0005 W6][r5-oq]) | RD3. **Held** (2026-12-03, RD3): a channel to a name that only the gateway instance resolved, and the edge machine could not, was looked up by the gateway instance, decided `direct`, and reached the PC |
 
 ## Implementation split
 
@@ -2247,11 +2281,12 @@ Revised on 2026-12-02:
 ## Consequences
 
 - Remote Desktop reaches the user's Windows PCs through the chain with
-  forward ports on the edge instance only and no new port on the
+  forward ports on the edge instance only, or its proxy port for
+  Windows App with "Use HTTP proxy" on (W5), and no new port on the
   gateway instance, and each PC is dialed under the gateway instance's
   rules, address policy, and interface plans.
-- Each client machine installs the gateway certificate once and keeps a
-  hosts entry for the gateway name. Renewing the certificate, at most
+- Each client machine installs the gateway certificate once and, in
+  the forward setup, keeps a hosts entry for the gateway name. Renewing the certificate, at most
   every 825 days or after `names` change, means installing it again on
   every client.
 - The gateway instance needs `allow_direct` and an
@@ -2433,3 +2468,4 @@ Revised on 2026-12-02:
 [r5-8-3]: ../research/0005-rd-gateway-relay.md#83-reaching-the-uplinks-gateway-listener-implications
 [r5-9-1]: ../research/0005-rd-gateway-relay.md#91-a-pass-through
 [r5-9-3]: ../research/0005-rd-gateway-relay.md#93-what-the-minimal-gateway-should-keep-open
+[r5-oq]: ../research/0005-rd-gateway-relay.md#open-questions
