@@ -67,10 +67,28 @@ A closed task becomes one line under Closed:
   `82547e01b1dd8b03f99a47603b93586d1750d0ad3fbf9ca01f7e6b85122c7dcd  cuttle-0.5.1-windows-arm64.zip`
 - Tap: `bump-cuttle-0.5.1` (`f20d545`, only `url` and `sha256`) passed the
   tap push check and was pushed with the user's approval; pull request
-  #5 is open
+  #5 passed `audit` and `test-bot` on `macos-26` and on `macos-15` (rerun
+  with the user's approval after the first attempt got no runner in
+  15 min); `publish.yml` run 46861900706, dispatched with the user's
+  approval, published the release `cuttle-0.5.1` with the `arm64_sequoia`
+  and `arm64_tahoe` bottles, whose sums match the formula and whose
+  attestations verify; the tap's `main` ends with `e638d78` (`cuttle
+  v0.5.1`, the tree of `f20d545`) and `920aa7c` (`cuttle: add 0.5.1
+  bottle.`), the branch is gone, and the pull request is closed with a
+  comment naming those commits; `install-check.yml` run 46864649268 is
+  running
+- Machines: with the user's approval both instances took 0.5.1 from the
+  bottle, after their files and statistics databases were kept beside
+  them as `*.pre-051`; `cuttle check` passed on both, both services
+  restarted, the edge's `rdg` rule points at the gateway instance again,
+  and a gateway request through the edge's forward reached the gateway
+  instance's RD Gateway (`401`). The sandbox instance of the TASK-0059
+  candidate is stopped and its directory, with its copy of the gateway
+  key, deleted
 - Findings: none
-- Next action: orchestrator — when the tap's tests pass, dispatch
-  `publish.yml` with the user's approval
+- Next action: orchestrator — confirm `install-check.yml` on all three
+  runners; then the user — RD3 on 0.5.1 (the second PC and the idle
+  check) and RD2
 
 ### TASK-0058 — Publish v0.5.0
 
