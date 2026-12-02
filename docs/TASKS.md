@@ -65,14 +65,15 @@ A closed task becomes one line under Closed:
 ### TASK-0061 — Rewrite the README for users
 
 - Milestone: none
-- Status: implement
+- Status: approval
 - Iteration: 2/3
 - Workers: docs on `t3/rewrite-user-focused-readme`; a fresh reviewer
 - Base: `1dc02a4`
-- Candidate: `ef392d6`, tree `3250207`: 476 lines down to 439, Status
-  20 lines, seven feature sections, ten stale statements fixed; a link
-  check resolves all 33 links; the Windows build-from-source steps ran
-  at `v0.5.1` and gave the draft's `SHA256SUMS`
+- Candidate: `d63e1d5`, tree `c916d38`, after `ef392d6` (tree `3250207`):
+  449 lines, Status points to the changelog for the current release, the
+  Windows build steps use `vX.Y.Z` and need exactly Go 1.27.4 on `PATH`;
+  the link check resolves all 33 links; the steps ran at `v0.5.1` and
+  gave the draft's `SHA256SUMS`
 - Evidence: the user asked on 2026-12-03 to find what in `README.md` is
   out of date and to rewrite its Status section from the view of someone
   who wants to use cuttle: milestone and stage codes such as M1 or M2.1
@@ -86,7 +87,8 @@ A closed task becomes one line under Closed:
   the record in the same push), three minor (the publication rule
   stated too broadly, the exact Go version for the Windows build, the
   hard-coded version), and three nits; all go back to the producer
-- Next action: docs — fix the review's findings on the same branch
+- Next action: orchestrator — land with TASK-0062, whose record the
+  Status sentence on the deployment relies on
 
 ### TASK-0060 — Publish v0.5.1
 
