@@ -72,9 +72,16 @@ A closed task becomes one line under Closed:
   with a comment naming those commits; `install-check.yml` run
   46772490781 passed on `macos-15`, `macos-26` (rerun after the first
   attempt got no runner in 15 min), and `xcode-27`
+- Machines: on 2026-12-02 the gateway and the edge took 0.5.0 from the
+  bottle with the user's approval, after their files and statistics
+  databases were kept beside them as `*.pre-050`; `cuttle check` passed on
+  both existing files, both services restarted, the statistics databases
+  moved to schema version 2 with their rows, and a request from the edge
+  through its restricted rule reached the gateway (`action=upstream
+  outcome=ok`)
 - Findings: none
-- Next action: user — approve upgrading the gateway and the edge to
-  0.5.0
+- Next action: user — device checks RD2 and RD3 on the deployment;
+  then the outside tester's Part A on the 0.5.0 Windows draft
 
 ### TASK-0048 — Publish v0.4.0
 
