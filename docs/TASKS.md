@@ -44,14 +44,12 @@ A closed task becomes one line under Closed:
 ### TASK-0063 — Record RD3's completion and the proxy setup for Windows App
 
 - Milestone: M6 (design 0013)
-- Status: implement
+- Status: review
 - Iteration: 2/3
 - Workers: docs on `t3/document-rd3-proxy-setup`; a fresh reviewer
 - Base: `888ae87`
-- Candidate: `cb4f3e0`, tree `cae89d1`: RD3 complete in the
-  compatibility matrix, design 0013, and the roadmap; W5 and W6 held; the
-  option label fixed; the RD Gateway guide presents the proxy setup and
-  the forward setup; a link check resolves all 1,101 relative links
+- Candidate: `16ed422`, tree `2eb12b0`, after `cb4f3e0` (tree
+  `cae89d1`); a link check resolves all 1,101 relative links
 - Evidence: on 2026-12-03 the rest of RD3 ran on the deployment with
   0.5.1: the second PC worked; a session stayed open through 15 idle
   minutes with client keepalives and no reconnect; a channel to a name
@@ -65,7 +63,7 @@ A closed task becomes one line under Closed:
   with the edge's hosts entry present), two minor (research 0005
   credits Microsoft's page with the 11.4.5 label; an inference recorded
   as an outcome), and four nits
-- Next action: docs — fix the findings on the same branch
+- Next action: reviewer — re-check the fixes
 
 ### TASK-0060 — Publish v0.5.1
 
