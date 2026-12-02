@@ -44,8 +44,8 @@ A closed task becomes one line under Closed:
 ### TASK-0064 — Quick start guides
 
 - Milestone: none
-- Status: review
-- Iteration: 1/3
+- Status: implement
+- Iteration: 2/3
 - Workers: docs on `t3/add-two-quick-start-guides`; a fresh reviewer
 - Base: `9b3526a`
 - Candidate: `6a7ddd4`, tree `3cfc9de`: `docs/QUICKSTART.md` with both
@@ -63,8 +63,11 @@ A closed task becomes one line under Closed:
   start follows the proxy setup that device check RD3 confirmed. The
   user then asked for no "office" in the guides and for the scenario
   of a laptop on a public network reaching a homelab
-- Findings: none
-- Next action: reviewer — review the candidate
+- Findings: the review approved `6a7ddd4` with three minor findings
+  (the channel line quoted without `session=`, `504` missing from a
+  problem row, no check of the rule order for the gateway name) and
+  three nits; all go back to the producer before landing
+- Next action: docs — fix the findings on the same branch
 
 ### TASK-0060 — Publish v0.5.1
 
