@@ -41,6 +41,23 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0060 — Publish v0.5.1
+
+- Milestone: M6 (design 0013), the TASK-0059 fix
+- Status: test
+- Iteration: 1/3
+- Workers: orchestrator; the user
+- Base: `b193e3d` (`Prepare the 0.5.1 changelog`), tree `0b3c094`: the
+  reviewed TASK-0059 `[Unreleased]` entry stamped `0.5.1` with a one-line
+  summary
+- Candidate: `b193e3d`, to be tagged `v0.5.1`
+- Evidence: `go run ./tools/release notes 0.5.1` exits 0;
+  `sh scripts/gate t0` passes on tree `0b3c094`, with the Windows
+  cross-checks
+- Findings: none
+- Next action: orchestrator — pre-push scan of `main` and `v0.5.1`, then
+  the push with the user's approval
+
 ### TASK-0058 — Publish v0.5.0
 
 - Milestone: M6 (design 0013)
