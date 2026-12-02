@@ -44,20 +44,27 @@ A closed task becomes one line under Closed:
 ### TASK-0064 — Quick start guides
 
 - Milestone: none
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: docs on its own worktree branch
-- Base: the commit that opens this entry
-- Candidate: none
+- Workers: docs on `t3/add-two-quick-start-guides`; a fresh reviewer
+- Base: `9b3526a`
+- Candidate: `6a7ddd4`, tree `3cfc9de`: `docs/QUICKSTART.md` with both
+  guides in a homelab scenario (a laptop on a public network as the edge,
+  a Mac in the homelab as the gateway), pointers from the README, the
+  documentation index, and the RD Gateway guide, and the guide's
+  `office` example names replaced; every configuration block, `check`,
+  and `explain` output verified in sandboxes, and a two-instance chain
+  on loopback; links resolve
 - Evidence: the user reported on 2026-12-03 that a reader found the RD
   Gateway setup hard, and asked for two quick start guides: sending
   traffic to an upstream proxy, and the RD Gateway. Decision: a new
   `docs/QUICKSTART.md` with both, the second building on the first,
   linked from the README and the RD Gateway guide; the RD guide's quick
-  start follows the proxy setup that device check RD3 confirmed
+  start follows the proxy setup that device check RD3 confirmed. The
+  user then asked for no "office" in the guides and for the scenario
+  of a laptop on a public network reaching a homelab
 - Findings: none
-- Next action: docs — write the two guides and verify every step in a
-  sandbox
+- Next action: reviewer — review the candidate
 
 ### TASK-0060 — Publish v0.5.1
 
