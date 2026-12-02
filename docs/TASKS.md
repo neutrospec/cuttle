@@ -41,57 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0062 — Record the deployment check and correct the guides
-
-- Milestone: M6 (design 0013)
-- Status: review
-- Iteration: 1/3
-- Workers: docs on `t3/record-rd3-device-check`; a fresh reviewer
-- Base: `8b5a0fc`
-- Candidate: `d2a2f47`, tree `6601ed0`: an RD3 record in the
-  compatibility matrix, RD3 in part and A8 not holding in design 0013,
-  M6 in the roadmap, the RD Gateway guide on 8443 for a Mac edge with two
-  troubleshooting entries, and the Windows guide's build from the tag; a
-  link check resolves all 223 links in the five files
-- Evidence: device check RD3 ran on the deployment on 2026-12-02 (Windows
-  App 11.4.5 on macOS 27.2.1, the edge's loopback forward, the gateway
-  instance's RD Gateway, a Windows PC on the gateway's network): under
-  0.5.0 sessions froze, the cause was fixed in 0.5.1 (TASK-0059), and
-  with the fix a session worked; the second PC and the idle check are
-  still to run, and RD2 has not run. On macOS a user process cannot bind
-  `127.0.0.1:443` (assumption A8 answered). The TASK-0061 review found
-  `docs/WINDOWS.md` naming zips on releases that are all drafts
-- Findings: none
-- Next action: reviewer — review the candidate
-
-### TASK-0061 — Rewrite the README for users
-
-- Milestone: none
-- Status: approval
-- Iteration: 2/3
-- Workers: docs on `t3/rewrite-user-focused-readme`; a fresh reviewer
-- Base: `1dc02a4`
-- Candidate: `d63e1d5`, tree `c916d38`, after `ef392d6` (tree `3250207`):
-  449 lines, Status points to the changelog for the current release, the
-  Windows build steps use `vX.Y.Z` and need exactly Go 1.27.4 on `PATH`;
-  the link check resolves all 33 links; the steps ran at `v0.5.1` and
-  gave the draft's `SHA256SUMS`
-- Evidence: the user asked on 2026-12-03 to find what in `README.md` is
-  out of date and to rewrite its Status section from the view of someone
-  who wants to use cuttle: milestone and stage codes such as M1 or M2.1
-  mean nothing to that reader. Known so far: every GitHub release of
-  cuttle, 0.3.0 to 0.5.1, is still a draft waiting for the outside
-  tester, so the README's pointers to Windows zips "attached to its
-  GitHub releases" reach nothing public; the Status text still calls
-  0.5.0 the RD Gateway release and RD3 open
-- Findings: the review approved with one medium finding, the Status
-  claim of a deployment check that no record holds yet (TASK-0062 adds
-  the record in the same push), three minor (the publication rule
-  stated too broadly, the exact Go version for the Windows build, the
-  hard-coded version), and three nits; all go back to the producer
-- Next action: orchestrator — land with TASK-0062, whose record the
-  Status sentence on the deployment relies on
-
 ### TASK-0060 — Publish v0.5.1
 
 - Milestone: M6 (design 0013), the TASK-0059 fix
@@ -295,6 +244,20 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0062 — Record the deployment check and correct the guides —
+  landed `65e721c` and `b192012` (cherry-picked from `d2a2f47` and
+  `8111649`), gates: none @ `255db81`, the fixed tree; each landed file
+  equals the candidate's; the review approved `d2a2f47` with one medium
+  (W6 missing from the rest of RD3 in the roadmap), one minor, and three
+  nits, all fixed in `8111649`; the review built v0.5.1 from the tag and
+  the guide's `gh attestation verify` passed on both zips; iteration 2
+  of 3
+- TASK-0061 — Rewrite the README for users — landed `2379573` and
+  `475a22a` (cherry-picked from `ef392d6` and `d63e1d5`), gates: none @
+  `c916d38`, the fixed tree; the landed README equals the candidate's;
+  the review approved `ef392d6` with one medium (a deployment claim
+  without a record, which TASK-0062 added in the same landing), three
+  minor, and three nits, all fixed in `d63e1d5`; iteration 2 of 3
 - TASK-0059 — Keep RD Gateway data packets within the client's buffer —
   landed `4de5138` (cherry-picked from `f95e3b9`), gates: T0 T1 @
   `c1f017e`, the reviewed tree; the landed tree differs from it only in

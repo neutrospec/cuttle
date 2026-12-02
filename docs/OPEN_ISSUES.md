@@ -1337,10 +1337,19 @@ Move resolved items to Closed with their resolving commit or evidence.
   - BI-R2 (from the TASK-0059 review, nit): the `[Unreleased]` and design
     notes stated the packet-size cause before a device confirmed it; the
     RD3 rerun on the candidate confirmed it, so the wording stands.
+  - BI-R3 (from the TASK-0062 review, nit, design): design 0011 Q1
+    alternative (a) says no release has shown a local build reproduced by
+    the workflow (V13); 0.3.0 to 0.5.1 each reproduced identically in
+    the asset check, and the TASK-0062 review rebuilt v0.5.1 from the tag
+    with identical sums.
+  - BI-R4 (from TASK-0062, decision): the RD Gateway guide does not tell
+    Windows App users to turn "Use system proxy configuration" off; W5
+    (whether Windows App sends the gateway connection through the Mac's
+    proxy) is unchecked, so the guide only states the consequence.
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
-  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BC-R1, BD-R1–BD-R3, BD-R5, BF-R1–BF-R5, BG-R1–BG-R6, BH-R1, and BI-R1) in the
+  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BC-R1, BD-R1–BD-R3, BD-R5, BF-R1–BF-R5, BG-R1–BG-R6, BH-R1, BI-R1, BI-R3, and BI-R4) in the
   briefs of the stages they affect; the producer closes each item with
   the commit that settles it. TASK-0060 settled BI-R2;
   TASK-0054 settled BA-R2, BB-R5, BD-R4, and
