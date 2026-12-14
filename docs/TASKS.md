@@ -41,6 +41,18 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0065 — Show forward traffic on the overview
+
+- Milestone: none
+- Status: implement
+- Iteration: 1/3
+- Workers: implementer and reviewer on `fix/forward-overview-usage`
+- Base: `2d6a5c3`
+- Candidate: none
+- Evidence: pending
+- Findings: none
+- Next action: implementer — trace and fix forward usage reporting.
+
 ### TASK-0060 — Publish v0.5.1
 
 - Milestone: M6 (design 0013), the TASK-0059 fix
