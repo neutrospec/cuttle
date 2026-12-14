@@ -58,19 +58,21 @@ func writeV1(t *testing.T, path string) {
 		}
 	}
 	for _, r := range v1Rows {
-		if _, err := db.Exec(upsert, r.Bucket, r.Host, r.Action, r.Upstream, r.Rule, r.Source, r.Interface,
+		if _, err := db.Exec(insertV1, r.Bucket, r.Host, r.Action, r.Upstream, r.Rule, r.Source, r.Interface,
 			r.Connects, r.HTTPRequests, r.Failures, r.BytesUp, r.BytesDown, r.FirstSeen, r.LastSeen); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// The fixture is a version 1 table: it refuses rd-gateway.
-	if _, err := db.Exec(upsert, 3600, "rdg.example", "rd-gateway", "", "rdg", "remote", "", 1, 0, 0, 0, 0, 3601, 3601); err == nil {
+	if _, err := db.Exec(insertV1, 3600, "rdg.example", "rd-gateway", "", "rdg", "remote", "", 1, 0, 0, 0, 0, 3601, 3601); err == nil {
 		t.Fatal("the version 1 table accepted rd-gateway")
 	}
 }
 
+const insertV1 = "INSERT INTO host_hour VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+
 // TestStoreMigration checks the migration of design 0005 D2 and 0013 D13:
-// a version 1 database with rows opens as version 2 in one step that keeps
+// a version 1 database with rows opens as version 3 in one transaction that keeps
 // every row, its action CHECK takes rd-gateway and still refuses other
 // values, the table stays STRICT and WITHOUT ROWID, WAL and incremental
 // auto-vacuum stay set, and reopening changes nothing more.
@@ -82,7 +84,7 @@ func TestStoreMigration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open a version 1 database: %v", err)
 	}
-	for name, want := range map[string]string{"user_version": "2", "journal_mode": "wal", "auto_vacuum": "2"} {
+	for name, want := range map[string]string{"user_version": "3", "journal_mode": "wal", "auto_vacuum": "2"} {
 		if got := pragma(t, s.db, name); got != want {
 			t.Errorf("PRAGMA %s = %s, want %s", name, got, want)
 		}
@@ -129,7 +131,7 @@ func TestStoreMigration(t *testing.T) {
 	}
 	defer s.Close()
 	rows, _ = s.Rows(ctx)
-	if want := append(append([]Row{}, v1Rows...), rdg); !reflect.DeepEqual(rows, want) || pragma(t, s.db, "user_version") != "2" {
+	if want := append(append([]Row{}, v1Rows...), rdg); !reflect.DeepEqual(rows, want) || pragma(t, s.db, "user_version") != "3" {
 		t.Errorf("reopened:\n got %+v\nwant %+v", rows, want)
 	}
 }
@@ -165,12 +167,11 @@ func TestStoreMigrationAtomic(t *testing.T) {
 	}
 }
 
-// TestStoreNewerThanVersion1 checks the downgrade consequence of design
-// 0013 D13: a version 2 database is newer than a binary of schema version
-// 1 knows, so that binary refuses it with ErrNewerSchema and leaves it
+// TestStoreDowngrade checks that a binary of schema version 2
+// refuses a version 3 database with ErrNewerSchema and leaves it
 // byte for byte untouched, which makes statistics unavailable (design
 // 0005 D2, S5).
-func TestStoreNewerThanVersion1(t *testing.T) {
+func TestStoreDowngrade(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "stats.db")
 	s, err := OpenStore(ctx, path)
@@ -187,12 +188,12 @@ func TestStoreNewerThanVersion1(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	err = migrate(ctx, db, 1)
-	if !errors.Is(err, ErrNewerSchema) || !strings.Contains(err.Error(), "version 2, this binary knows 1") {
-		t.Errorf("version 1 rules on a version 2 database: %v", err)
+	err = migrate(ctx, db, 2)
+	if !errors.Is(err, ErrNewerSchema) || !strings.Contains(err.Error(), "version 3, this binary knows 2") {
+		t.Errorf("version 2 rules on a version 3 database: %v", err)
 	}
 	db.Close()
 	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
-		t.Error("the version 2 database changed")
+		t.Error("the version 3 database changed")
 	}
 }

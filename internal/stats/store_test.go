@@ -77,7 +77,7 @@ func TestStoreSchema(t *testing.T) {
 	}
 	defer s.Close()
 	for name, want := range map[string]string{
-		"journal_mode": "wal", "auto_vacuum": "2", "user_version": "2", "synchronous": "1", "busy_timeout": "5000",
+		"journal_mode": "wal", "auto_vacuum": "2", "user_version": "3", "synchronous": "1", "busy_timeout": "5000",
 	} {
 		if got := pragma(t, s.db, name); got != want {
 			t.Errorf("PRAGMA %s = %s, want %s", name, got, want)
@@ -192,7 +192,7 @@ func TestStoreRefuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{"CREATE TABLE host_hour (x INTEGER)", "INSERT INTO host_hour VALUES (42)", "PRAGMA user_version = 3"} {
+	for _, q := range []string{"CREATE TABLE host_hour (x INTEGER)", "INSERT INTO host_hour VALUES (42)", "PRAGMA user_version = 4"} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
 		}

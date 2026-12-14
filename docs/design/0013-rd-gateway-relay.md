@@ -1021,6 +1021,12 @@ show an RDP session twice, once as the TLS stream of route `rd-gateway`
 and once as the channel's route, because the RD Gateway ends one stream
 and starts another, as two hops would.
 
+The overview also groups uploads and downloads by forward name over
+its selected window. Schema version 3 adds the name to the hourly row
+key, using an empty name for existing rows and other traffic. Earlier
+totals remain available by host and route. The recorder samples bytes
+from open forwards and records the remaining bytes when they close.
+
 **`cuttle status`** ([0006 D4][d6-4]) gains:
 
 ```json
@@ -1148,8 +1154,8 @@ behavior, this section holds, as for [0009][d9-2]'s prototype.
   - the open connections and their bytes, from the status's tunnels of
     kind `forward`;
   - the target host's connections and bytes in the last 24 hours. The
-    statistics have no forward key (D13), so the column is labelled as
-    the target's and counts every forward and `CONNECT` to that host.
+    column is labelled as the target's and counts every forward and
+    `CONNECT` to that host.
 
   The row menu has Edit, "Test the target", and Delete…; a line under
   the list repeats D15's advice. The editor, a dialog over the list, has

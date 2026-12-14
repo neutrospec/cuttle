@@ -541,6 +541,7 @@ var failedOutcomes = map[string]bool{
 func (ex *exchange) StatsKey() stats.RowKey {
 	return stats.RowKey{
 		Host:      ex.d.Target.Host,
+		Forward:   ex.forward,
 		Action:    ex.d.Action.String(),
 		Upstream:  ex.d.Upstream,
 		Rule:      ex.d.Rule,

@@ -16,9 +16,8 @@ import (
 )
 
 // SchemaVersion is the user_version of the schema this binary writes
-// (design 0005 D2). Version 2 adds the action rd-gateway (design 0013
-// D13).
-const SchemaVersion = 2
+// (design 0005 D2). Version 3 distinguishes traffic by forward name.
+const SchemaVersion = 3
 
 // ErrNewerSchema means the database has a newer schema than this binary
 // knows; it is left untouched.
@@ -30,8 +29,12 @@ const (
 	vacuumPages = 1000
 )
 
-// tableSQL is the host_hour table of the current schema under name.
-const tableSQL = `CREATE TABLE %s (
+// The version 2 columns are also the common columns copied at migration.
+const keyV2 = "bucket, host, action, upstream, rule, source, interface"
+const columnsV2 = keyV2 + ", connects, http_requests, failures, bytes_up, bytes_down, first_seen, last_seen"
+const rowKey = keyV2 + ", forward"
+
+const tableColumns = `
   bucket        INTEGER NOT NULL,
   host          TEXT    NOT NULL,
   action        TEXT    NOT NULL CHECK (action IN ('direct', 'upstream', 'block', 'rd-gateway')),
@@ -45,11 +48,15 @@ const tableSQL = `CREATE TABLE %s (
   bytes_up      INTEGER NOT NULL DEFAULT 0,
   bytes_down    INTEGER NOT NULL DEFAULT 0,
   first_seen    INTEGER NOT NULL,
-  last_seen     INTEGER NOT NULL,
-  PRIMARY KEY (bucket, host, action, upstream, rule, source, interface)
+  last_seen     INTEGER NOT NULL,`
+
+const tableV2 = tableColumns + "\n  PRIMARY KEY (" + keyV2 + ")\n) STRICT, WITHOUT ROWID"
+const tableV3 = tableColumns + `
+  forward       TEXT    NOT NULL DEFAULT '',
+  PRIMARY KEY (` + rowKey + `)
 ) STRICT, WITHOUT ROWID`
 
-var createTable = fmt.Sprintf(tableSQL, "host_hour")
+const createTable = "CREATE TABLE host_hour (" + tableV3
 
 // migrations[i] takes the schema from version i+1 to i+2; each runs in
 // the transaction of migrate, which then sets user_version (design 0005
@@ -58,18 +65,20 @@ var migrations = []string{
 	// 1 to 2: the action rd-gateway (design 0013 D13). SQLite cannot
 	// change a CHECK constraint in place, so the table is rebuilt with
 	// every row.
-	fmt.Sprintf(tableSQL, "host_hour_v2") + `;
-INSERT INTO host_hour_v2 (bucket, host, action, upstream, rule, source, interface,
-  connects, http_requests, failures, bytes_up, bytes_down, first_seen, last_seen)
-SELECT bucket, host, action, upstream, rule, source, interface,
-  connects, http_requests, failures, bytes_up, bytes_down, first_seen, last_seen
-FROM host_hour;
-DROP TABLE host_hour;
-ALTER TABLE host_hour_v2 RENAME TO host_hour`,
+	rebuildTable("host_hour_v2", tableV2),
+	// 2 to 3: old rows have no known forward name and keep the default ''.
+	rebuildTable("host_hour_v3", tableV3),
 }
 
-const upsert = `INSERT INTO host_hour VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (bucket, host, action, upstream, rule, source, interface)
+func rebuildTable(name, definition string) string {
+	return fmt.Sprintf(`CREATE TABLE %[1]s (%[2]s;
+INSERT INTO %[1]s (%[3]s) SELECT %[3]s FROM host_hour;
+DROP TABLE host_hour;
+ALTER TABLE %[1]s RENAME TO host_hour`, name, definition, columnsV2)
+}
+
+const upsert = `INSERT INTO host_hour (` + columnsV2 + `, forward) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (` + rowKey + `)
 DO UPDATE SET
   connects      = connects      + excluded.connects,
   http_requests = http_requests + excluded.http_requests,
@@ -80,8 +89,8 @@ DO UPDATE SET
   last_seen     = max(last_seen,  excluded.last_seen)`
 
 var pruneRows = fmt.Sprintf(`DELETE FROM host_hour
-WHERE (bucket, host, action, upstream, rule, source, interface) IN (
-  SELECT bucket, host, action, upstream, rule, source, interface
+WHERE (`+rowKey+`) IN (
+  SELECT `+rowKey+`
   FROM host_hour WHERE bucket < ? LIMIT %d)`, pruneBatch)
 
 // Store is the SQLite statistics database (design 0005 D2). It holds a
@@ -300,7 +309,7 @@ func (s *Store) Write(ctx context.Context, rows []Row) error {
 	defer stmt.Close()
 	for _, r := range rows {
 		if _, err := stmt.ExecContext(ctx, r.Bucket, r.Host, r.Action, r.Upstream, r.Rule, r.Source, r.Interface,
-			r.Connects, r.HTTPRequests, r.Failures, r.BytesUp, r.BytesDown, r.FirstSeen, r.LastSeen); err != nil {
+			r.Connects, r.HTTPRequests, r.Failures, r.BytesUp, r.BytesDown, r.FirstSeen, r.LastSeen, r.Forward); err != nil {
 			return err
 		}
 	}
@@ -332,9 +341,7 @@ func (s *Store) Prune(ctx context.Context, cutoff int64) (int64, error) {
 
 // Rows returns every row in key order.
 func (s *Store) Rows(ctx context.Context) ([]Row, error) {
-	rs, err := s.db.QueryContext(ctx, `SELECT bucket, host, action, upstream, rule, source, interface,
-  connects, http_requests, failures, bytes_up, bytes_down, first_seen, last_seen
-FROM host_hour ORDER BY bucket, host, action, upstream, rule, source, interface`)
+	rs, err := s.db.QueryContext(ctx, "SELECT "+columnsV2+", forward FROM host_hour ORDER BY "+rowKey)
 	if err != nil {
 		return nil, err
 	}
@@ -343,7 +350,7 @@ FROM host_hour ORDER BY bucket, host, action, upstream, rule, source, interface`
 	for rs.Next() {
 		var r Row
 		if err := rs.Scan(&r.Bucket, &r.Host, &r.Action, &r.Upstream, &r.Rule, &r.Source, &r.Interface,
-			&r.Connects, &r.HTTPRequests, &r.Failures, &r.BytesUp, &r.BytesDown, &r.FirstSeen, &r.LastSeen); err != nil {
+			&r.Connects, &r.HTTPRequests, &r.Failures, &r.BytesUp, &r.BytesDown, &r.FirstSeen, &r.LastSeen, &r.Forward); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

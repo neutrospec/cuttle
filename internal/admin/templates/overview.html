@@ -35,7 +35,15 @@
 {{end}}</div>
 </section>
 {{end}}
-{{if .Interfaces}}<section class="section" aria-labelledby="ifaces-h">
+{{if and .Stats.OK (not .Stats.QueryError) .Window.Range (or .ForwardUsage .Conf.Forwards)}}<section class="section" aria-labelledby="forward-usage-h">
+<div class="section-head"><h2 id="forward-usage-h">Forward traffic</h2><p>Bytes carried by each forward in this window, included in the route totals above.</p></div>
+{{if .ForwardUsage}}<div class="panel tablewrap"><table class="data resp">
+<thead><tr><th>Forward</th><th class="n">Up</th><th class="n">Down</th></tr></thead>
+<tbody>{{range .ForwardUsage}}<tr><td class="lead-cell">{{.Name}}</td><td class="n" data-label="Up">{{bytes .BytesUp}}</td><td class="n" data-label="Down">{{bytes .BytesDown}}</td></tr>
+{{end}}</tbody></table></div>
+{{else}}<p class="muted">No traffic was recorded by forward name in this window.</p>{{end}}
+</section>
+{{end}}{{if .Interfaces}}<section class="section" aria-labelledby="ifaces-h">
 <div class="section-head"><h2 id="ifaces-h">Interfaces</h2><p>Bytes by the interface that carried them.</p></div>
 <div class="panel tablewrap"><table class="data resp">
 <thead><tr><th>Interface</th><th class="n">Hosts</th><th class="n">Requests</th><th class="n">Up</th><th class="n">Down</th><th class="barcol"><span class="sr">Share of bytes</span></th></tr></thead>

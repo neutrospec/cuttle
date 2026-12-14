@@ -21,6 +21,7 @@ type RowKey struct {
 	Rule      string
 	Source    string // local or remote
 	Interface string // the decision-log interface value of design 0008 D15
+	Forward   string // configured listener name for a forward, otherwise empty
 }
 
 // Counts are a row's values.

@@ -280,8 +280,8 @@ const maxHostTotals = 256
 
 // HostTotals sums the filter's rows of each host in hosts over every
 // route, for the target column of the admin's Forwards page: the
-// statistics have no forward key, so a forward's target host counts its
-// forwards and every CONNECT to it (design 0013 D13, D14). A host without
+// target host counts traffic through any forward and other requests to
+// the same host (design 0013 D13, D14). A host without
 // rows in the window is absent from the map. At most maxHostTotals hosts
 // are asked at once; the rest are ignored.
 func (s *Store) HostTotals(ctx context.Context, f Filter, hosts []string) (map[string]Total, error) {
@@ -362,4 +362,32 @@ func (s *Stats) RuleTotals(ctx context.Context, f Filter) ([]Total, error) {
 // HostTotals is Store.HostTotals over the read-only connection.
 func (s *Stats) HostTotals(ctx context.Context, f Filter, hosts []string) (map[string]Total, error) {
 	return s.store.HostTotals(ctx, f, hosts)
+}
+
+// ForwardUsage holds the traffic recorded for one named forward listener.
+type ForwardUsage struct {
+	Name               string
+	BytesUp, BytesDown int64
+}
+
+// ForwardTotals reads the bytes carried by each forward in the selected
+// window. Ordinary proxy traffic and rows from before names were recorded
+// have an empty forward and are excluded from this breakdown.
+func (s *Stats) ForwardTotals(ctx context.Context, w Window) ([]ForwardUsage, error) {
+	rows, err := s.store.reader.QueryContext(ctx, `SELECT forward, sum(bytes_up), sum(bytes_down)
+FROM host_hour WHERE bucket >= ? AND bucket < ? AND forward <> ''
+GROUP BY forward ORDER BY sum(bytes_up) + sum(bytes_down) DESC, forward`, w.From, w.To)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var totals []ForwardUsage
+	for rows.Next() {
+		var u ForwardUsage
+		if err := rows.Scan(&u.Name, &u.BytesUp, &u.BytesDown); err != nil {
+			return nil, err
+		}
+		totals = append(totals, u)
+	}
+	return totals, rows.Err()
 }

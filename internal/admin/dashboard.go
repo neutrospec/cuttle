@@ -287,6 +287,7 @@ type overview struct {
 	Routes        []routeBlock
 	MaxRouteBytes int64
 	Interfaces    []stats.Total
+	ForwardUsage  []stats.ForwardUsage
 	MaxIfBytes    int64
 	Counters      []counter
 	// Hero is the route sentence and bar; nil without traffic.
@@ -356,6 +357,9 @@ func (s *Server) fillOverview(ctx context.Context, sv *stats.Stats, d *overview)
 		d.Routes = append(d.Routes, b)
 	}
 	d.Hero = newRouteHero(d.Window, routes)
+	if d.ForwardUsage, err = sv.ForwardTotals(ctx, d.Window.Window); err != nil {
+		return err
+	}
 	if d.Interfaces, err = sv.InterfaceTotals(ctx, f); err != nil {
 		return err
 	}

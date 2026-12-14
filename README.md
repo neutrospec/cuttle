@@ -286,12 +286,18 @@ changes, and when cuttle restarts. After three failed sign-ins in a row,
 each attempt must wait, from 1 s doubling up to 300 s.
 
 The overview shows where traffic went over the last hour, 24 hours,
-7 days, 30 days, or a date range: bytes by route, the top hosts of each
-route, totals per interface, upstream and interface states, and a
-configuration summary. The domains table filters by route, rule, source,
+7 days, 30 days, or a date range: bytes by route, uploads and downloads
+by forward name, the top hosts of each route, totals per interface,
+upstream and interface states, and a configuration summary. The domains
+table filters by route, rule, source,
 and interface, and the Live page lists open tunnels, forwards, and
 channels. "Route…" beside a host sends it direct, through an upstream, or
 to block, with a new rule or by adding it to an existing one.
+
+Forward totals include bytes from open connections at each statistics
+flush (every 10 seconds). Tracking by name begins when the statistics
+database upgrades to schema version 3. Earlier traffic stays in its
+original host and route totals. Older binaries refuse a version 3 database.
 
 The settings pages edit rules, with Test a URL; upstreams with their live
 state; interfaces, picked from those this Mac detects; forwards and the

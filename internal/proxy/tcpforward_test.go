@@ -221,7 +221,9 @@ action = "direct"
 // certificate, and one that trusts another root fails. Two connections at
 // once get two outbound connections (design 0013 D2, one to one).
 func TestForwardDirect(t *testing.T) {
-	e := newEnv(t, forwardDirectConfig)
+	now := time.Now()
+	st, _ := openStats(t, func() time.Time { return now }, nil)
+	e := newEnvWith(t, forwardDirectConfig, envOptions{stats: st.Recorder()})
 	e.net.Map("fwd.cuttle.test", "203.0.113.10")
 	live := e.p.Live()
 	const up, down, half = 65536, 1 << 20, 1 << 19
@@ -282,6 +284,15 @@ func TestForwardDirect(t *testing.T) {
 	waitFor(t, "partial counts", func() bool {
 		return e.bytesOf("direct", "up") == up && e.bytesOf("direct", "down") == half
 	})
+	checkUsage := func(wantDown, wantConnects int64) {
+		t.Helper()
+		rows := flushRows(t, st)
+		if len(rows) != 1 || rows[0].Forward != "bulk" || rows[0].BytesUp != up ||
+			rows[0].BytesDown != wantDown || rows[0].Connects != wantConnects {
+			t.Errorf("forward usage %+v, want %d up, %d down, %d connects", rows, up, wantDown, wantConnects)
+		}
+	}
+	checkUsage(half, 0)
 	if got := live.Get(stats.ForwardsActive); got != 1 {
 		t.Errorf("forwards_active %d while open", got)
 	}
@@ -309,6 +320,7 @@ func TestForwardDirect(t *testing.T) {
 	}
 	c.Close()
 	d := forwardDecision(t, e.waitDecisions(1), "bulk")
+	checkUsage(down, 1)
 	checkDecision(t, d, map[string]string{"kind": "forward", "forward": "bulk", "source": "local", "target": "bulk.cuttle.test:9000",
 		"rule": "forwarded", "action": "direct", "outcome": "ok", "status": "200", "up": strconv.Itoa(up), "down": strconv.Itoa(down)})
 	if !strings.HasPrefix(d["client"], "127.0.0.1:") {

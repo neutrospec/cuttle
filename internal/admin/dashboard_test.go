@@ -101,6 +101,38 @@ func listedHosts(body string) []string {
 
 var topHostRE = regexp.MustCompile(`<li><span class="h">([^<]+)</span>`)
 
+// The per-forward breakdown uses the selected window and distinguishes
+// listeners even when their host, route, and rule match an ordinary CONNECT.
+func TestOverviewForwardUsage(t *testing.T) {
+	f := newFixture(t, true)
+	b := f.browser()
+	b.login()
+	st := f.withStats()
+	k := stats.RowKey{Host: "shared.example", Action: "direct", Rule: "default", Source: "local"}
+	k.Forward = "old"
+	f.clock.Add(-2 * time.Hour)
+	record(st, k, 1, true, false, 5, 6)
+	flush(t, st)
+	f.clock.Add(2 * time.Hour)
+	k.Forward = ""
+	record(st, k, 1, true, false, 10, 20)
+	k.Forward = "work"
+	record(st, k, 1, true, false, 30, 40)
+	k.Forward = "home"
+	record(st, k, 1, true, false, 50, 60)
+	flush(t, st)
+
+	body := bodyOf(t, b.get("/?window=1h"))
+	if !hasRow(body, "work", "30 B", "40 B") || !hasRow(body, "home", "50 B", "60 B") ||
+		hasRow(body, "old") || !strings.Contains(body, "210 B") {
+		t.Errorf("last hour has incorrect forward or route totals:\n%s", body)
+	}
+	body = bodyOf(t, b.get("/?window=24h"))
+	if !hasRow(body, "old", "5 B", "6 B") {
+		t.Errorf("last day omits the older forward:\n%s", body)
+	}
+}
+
 // hosts returns the host cells of a page in order.
 func hosts(body string) []string {
 	var out []string
