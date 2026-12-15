@@ -399,9 +399,15 @@ rd-gateway  /Users/me/.local/share/cuttle/rd-gateway      XDG_DATA_HOME unset
 4. Loads and validates the configuration. On errors it writes them to the
    log and stderr and exits with status 1. Under launchd it is relaunched
    about every 10 s and starts by itself once the file is fixed.
-5. Opens the statistics database (M2); failure is not fatal
-   ([0005 D4][d5-4]).
-6. Opens the control socket; failure is not fatal.
+5. Opens the control socket; failure is not fatal. A socket on which
+   another instance answers stops startup with status 1 before step 6,
+   so a second `cuttle serve` never opens the statistics database of a
+   running instance, and a newer one never migrates it under that
+   instance ([OI-0006][oi] BD-R1).
+6. Opens the statistics database (M2); failure is not fatal
+   ([0005 D4][d5-4]). The control socket accepts connections from step 5
+   and answers them once the listeners have bound, so a command sent
+   while the statistics open, for at most 10 s, waits for its answer.
 7. Binds listeners ([0003 D9][d3-9]).
 8. Logs the version, name, paths, and listeners. Without a password file it
    logs that admin login stays disabled until `cuttle admin passwd` runs.
@@ -981,7 +987,7 @@ outside the workflow.
 | P1 | For each XDG variable unset, empty, relative, and absolute, the resolved paths match D1; the runtime directory falls back to `$TMPDIR` when `XDG_RUNTIME_DIR` is unset, empty, or relative, and when it is set but missing, not a directory, not 0700, or too long there is no control socket: `cuttle serve` logs one warning and creates no socket, and `cuttle status`, `reload`, and `stop` exit 1 with the reason and connect to no instance, the built `cuttle stop` included while another instance listens on the `$TMPDIR` socket. | T0 `TestPaths`; T1 `TestUnusableRuntimeDir`, `TestServeUnusableRuntimeDir`, `TestStopUnusableRuntimeDir` |
 | P2 | `cuttle paths --json` equals the `paths` of `/v1/status` for the same environment; with a different `XDG_STATE_HOME` the CLI prints the mismatch warning. | T1 `TestPathsMatchService` |
 | P3 | After first run, every created directory is 0700 and every file 0600. A group-writable configuration stops `cuttle serve` with an error. | T1 `TestPermissions` |
-| P4 | `cuttle status` and `cuttle reload` work over the socket; a second `cuttle serve` exits with status 1; a stale socket is replaced; a 0755 socket directory leaves the service running without a control socket and logs a warning. | T1 `TestControlSocket` |
+| P4 | `cuttle status` and `cuttle reload` work over the socket; a second `cuttle serve` exits with status 1, before it opens the statistics database, whose `user_version` and bytes stay unchanged; a stale socket is replaced; a 0755 socket directory leaves the service running without a control socket and logs a warning. | T1 `TestControlSocket`, `TestServeRunningLeavesStats` |
 | P5 | The built binary, sent `SIGTERM` with an open tunnel and an in-flight 2 s plain-HTTP response, completes the response, closes the tunnel, and exits 0 within 8 s; a second signal exits at once. `cuttle stop` gets the same drain: [0011 H8][d11-ac]. | T1 `TestServeSIGTERM`; `TestStopCommand` |
 | P6 | With a test threshold of 64 KiB, rotation keeps exactly five rotated files. | T1 `TestLogRotation` |
 | P7 | `cuttle explain` prints the D3 fields for direct, upstream, block, and `--remote` targets, the `lookup` line, `--address`, and `--resolve` of [0010 D9][d10-9], and exits 2 for their misuse; `cuttle check` exits 0, 1, or 2 as specified. | T1 `TestExplainCommand`, `TestCheckCommand` |

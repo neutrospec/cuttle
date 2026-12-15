@@ -131,6 +131,20 @@ Migrations run at start inside a transaction and raise `user_version`. A
 database with a newer `user_version` than the binary knows is left
 untouched, and statistics are `unavailable` with that reason (S5).
 
+The transaction takes the write lock (`BEGIN IMMEDIATE`) and reads
+`user_version` again, and that value decides, not the one read before
+it: equal to the binary's version, nothing is left to do; higher, the
+database is newer and left untouched; lower, the steps run from that
+version (S15). Another process may have migrated the database while this
+one waited for the lock, and a step run on a table of another version
+would rebuild it wrongly and could set the version back ([OI-0006][oi]
+BJ-R1). This holds for 0.6.0 and later binaries and for every later
+step. 0.5.0 and 0.5.1 still decide from the version they read before the
+lock: one of them that starts at the moment a later binary migrates a
+version 1 database can run its step to version 2 on the version 3 table,
+which leaves a version 2 database with every row, on which the later
+binary's writes fail until its next start migrates it again.
+
 - Version 1 to 2: SQLite cannot change a CHECK constraint in place, so
   the migration creates the version 2 table under another name, copies
   every row into it, drops the old table, renames the new one to
@@ -153,17 +167,28 @@ untouched, and statistics are `unavailable` with that reason (S5).
 - Rows written before version 3 have no forward. A forward's totals
   therefore start at the upgrade, and its earlier connections stay
   counted under their target host only; the release notes say so.
-- The rebuild holds a second copy of the table until it commits, so the
-  file grows by about its own size; the freed pages hold new rows or
-  return through the hourly `incremental_vacuum` (D3). It runs at start
-  before the listeners bind ([0006 D5][d6-5] step 5), within the 10 s
-  that `cuttle serve` gives the statistics to open, migrate, and prune;
-  a migration that runs out of that time rolls back, and statistics are
-  `unavailable` with the reason until the next start tries again. With
-  SQLite 3.55 through Python's `sqlite3` on the development Mac, the
-  step copied 720,000 rows, D3's 30-day cap, in 0.6 s and 2,160,000
-  rows, the 90-day cap, in 1.8 s; S14 measures it with the driver that
-  cuttle uses.
+- The rebuild holds a second copy of the table until it commits, so
+  `stats.db` grows to about twice the table's size; the freed pages hold
+  new rows or return through `incremental_vacuum` (D3), up to 1,000
+  pages, about 4 MB, at start and every hour. The rebuild also writes
+  every page of the new table to the WAL. SQLite's automatic checkpoints
+  copy them into the database file but keep the `-wal` file at that
+  size until the last connection closes, which is when cuttle stops, so
+  after the migration commits cuttle runs `PRAGMA
+  wal_checkpoint(TRUNCATE)` on its writer connection, which empties the
+  `-wal` file (S16). A checkpoint that fails or that another process's
+  reader blocks only logs the warning `statistics WAL not truncated
+  after the migration; it shrinks when cuttle stops`.
+- The migration runs at start after the control socket and before the
+  listeners bind ([0006 D5][d6-5] step 6), within the 10 s that
+  `cuttle serve` gives the statistics to open, migrate, and prune; a
+  migration that runs out of that time rolls back, and statistics are
+  `unavailable` with the reason until the next start tries again, so a
+  database far beyond D3's caps, too large to copy in 10 s, stays
+  `unavailable` at every start. With SQLite 3.55 through Python's
+  `sqlite3` on the development Mac, the step copied 720,000 rows, D3's
+  30-day cap, in 0.6 s and 2,160,000 rows, the 90-day cap, in 1.8 s;
+  S14 measures it with the driver that cuttle uses.
 - Downgrade: a binary of version 2 (0.5.0 and 0.5.1) or of version 1
   (0.4.0 and earlier) finds version 3 newer, leaves the file untouched,
   and runs with statistics `unavailable`, `statistics database has a
@@ -200,7 +225,7 @@ The column `forward` adds one byte to a row without a forward and the
 name's length to a forward's row, so the figures stand.
 
 The WAL file is checkpointed automatically and stays small at this write
-rate.
+rate; after the rebuild of a migration, cuttle truncates it (D2).
 
 ### D4. Write path
 
@@ -537,6 +562,9 @@ timeouts.
 | S12 | On the chain of [0013 RH3][d13-ac], the edge's forward row carries the forward's name, and the gateway's rows, the tunnel of route `rd-gateway` and the channel, carry none. A forward on one instance whose target a rule hands to its RD Gateway counts under its name with route `rd-gateway`, and the session's channel counts with none. | `TestRDGatewayChain`, `TestRDGatewayHandoff` (both amended) |
 | S13 | With `max_hosts_per_hour = 1`, a forward's connection to a second host folds into `*` with the forward's name, and `ForwardTotals` and the forward filter of `Domains` still count it. `ForwardTotals` returns one total per forward in the D9 order and none for rows without a forward. `Filter.Check` accepts `""`, and `all` as a forward's name, and refuses `RDP`, `-x`, `a b`, `a:b`, and a name of 33 characters. | `TestStatsForwardQueries`, `TestStatsFilterCheck` (amended) |
 | S14 | The step from version 2 to 3 of 720,000 and of 2,160,000 rows, D3's 30- and 90-day caps, through the modernc driver without the race detector: the benchmark reports each time, and the task report records them with the machine. A time above 5 s at the 90-day cap, half the start budget, returns the design for a decision before landing. | T3 `BenchmarkStoreMigration`, once on the candidate |
+| S15 | An opener that read version 1 before its transaction, while another opener migrates the database to version 3 and writes a forward's row before the first takes the write lock, decides from the version it reads inside its transaction: a binary of version 3 does nothing, and one of version 2 refuses the database with `ErrNewerSchema`. Version 3, its table, and the forward's row stay ([OI-0006][oi] BJ-R1). | `TestStoreMigrationRace` |
+| S16 | After the step from version 2 to 3 of 20,000 rows, the `-wal` file is empty while the store is open. | `TestStoreMigrationWAL` |
+| S17 | While another connection holds the write lock, a migration that runs out of its time fails with `migrate the statistics schema from version 2 to 3: ` and the driver's reason, and leaves the database at version 2 ([OI-0006][oi] BJ-R4). | `TestStoreMigrationLocked` |
 | A1 | `Host: evil.example:3129` gets `403` before authentication; `127.0.0.1:<port>` and `localhost:<port>` are served. | `TestAdminHostAllowlist` |
 | A2 | `cuttle admin passwd --stdin` writes a 0600 Argon2id PHC string with `m=19456,t=2,p=1` and refuses an 11-byte password. Login with it sets `cuttle_session` with `HttpOnly` and `SameSite=Strict`; a wrong password gets `401` with the generic message. | `TestAdminPassword`, `TestAdminLogin` |
 | A3 | Without a password file, `/login` names `cuttle admin passwd`, and `POST /login` fails without running Argon2id. | `TestAdminNoPassword` |
@@ -550,7 +578,7 @@ timeouts.
 | A11 | With rows of three forwards, one of them no longer in the running configuration, and a configured forward without rows: the overview's Forwards table lists the four with their connections, failures, bytes, and targets, "Not in the configuration" for the old name and zeros for the idle one, in the D9 order, and each name links to `/domains` with `forward=<name>` and the window. Without forwards and forward rows, and without statistics, the section is absent. | `TestAdminForwardTraffic` |
 | A12 | `/domains?forward=<name>` lists only that forward's hosts, says "Accepted by forward `<name>` only.", and links to the page without the filter; the select offers the configured forwards and a name that only the window's rows have; `forward=RDP`, `forward=-x`, and a name of 33 characters get `400` with the reason; without forwards, forward rows, and a requested name the select is absent. | `TestAdminForwardTraffic` |
 | A13 | The Forwards page shows each forward's own connections, bytes, and failures of the last 24 hours, so that two forwards to one target show their own numbers; a removed listener's row shows its name's totals while no entry of the file has that name; the row menu links to the forward's hosts; the toolbar says "Traffic: last 24 hours", or why it is unavailable. A rename's review says that statistics keep traffic by forward name, and a delete's review gives the forward's last 24 hours. | `TestAdminForwards` (amended) |
-| A14 | The overview with its Forwards table, the domains page with the Forward select, and the Forwards page pass the admin browser checks at 1280 and 390 px in light and dark appearance, with and without the script. | T2 `scripts/admin-check`: `TestAdminScreensRoute`, `TestAdminScreensRDGateway` (amended) |
+| A14 | The overview with its Forwards table, the domains page with the Forward select, and the Forwards page pass the admin browser checks at 1280 and 390 px in light and dark appearance, with and without the script. With interfaces and forwards configured, the domains page keeps the From and To dates on one row ([OI-0006][oi] BJ-R2). | T2 `scripts/admin-check`: `TestAdminScreensRoute`, `TestAdminScreensRDGateway` (amended) |
 
 TASK-0065 runs T0 and T1 for S8–S13 and A11–A13; T2
 `scripts/admin-check` for A14, because the overview gains a section and
@@ -559,6 +587,9 @@ measure (headless, with no window); and T3 for the figure of S14. The
 column carries the operator's names only, and RG12 and WS7 of 0013
 already prove that no value a client sends reaches the rows, so no
 mutation proof is added.
+
+TASK-0066 runs T0 and T1 for S15–S17 and P4 of 0006, with mutation
+proofs of S15 and P4, and T2 `scripts/admin-check` for the amended A14.
 
 ## Assumptions
 

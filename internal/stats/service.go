@@ -79,7 +79,7 @@ func Open(ctx context.Context, opts Options) (*Stats, error) {
 	if opts.Interval == 0 {
 		opts.Interval = FlushInterval
 	}
-	store, err := OpenStore(ctx, opts.Path)
+	store, err := openStore(ctx, opts.Path, opts.Logger)
 	if err != nil {
 		return nil, err
 	}

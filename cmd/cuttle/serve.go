@@ -198,8 +198,8 @@ func cmdServe(p sysx.Platform, args []string, lookup env, stdout, stderr io.Writ
 	return s.serve(stderr)
 }
 
-// serve opens the control socket, binds the listeners, runs the proxy, and
-// handles signals (design 0006 D5 steps 6-8 and D6).
+// serve opens the control socket and the statistics, binds the listeners,
+// runs the proxy, and handles signals (design 0006 D5 steps 5-8 and D6).
 func (s *serveState) serve(stderr io.Writer) int {
 	signals := make(chan os.Signal, 4)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
@@ -225,18 +225,15 @@ func (s *serveState) run(stderr io.Writer, listen func(network, address string) 
 	// under s.mu once the control socket serves.
 	cfg := s.cfg
 
-	// D5 step 5: statistics; failure is not fatal.
-	live := stats.NewLive()
-	s.openStats(cfg, live)
-	defer s.closeStats(statsFlushTimeout)
-
-	// D5 step 6: the control socket. Another running instance stops
-	// startup; any other failure leaves cuttle running without the socket.
-	// An XDG_RUNTIME_DIR that is set but cannot hold the socket is logged
-	// once as a warning, like a socket directory that Listen refuses, and
-	// the default socket is never taken instead. A fallback socket path
-	// over the Unix limit is a configuration error of the environment,
-	// logged once as an error (design 0006 D1).
+	// D5 step 5: the control socket. Another running instance stops
+	// startup before the statistics open, so that a newer binary never
+	// migrates the database under a running instance (OI-0006 BD-R1); any
+	// other failure leaves cuttle running without the socket. An
+	// XDG_RUNTIME_DIR that is set but cannot hold the socket is logged once
+	// as a warning, like a socket directory that Listen refuses, and the
+	// default socket is never taken instead. A fallback socket path over
+	// the Unix limit is a configuration error of the environment, logged
+	// once as an error (design 0006 D1).
 	var ctl net.Listener
 	var runtimeErr *paths.RuntimeDirError
 	if err := s.paths.ControlError(); errors.As(err, &runtimeErr) {
@@ -258,6 +255,11 @@ func (s *serveState) run(stderr io.Writer, listen func(network, address string) 
 			ctl.Close()
 		}
 	}
+
+	// D5 step 6: statistics; failure is not fatal.
+	live := stats.NewLive()
+	s.openStats(cfg, live)
+	defer s.closeStats(statsFlushTimeout)
 
 	// D5 step 7: the listeners.
 	retryInterval := s.retryInterval

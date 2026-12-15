@@ -35,6 +35,10 @@ follow [Semantic Versioning](https://semver.org/).
   earlier then refuse the database and run without statistics; to
   downgrade, stop cuttle, remove `stats.db` and its `-wal` and `-shm`
   files, and accept the loss of the statistics.
+- The upgrade rebuilds the statistics table, so `stats.db` grows to
+  about twice its size; the old table's space then holds new rows or
+  returns to the disk at up to 4 MB an hour. The `-wal` file is emptied
+  as soon as the upgrade is done.
 
 ## [0.5.1] - 2026-12-02
 

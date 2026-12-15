@@ -11,7 +11,7 @@ import (
 
 const (
 	// statsOpenTimeout bounds opening, migrating, and the first retention
-	// run of the statistics database at start (design 0006 D5 step 5).
+	// run of the statistics database at start (design 0006 D5 step 6).
 	statsOpenTimeout = 10 * time.Second
 	// statsFlushTimeout bounds the statistics flush when serve ends
 	// without a shutdown, as after a failed start; a shutdown flushes

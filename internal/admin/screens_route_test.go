@@ -20,7 +20,8 @@ import (
 // refreshing while the dialog is open; Route a host as pages without
 // the script; and the overview's Forwards table and the domains page's
 // Forward select (A14 of design 0005, TASK-0065), with and without the
-// script, whose form filters by forward.
+// script, whose form filters by forward, and beside the Interface and
+// Forward selects the From and To dates on one row (OI-0006 BJ-R2).
 //
 // It starts a browser, so T0 and T1 skip it; scripts/admin-check runs it
 // with CUTTLE_ADMIN_CHROME=1, and CUTTLE_ADMIN_CHROME_OUT names a
@@ -244,6 +245,25 @@ func TestAdminScreensRoute(t *testing.T) {
 		}
 		if got := s.text(".page-head"); !strings.Contains(got, "Accepted by forward rdg only. Show all traffic") {
 			t.Errorf("forward filter%s: %q", sfx, got)
+		}
+		// With the Interface and Forward selects, the From and To dates
+		// still share a row (OI-0006 BJ-R2).
+		var dates struct {
+			Selects int     `json:"selects"`
+			FromTop float64 `json:"fromTop"`
+			ToTop   float64 `json:"toTop"`
+			FromEnd float64 `json:"fromEnd"`
+			ToStart float64 `json:"toStart"`
+			FormEnd float64 `json:"formEnd"`
+			ToEnd   float64 `json:"toEnd"`
+		}
+		s.eval(`(() => { const f = document.getElementById("f-from").closest(".field").getBoundingClientRect();
+			const t = document.getElementById("f-to").closest(".field").getBoundingClientRect();
+			const form = document.querySelector("form.filters").getBoundingClientRect();
+			return {selects: document.querySelectorAll("#f-interface, #f-forward").length, fromTop: f.top, toTop: t.top,
+				fromEnd: f.right, toStart: t.left, formEnd: form.right, toEnd: t.right}; })()`, &dates)
+		if dates.Selects != 2 || dates.FromTop != dates.ToTop || dates.FromEnd > dates.ToStart || dates.ToEnd > dates.FormEnd {
+			t.Errorf("date pair%s: %+v", sfx, dates)
 		}
 		s.check("domains-forward"+sfx, "Domains")
 	}

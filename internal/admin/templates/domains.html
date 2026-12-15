@@ -17,8 +17,8 @@
 <div class="field"><label for="f-source">Source</label><select class="input" id="f-source" name="source">{{range .Source}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
 {{if interfaceSelection}}<div class="field"><label for="f-interface">Interface</label><select class="input" id="f-interface" name="interface">{{range .Interface}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
 {{end}}{{with .Forwards}}<div class="field"><label for="f-forward">Forward</label><select class="input" id="f-forward" name="forward">{{range .}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
-{{end}}<div class="field date"><label for="f-from">From</label><input class="input" type="date" id="f-from" name="from" value="{{.Window.FromDate}}" aria-describedby="f-dates-h"></div>
-<div class="field date"><label for="f-to">To</label><input class="input" type="date" id="f-to" name="to" value="{{.Window.ToDate}}" aria-describedby="f-dates-h"></div>
+{{end}}<div class="dates" role="group" aria-label="Date range"><div class="field date"><label for="f-from">From</label><input class="input" type="date" id="f-from" name="from" value="{{.Window.FromDate}}" aria-describedby="f-dates-h"></div>
+<div class="field date"><label for="f-to">To</label><input class="input" type="date" id="f-to" name="to" value="{{.Window.ToDate}}" aria-describedby="f-dates-h"></div></div>
 {{if .Window.Preset}}<input type="hidden" name="window" value="{{.Window.Preset}}">
 {{end}}<div class="go"><button class="btn primary" type="submit">Show</button></div>
 <p class="hint" id="f-dates-h">Dates are local and inclusive, and replace the window; clear both to return to the last 24 hours.</p>

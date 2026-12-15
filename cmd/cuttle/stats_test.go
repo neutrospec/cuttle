@@ -203,3 +203,92 @@ func TestStatsUnavailable(t *testing.T) {
 		})
 	}
 }
+
+// statsV2 is the statistics table of schema version 2, which 0.5.0 and
+// 0.5.1 write (design 0013 D13).
+const statsV2 = `CREATE TABLE host_hour (
+  bucket        INTEGER NOT NULL,
+  host          TEXT    NOT NULL,
+  action        TEXT    NOT NULL CHECK (action IN ('direct', 'upstream', 'block', 'rd-gateway')),
+  upstream      TEXT    NOT NULL DEFAULT '',
+  rule          TEXT    NOT NULL,
+  source        TEXT    NOT NULL CHECK (source IN ('local', 'remote')),
+  interface     TEXT    NOT NULL DEFAULT '',
+  connects      INTEGER NOT NULL DEFAULT 0,
+  http_requests INTEGER NOT NULL DEFAULT 0,
+  failures      INTEGER NOT NULL DEFAULT 0,
+  bytes_up      INTEGER NOT NULL DEFAULT 0,
+  bytes_down    INTEGER NOT NULL DEFAULT 0,
+  first_seen    INTEGER NOT NULL,
+  last_seen     INTEGER NOT NULL,
+  PRIMARY KEY (bucket, host, action, upstream, rule, source, interface)
+) STRICT, WITHOUT ROWID`
+
+// TestServeRunningLeavesStats checks the start order of design 0006 D5
+// (OI-0006 BD-R1): a serve that finds another instance on the control
+// socket exits with status 1 before it opens the statistics, so the
+// version 2 database of the running instance keeps its user_version and
+// every byte, and no listener is bound.
+func TestServeRunningLeavesStats(t *testing.T) {
+	lookup, vars := tempEnv(t)
+	dir := filepath.Join(vars["XDG_CONFIG_HOME"], "cuttle")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(serveConfig([]string{"127.0.0.1:18080"}, "")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := prepareServe(lookup, "", io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+
+	path := s.paths.Stats.Path
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	for _, q := range []string{"PRAGMA auto_vacuum = INCREMENTAL", "PRAGMA journal_mode = WAL", statsV2, "PRAGMA user_version = 2",
+		`INSERT INTO host_hour VALUES (3600, 'a.example', 'direct', '', 'default', 'local', '', 3, 1, 0, 10, 200, 3601, 3900)`} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	db.Close()
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	startFakeInstance(t, s.paths.Control.Path)
+	var bound []string
+	listen := func(network, address string) (net.Listener, error) {
+		bound = append(bound, address)
+		return net.Listen(network, "127.0.0.1:0")
+	}
+	var stderr bytes.Buffer
+	if code := s.run(&stderr, listen, make(chan os.Signal)); code != exitFailure ||
+		!strings.Contains(stderr.String(), "another cuttle instance is running") {
+		t.Fatalf("serve beside a running instance: exit %d %q", code, stderr.String())
+	}
+	if len(bound) != 0 {
+		t.Errorf("bound %v beside a running instance", bound)
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+		t.Errorf("the running instance's statistics database changed (%v)", err)
+	}
+	db, err = sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var v int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&v); err != nil || v != 2 {
+		t.Errorf("user_version %d (%v), want 2", v, err)
+	}
+}

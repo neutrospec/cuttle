@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -145,7 +146,14 @@ const readerConns = 2
 // sets the per-connection PRAGMAs, and creates or checks the schema. A
 // database with a newer user_version gives ErrNewerSchema and is left
 // untouched.
-func OpenStore(ctx context.Context, path string) (*Store, error) {
+func OpenStore(ctx context.Context, path string) (*Store, error) { return openStore(ctx, path, nil) }
+
+// openStore is OpenStore with the logger that receives the warning of a
+// failed checkpoint after a migration; nil discards it.
+func openStore(ctx context.Context, path string, log *slog.Logger) (*Store, error) {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
 	if err := sysx.MkdirAllPrivate(filepath.Dir(path)); err != nil {
 		return nil, err
 	}
@@ -157,9 +165,21 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{db: db, path: path}
-	if err := migrate(ctx, db, SchemaVersion); err != nil {
+	migrated, err := migrate(ctx, db, SchemaVersion)
+	if err != nil {
 		db.Close()
 		return nil, err
+	}
+	// A migration rebuilds the table, so the WAL has grown to about the
+	// table's size; SQLite checkpoints it into the database file but keeps
+	// the file at that size until the last connection closes, which is
+	// when cuttle stops. Truncating it returns the space at once. A
+	// failure costs only that space (design 0005 D2).
+	if migrated {
+		if err := truncateWAL(ctx, db); err != nil {
+			log.Warn("statistics WAL not truncated after the migration; it shrinks when cuttle stops",
+				"path", path+"-wal", "error", err.Error())
+		}
 	}
 	// The reader opens after the migration, so it never creates the file
 	// or the schema.
@@ -252,77 +272,161 @@ func dirWarningFor(p sysx.Platform, path string, check func(string, sysx.Rule) (
 	return ""
 }
 
-// migrate creates the schema in a new database, migrates an older one to
-// version known in one transaction that keeps every row, and refuses a
-// newer one, which it leaves untouched (design 0005 D2). known is the
-// version this binary writes, SchemaVersion outside tests. WAL and
-// incremental auto-vacuum persist in the file and are set when it is
-// created, auto-vacuum before the first table.
-func migrate(ctx context.Context, db *sql.DB, known int) error {
+// migrateHook, when a test sets it, runs in migrate after the version
+// read that comes before the transaction and before the transaction
+// begins: the moment at which another process can take the write lock
+// first and migrate the database (OI-0006 BJ-R1).
+var migrateHook func()
+
+// rowQuerier is a database or a transaction.
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// userVersion returns the database's user_version.
+func userVersion(ctx context.Context, q rowQuerier) (int, error) {
 	var v int
-	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
-		return fmt.Errorf("read schema version: %w", err)
+	if err := q.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
+		return 0, fmt.Errorf("read schema version: %w", err)
 	}
-	switch {
-	case v > known:
-		return fmt.Errorf("%w: version %d, this binary knows %d", ErrNewerSchema, v, known)
-	case v == known:
-		return nil
-	case v > 0:
-		return upgrade(ctx, db, v, known)
-	}
+	return v, nil
+}
+
+// noTables fails unless the database has no tables: a database without a
+// schema version gets one only while it is empty.
+func noTables(ctx context.Context, q rowQuerier) error {
 	var tables int
-	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema").Scan(&tables); err != nil {
+	if err := q.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema").Scan(&tables); err != nil {
 		return fmt.Errorf("read schema: %w", err)
 	}
 	if tables != 0 {
 		return errors.New("statistics database has tables but no schema version")
 	}
-	if _, err := db.ExecContext(ctx, "PRAGMA auto_vacuum = INCREMENTAL"); err != nil {
-		return fmt.Errorf("set auto_vacuum: %w", err)
+	return nil
+}
+
+// newerSchema is the error for a database of version v, newer than the
+// version known that this binary writes.
+func newerSchema(v, known int) error {
+	return fmt.Errorf("%w: version %d, this binary knows %d", ErrNewerSchema, v, known)
+}
+
+// schemaChange names the change from version v to version known in the
+// errors of migrate.
+func schemaChange(v, known int) string {
+	if v == 0 {
+		return fmt.Sprintf("create the statistics schema version %d", known)
 	}
-	var mode string
-	if err := db.QueryRowContext(ctx, "PRAGMA journal_mode = WAL").Scan(&mode); err != nil {
-		return fmt.Errorf("set journal_mode: %w", err)
+	return fmt.Sprintf("migrate the statistics schema from version %d to %d", v, known)
+}
+
+// migrate creates the schema in a new database, migrates an older one to
+// version known in one transaction that keeps every row, and refuses a
+// newer one, which it leaves untouched (design 0005 D2). known is the
+// version this binary writes, SchemaVersion outside tests. It reports
+// whether it migrated an older schema, which rebuilt the table. WAL and
+// incremental auto-vacuum persist in the file and are set when it is
+// created, auto-vacuum before the first table.
+//
+// The version read before the transaction only spares a current database
+// the write lock. The transaction, BEGIN IMMEDIATE, takes the write lock
+// and reads the version again, and that version decides: another process
+// may have created or migrated the schema while this one waited for the
+// lock, and a step run on a table of another version would rebuild it
+// wrongly and could set the version back (OI-0006 BJ-R1).
+func migrate(ctx context.Context, db *sql.DB, known int) (bool, error) {
+	seen, err := userVersion(ctx, db)
+	if err != nil {
+		return false, err
 	}
-	if mode != "wal" {
-		return fmt.Errorf("journal_mode is %q, not wal", mode)
+	switch {
+	case seen > known:
+		return false, newerSchema(seen, known)
+	case seen == known:
+		return false, nil
+	case seen == 0:
+		if err := noTables(ctx, db); err != nil {
+			return false, err
+		}
+		// Outside the transaction: SQLite does not change the journal
+		// mode inside one.
+		if _, err := db.ExecContext(ctx, "PRAGMA auto_vacuum = INCREMENTAL"); err != nil {
+			return false, fmt.Errorf("set auto_vacuum: %w", err)
+		}
+		var mode string
+		if err := db.QueryRowContext(ctx, "PRAGMA journal_mode = WAL").Scan(&mode); err != nil {
+			return false, fmt.Errorf("set journal_mode: %w", err)
+		}
+		if mode != "wal" {
+			return false, fmt.Errorf("journal_mode is %q, not wal", mode)
+		}
+	}
+	if migrateHook != nil {
+		migrateHook()
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return false, fmt.Errorf("%s: %w", schemaChange(seen, known), err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, createTable); err != nil {
-		return fmt.Errorf("create table: %w", err)
+	v, err := userVersion(ctx, tx)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", schemaChange(seen, known), err)
+	}
+	switch {
+	case v > known:
+		return false, newerSchema(v, known)
+	case v == known:
+		return false, nil
+	case v == 0:
+		if err := noTables(ctx, tx); err != nil {
+			return false, err
+		}
+		if _, err := tx.ExecContext(ctx, createTable); err != nil {
+			return false, fmt.Errorf("create table: %w", err)
+		}
+	default:
+		if err := upgrade(ctx, tx, v, known); err != nil {
+			return false, err
+		}
 	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", known)); err != nil {
-		return err
+		return false, fmt.Errorf("%s: %w", schemaChange(v, known), err)
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("%s: %w", schemaChange(v, known), err)
+	}
+	return v != 0, nil
 }
 
-// upgrade runs the migrations from version from to version to in one
-// transaction, which sets user_version last, so that a failure leaves the
-// database as it was (design 0005 D2).
-func upgrade(ctx context.Context, db *sql.DB, from, to int) error {
+// upgrade runs the migrations from version from to version to in the
+// transaction tx of migrate, which sets user_version after them, so that
+// a failure leaves the database as it was (design 0005 D2).
+func upgrade(ctx context.Context, tx *sql.Tx, from, to int) error {
 	if to-1 > len(migrations) {
 		return fmt.Errorf("no migration of the statistics schema to version %d", to)
 	}
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 	for v := from; v < to; v++ {
 		if _, err := tx.ExecContext(ctx, migrations[v-1]); err != nil {
 			return fmt.Errorf("migrate the statistics schema from version %d to %d: %w", v, v+1, err)
 		}
 	}
-	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", to)); err != nil {
+	return nil
+}
+
+// truncateWAL checkpoints the whole WAL into the database file and
+// truncates the WAL to zero bytes (design 0005 D2). A checkpoint that
+// readers or writers of another process keep from completing within the
+// busy timeout is an error.
+func truncateWAL(ctx context.Context, db *sql.DB) error {
+	var busy, frames, done int
+	if err := db.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &frames, &done); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if busy != 0 {
+		return fmt.Errorf("checkpoint blocked after %d of %d frames", done, frames)
+	}
+	return nil
 }
 
 // Path returns the database path.

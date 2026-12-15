@@ -290,8 +290,9 @@ The overview shows where traffic went over the last hour, 24 hours,
 route, totals per interface and per forward, upstream and interface
 states, and a configuration summary. The domains table filters by route,
 rule, source, interface, and forward, and the Live page lists open
-tunnels, forwards, and channels. "Route…" beside a host sends it direct, through an upstream, or
-to block, with a new rule or by adding it to an existing one.
+tunnels, forwards, and channels. "Route…" beside a host sends it direct,
+through an upstream, or to block, with a new rule or by adding it to an
+existing one.
 
 The settings pages edit rules, with Test a URL; upstreams with their live
 state; interfaces, picked from those this Mac detects; forwards and the

@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // schemaV1 is the host_hour table that schema version 1 created (design
@@ -400,7 +401,7 @@ func TestStoreMigrationAtomic(t *testing.T) {
 				t.Fatal(err)
 			}
 			before, _, _ := schemaOf(t, db)
-			if err := migrate(ctx, db, 3); err == nil || !strings.Contains(err.Error(), c.step) {
+			if _, err := migrate(ctx, db, 3); err == nil || !strings.Contains(err.Error(), c.step) {
 				t.Fatalf("migration with %q in the way: %v", c.block, err)
 			}
 			text, v, n := schemaOf(t, db)
@@ -417,7 +418,7 @@ func TestStoreMigrationAtomic(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "stats.db")
 		writeV1(t, path)
 		db := openRaw(t, path)
-		if err := migrate(ctx, db, 2); err != nil {
+		if _, err := migrate(ctx, db, 2); err != nil {
 			t.Fatal(err)
 		}
 		cols := columns(t, db)
@@ -457,7 +458,7 @@ func newerThan(t *testing.T, known int) {
 		t.Fatal(err)
 	}
 	db := openRaw(t, path)
-	err = migrate(ctx, db, known)
+	_, err = migrate(ctx, db, known)
 	if want := fmt.Sprintf("version 3, this binary knows %d", known); !errors.Is(err, ErrNewerSchema) || !strings.Contains(err.Error(), want) {
 		t.Errorf("version %d rules on a version 3 database: %v", known, err)
 	}
@@ -474,6 +475,128 @@ func TestStoreNewerThanVersion1(t *testing.T) { newerThan(t, 1) }
 // TestStoreNewerThanVersion2 checks S10 for a binary of schema version 2
 // (0.5.0 and 0.5.1).
 func TestStoreNewerThanVersion2(t *testing.T) { newerThan(t, 2) }
+
+// TestStoreMigrationRace replays the interleaving of OI-0006 BJ-R1 with
+// migrateHook: an opener reads version 1 before its transaction, and
+// before it takes the write lock another opener migrates the database to
+// version 3 and writes a forward's row. The first opener then decides
+// from the version it reads inside its transaction: a binary of version
+// 3 does nothing, and a binary of version 2 refuses the database with
+// ErrNewerSchema. Neither runs a step on the version 3 table, so the
+// version, the table, and the forward's row stay.
+func TestStoreMigrationRace(t *testing.T) {
+	ctx := context.Background()
+	fwd := Row{Bucket: 3600, RowKey: RowKey{Host: "pc1.internal.example", Action: "upstream", Upstream: "gateway", Rule: "restricted",
+		Source: "local", Forward: "rdp-pc1"}, Counts: Counts{Connects: 1, BytesUp: 100, BytesDown: 1000, FirstSeen: 3700, LastSeen: 3700}}
+	want := append(append([]Row{}, v1Rows[:2]...), fwd, v1Rows[2])
+	for _, c := range []struct {
+		name  string
+		known int
+	}{{"version 3", 3}, {"version 2", 2}} {
+		t.Run(c.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "stats.db")
+			writeV1(t, path)
+			db, err := openDB(path, 1, "_txlock", "immediate")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { db.Close() })
+			var other bool
+			migrateHook = func() {
+				// The other opener's own migrate passes here too.
+				migrateHook = nil
+				other = true
+				s, err := OpenStore(ctx, path)
+				if err != nil {
+					t.Fatalf("the other opener: %v", err)
+				}
+				defer s.Close()
+				if err := s.Write(ctx, []Row{fwd}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Cleanup(func() { migrateHook = nil })
+			migrated, err := migrate(ctx, db, c.known)
+			if !other {
+				t.Fatal("the hook did not run")
+			}
+			switch {
+			case c.known == 3 && (err != nil || migrated):
+				t.Errorf("version 3 after the other opener: migrated %v, %v", migrated, err)
+			case c.known == 2 && (!errors.Is(err, ErrNewerSchema) || !strings.Contains(err.Error(), "version 3, this binary knows 2")):
+				t.Errorf("version 2 after the other opener: migrated %v, %v", migrated, err)
+			}
+			checkV3(t, db)
+			s, err := OpenStore(ctx, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if rows, err := s.Rows(ctx); err != nil || !reflect.DeepEqual(rows, want) {
+				t.Errorf("rows %v:\n got %+v\nwant %+v", err, rows, want)
+			}
+		})
+	}
+}
+
+// TestStoreMigrationLocked checks OI-0006 BJ-R4: while another connection
+// holds the write lock, the migration of a version 2 database runs out of
+// its time at the start of its transaction with an error that names the
+// migration, and leaves the database at version 2.
+func TestStoreMigrationLocked(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stats.db")
+	writeV2(t, path)
+	holder := openRaw(t, path)
+	c, err := holder.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ExecContext(context.Background(), "BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	db, err := openDB(path, 1, "_txlock", "immediate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if _, err := migrate(ctx, db, 3); err == nil || !strings.HasPrefix(err.Error(), "migrate the statistics schema from version 2 to 3: ") {
+		t.Errorf("migration under another writer's lock: %v", err)
+	}
+	if _, err := c.ExecContext(context.Background(), "ROLLBACK"); err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	if v := pragma(t, db, "user_version"); v != "2" {
+		t.Errorf("user_version %s after the failed migration", v)
+	}
+}
+
+// TestStoreMigrationWAL checks OI-0006 BJ-R3 (design 0005 D2): the step
+// from version 2 to 3 rebuilds a table of 20,000 rows, which grows the
+// WAL to about the table's size, and OpenStore then truncates it, so the
+// -wal file is empty while the store is open.
+func TestStoreMigrationWAL(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "stats.db")
+	buildV2(t, path, 20000)
+	s, err := OpenStore(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if v := pragma(t, s.db, "user_version"); v != "3" {
+		t.Fatalf("user_version %s after OpenStore", v)
+	}
+	fi, err := os.Stat(path + "-wal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Size() != 0 {
+		t.Errorf("the -wal file has %d bytes after the migration, want 0", fi.Size())
+	}
+}
 
 // buildV2 creates a version 2 database at path with n rows as D3's
 // figures have them: 1,000 hosts an hour, each with an 8-byte interface
