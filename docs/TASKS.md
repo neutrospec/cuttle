@@ -44,21 +44,28 @@ A closed task becomes one line under Closed:
 ### TASK-0065 — Statistics per forward
 
 - Milestone: none (follow-up to M6, design 0013 D13 and D14)
-- Status: implement
+- Status: review
 - Iteration: 1/3
 - Workers: designer, `t3/statistics-per-forward` (`ddfb933`, landed as
-  `22bf1c9`); implementer, branch from the commit after this entry
+  `22bf1c9`); implementer, `t3/statistics-per-forward-1` from `836c260`;
+  a fresh reviewer
 - Base: `f3660bc` for the design
 - Design: 0005 D1, D2, D4, D9, S8–S14, A11–A14 and 0013 D13, D14
   amended; the user approved the updated 0013 prototype on 2026-12-15
   and chose the recommended answers: the Forwards page shows only the
   forward's own numbers, the overview lists idle forwards with zeros,
   and the domains page gets the forward filter
-- Candidate: none
-- Evidence: none
-- Findings: none
-- Next action: implementer — build statistics per forward to the
-  amended designs, with S8–S13 and A11–A13 tests and the named docs
+- Candidate: `baa3cd4`, tree `fbd6381`
+- Evidence: the implementer's report on tree `fbd6381`: `sh scripts/gate
+  t0`, `sh scripts/gate t1`, and `sh scripts/admin-check` exit 0; S14
+  `BenchmarkStoreMigration` with `-benchtime 1x` took 1.34 s for 720,000
+  rows and 3.15 s for 2,160,000 rows, under the 5 s limit; mutation
+  proofs of the forward key, its fold, the filter check, the totals
+  query, the removed-row rule, and the migration's empty value
+- Findings: none yet; the implementer notes that removing `HostTotals`
+  makes OI-0006 BF-R1 moot
+- Next action: reviewer — review `baa3cd4` against 0005 and 0013 as
+  amended by TASK-0065
 
 ### TASK-0060 — Publish v0.5.1
 
