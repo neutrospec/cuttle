@@ -64,17 +64,19 @@ A closed task becomes one line under Closed:
 ### TASK-0068 — Remote scan with outside pull requests
 
 - Milestone: none (OI-0009)
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: infra, branch from the commit after this entry
-- Base: the commit after this entry
-- Candidate: none
-- Evidence: none
-- Findings: none
-- Next action: infra — let `scripts/publish-scan` scan the contents and
-  messages of `refs/pull/*` while leaving those refs and their commits'
-  identities out of the ref and identity checks, per the OI-0009
-  decision
+- Workers: infra, `t3/publish-scan-pull-refs` from `141f748`; a fresh
+  reviewer
+- Base: `141f748`
+- Candidate: `362b2df`, tree `e460b01`
+- Evidence: the infra report on tree `e460b01`: `sh scripts/gate t0`
+  and `sh scripts/gate t1` exit 0; `TestPublishScan` (13 subtests)
+  runs in both; mutation proofs of the pull refs' content scan, the
+  identity exclusion, the tag walk, and the ref pattern
+- Findings: none yet; OI-0004 rule 5 needs the amended scan text at
+  landing, and X-R4 in OI-0006 is settled by the change
+- Next action: reviewer — review `362b2df`
 
 ### TASK-0067 — Publish v0.6.0
 
@@ -117,8 +119,15 @@ A closed task becomes one line under Closed:
   gone, and the pull request is closed with a comment naming those
   commits
 - Findings: none
-- Next action: user — approve dispatching `install-check.yml` for
-  0.6.0 and upgrading both Macs
+- Machines: with the user's approval both instances took 0.6.0 from
+  the `arm64_tahoe` bottle, after their files and statistics databases
+  were kept beside them as `*.pre-060`; `cuttle check` passed on both,
+  both services restarted, and each statistics database moved to
+  version 3 with every row kept and no warning; through the edge, the
+  proxy setup and the forward setup both reached the gateway instance's
+  RD Gateway (`401` to `RDG_OUT_DATA`)
+- Next action: orchestrator — check `install-check.yml` run
+  49462386127, dispatched with the user's approval
 
 ### TASK-0060 — Publish v0.5.1
 
