@@ -41,27 +41,8 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0070 — Windows releases published before the outside tester's check
-
-- Milestone: M5 (the close criterion)
-- Status: review
-- Iteration: 1/3
-- Workers: designer, branch `t3/windows-release-timing`; reviewer
-- Base: `c56f2c9` (`Open TASK-0070`)
-- Candidate: `4ab69aa`, tree `c5ce38a`
-- Evidence: docs only, `gates: none @ c5ce38a`; `git diff --check`
-  exits 0, and the producer's link check finds 0 broken among 434
-  relative links and anchors in the changed files. The release
-  procedure in designs 0011 and 0006 is renumbered: publish is step 4,
-  the published check step 5, the tester step 6
-- Findings: none yet
-- Context: on 2026-12-15 the user had the five Windows drafts, 0.3.0
-  to 0.6.0, published without waiting for the outside tester's Part A
-  ("테스트 없이 그냥 공개해. github 에.", "publish them on GitHub
-  without the test"); the tester still runs Part A, on published zips.
-  The guides, AGENTS.md, the roadmap, and designs 0011 (D13, D15, H19)
-  and 0006 still say a release waits for Part A
-- Next action: reviewer — review `4ab69aa` against the decision
+None. The outside tester's Part A (M5) and the `mstsc` check RD2
+(M6) are tracked in the [roadmap](ROADMAP.md).
 
 ## Closed
 
@@ -79,6 +60,12 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0070 — Windows releases published before the outside tester's
+  check — landed `6e64ee3` (cherry-picked from `4ab69aa`), gates: none @
+  `c5ce38a`, the reviewed tree; the landed tree differs from it only in
+  `docs/TASKS.md`; the review approved with nits BO-R1, BO-R3, and BO-R4
+  (OI-0006) and BO-R2, the old step numbers in the settled AG-R3 and
+  AQ-R3, which stay as dated history; iteration 1 of 3
 - TASK-0067 — Publish v0.6.0 — landed: `main` (`f3ac665`) and `v0.6.0`
   (`b51f88b`), tap `f22ba64` and `411dfe8`, gates: none @ `d6b89f7`; Windows
   draft release 482655011 published on 2026-12-15 with the user's approval,

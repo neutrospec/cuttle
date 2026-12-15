@@ -1488,11 +1488,24 @@ Move resolved items to Closed with their resolving commit or evidence.
     names "the Go version that built it", which the tester cannot know;
     let the brief or the checklist name the tag's `pinnedGo`. The asset
     check's step 3 already checks the build info.
+  - BO-R1 (from the TASK-0070 review, nit, implementation): the header
+    of `scripts/release-asset-check` (line 15) still calls the
+    `--published` `SHA256SUMS` the one "the tester's hashes matched";
+    since TASK-0070 the tester runs after the published check. Reword
+    it in the next task that touches the script.
+  - BO-R3 (from the TASK-0070 review, nit, docs): partial rewraps left
+    short lines in AGENTS.md ("Checkout and landing", a line holding
+    only "when") and in design 0011 (the status line and the D13
+    decision text). Rewrap them the next time the files change.
+  - BO-R4 (from the TASK-0070 review, nit, docs): under Install in
+    `docs/WINDOWS.md`, "Build the zips from the tag" still comes before
+    "Download and check", although downloading is now the main path;
+    swap them at the next guide change.
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2, Q-R3, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
   AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BC-R1, BF-R2–BF-R5, BG-R1–BG-R6, BH-R1, BI-R1, BI-R3,
-  BK-R1–BK-R3, BN-R1, and BN-R4) in the
+  BK-R1–BK-R3, BN-R1, BN-R4, BO-R1, BO-R3, and BO-R4) in the
   briefs of the stages they affect; the producer closes each item with
   the commit that settles it. TASK-0066 settled BD-R1–BD-R3, BD-R5,
   BJ-R1–BJ-R5, and Q-R4. TASK-0065 settled BF-R1. TASK-0063 settled BI-R4, the
