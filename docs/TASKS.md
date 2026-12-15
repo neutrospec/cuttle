@@ -41,6 +41,26 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0069 — Release toolchain that survives a local Go update
+
+- Milestone: none
+- Status: blocked — starts after TASK-0067 closes (user, 2026-12-15)
+- Iteration: 0/3
+- Workers: none yet
+- Base: none yet
+- Scope: a Homebrew update moved the local Go to 1.27.5 and stopped
+  `scripts/release-asset-check` for v0.6.0, which needs the pinned
+  go1.27.4 (LESSONS 2026-12-15). The user approved two changes: the
+  release preparation moves `pinnedGo` to the latest patch of its
+  minor version, and the asset check and the binary scan fetch the
+  pinned toolchain themselves through the go command, with its
+  checksum verification, instead of requiring it first on `PATH`
+- Candidate: none
+- Evidence: none
+- Findings: none
+- Next action: orchestrator — when TASK-0067 closes, brief infra with
+  the scope above (design 0011 D13 and the release procedure)
+
 ### TASK-0068 — Remote scan with outside pull requests
 
 - Milestone: none (OI-0009)
