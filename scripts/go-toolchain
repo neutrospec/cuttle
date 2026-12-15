@@ -1,0 +1,104 @@
+#!/bin/sh
+# Prints the bin directory of exactly the Go toolchain given, for the
+# release checks of design 0011 D13 (Toolchain): scripts/release-asset-check
+# and scripts/binary-scan.
+#
+#   sh scripts/go-toolchain goX.Y.Z
+#
+# When the go first on PATH is goX.Y.Z, the directory is the bin directory
+# of its GOROOT, and nothing is fetched. Otherwise the go command fetches
+# goX.Y.Z itself: GOTOOLCHAIN=goX.Y.Z go env GOROOT downloads the module
+# golang.org/toolchain@v0.0.1-goX.Y.Z.<os>-<arch> through GOPROXY into the
+# module cache, verifies it against the checksum database, and prints its
+# directory. Nothing is installed anywhere else.
+#
+# The script refuses to fetch when the go settings, from the environment
+# or the go env file, would skip that verification or allow a fetch
+# without HTTPS: GOSUMDB=off, or GOPRIVATE, GONOSUMDB, or GOINSECURE
+# covering golang.org/toolchain. It names the setting, never its value,
+# which may hold private module paths. It also refuses a toolchain that
+# the go command took from a goX.Y.Z command on PATH, which the go command
+# prefers to a download, because nothing has verified that one.
+#
+# The caller puts the directory first on PATH, unsets GOROOT, and runs go
+# with GOTOOLCHAIN=local. The tests put a fake go first on PATH that
+# answers go env GOVERSION and the fetch (scripts/gotoolchain_test.go);
+# the script has no other test hook.
+#
+# Exit status: 0 with the directory on stdout; 2 for a usage error, a
+# refusal, or a failing command, with the reason on stderr.
+set -eu
+
+export LC_ALL=C GOWORK=off
+# The go command finds its own GOROOT; one from the caller would pair a
+# toolchain with another's standard library.
+unset GOROOT
+die() {
+	echo "go-toolchain: $*" >&2
+	exit 2
+}
+[ "$#" -eq 1 ] || die "usage: sh scripts/go-toolchain goX.Y.Z"
+want=$1
+expr "x$want" : 'xgo[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$' >/dev/null || die "not a Go release goX.Y.Z: $want"
+command -v go >/dev/null || die "no go on PATH"
+# No go.mod or go.work selects a toolchain or changes go env here.
+cd / || die "cannot change to /"
+
+# genv NAME: the value of the go setting NAME for the go on PATH. Call it
+# only in an assignment of its own, whose status set -e checks.
+genv() {
+	GOTOOLCHAIN=local go env "$1" || die "go env $1 failed"
+}
+# covers PATTERNS: whether the comma-separated module path patterns match
+# golang.org/toolchain, as the go command's module.MatchPrefixPatterns
+# does: a pattern with N slashes, after one trailing slash is dropped,
+# matches the first N+1 elements of the path. A pattern with a bracket or
+# a backslash, whose meaning differs between sh and Go, counts as a match.
+covers() {
+	rest=$1,
+	while [ -n "$rest" ]; do
+		g=${rest%%,*} rest=${rest#*,}
+		g=${g%/}
+		case $g in
+		'' | */*/*) continue ;;
+		*/*) p=golang.org/toolchain ;;
+		*) p=golang.org ;;
+		esac
+		case $g in *'['* | *\\*) return 0 ;; esac
+		# shellcheck disable=SC2254 # $g is a pattern
+		case $p in $g) return 0 ;; esac
+	done
+	return 1
+}
+# physical DIR: DIR with every symbolic link resolved.
+physical() {
+	(cd "$1" 2>/dev/null && pwd -P)
+}
+
+have=$(genv GOVERSION)
+if [ "$have" = "$want" ]; then
+	root=$(genv GOROOT)
+else
+	sumdb=$(genv GOSUMDB)
+	[ "$sumdb" != off ] || die "go is $have; refusing to fetch $want without checksum verification: GOSUMDB is off"
+	for name in GOPRIVATE GONOSUMDB GOINSECURE; do
+		v=$(genv "$name")
+		if covers "$v"; then
+			if [ "$name" = GOINSECURE ]; then
+				die "go is $have; refusing to fetch $want without HTTPS: GOINSECURE covers golang.org/toolchain"
+			fi
+			die "go is $have; refusing to fetch $want without checksum verification: $name covers golang.org/toolchain"
+		fi
+	done
+	modcache=$(genv GOMODCACHE)
+	goos=$(genv GOHOSTOS)
+	goarch=$(genv GOHOSTARCH)
+	root=$(GOTOOLCHAIN=$want go env GOROOT) || die "go is $have, and the go command could not fetch $want"
+	fetched=$(physical "$modcache/golang.org/toolchain@v0.0.1-$want.$goos-$goarch") || fetched=''
+	got=$(physical "$root") || die "the GOROOT of $want is not a directory"
+	[ -n "$fetched" ] && [ "$got" = "$fetched" ] ||
+		die "GOTOOLCHAIN=$want ran a $want command from PATH, not a toolchain fetched into the module cache"
+fi
+v=$(GOTOOLCHAIN=local "$root/bin/go" env GOVERSION) || die "the go command of $want does not run"
+[ "$v" = "$want" ] || die "the go command of $want reports $v"
+printf '%s\n' "$root/bin"

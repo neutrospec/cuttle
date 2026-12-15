@@ -60,6 +60,15 @@ func setting(bi *debug.BuildInfo, key, value string) *debug.BuildInfo {
 	return bi
 }
 
+// TestPinnedGo checks that pinnedGo has the form goX.Y.Z, which the
+// workflows and scripts/release-asset-check read from its line
+// (TestWorkflowsReadThePin reads it as they do).
+func TestPinnedGo(t *testing.T) {
+	if !goVersionRE.MatchString(pinnedGo) {
+		t.Errorf("pinnedGo %q is not a Go release goX.Y.Z", pinnedGo)
+	}
+}
+
 // TestCheckBuildInfo checks each build setting that verify requires
 // (design 0011 D13, H16) on build information written by hand.
 func TestCheckBuildInfo(t *testing.T) {
@@ -357,6 +366,25 @@ func TestReleaseVerify(t *testing.T) {
 	refuse("verify with another pinned Go", verifyBinary(amd, expect{tag: "v1.2.3", commit: commit, arch: "amd64", goVersion: "go0.0.1"}),
 		"not go0.0.1")
 	refuse("verify of a file that is not a Go binary", verifyBinary(filepath.Join(x, "amd64", "LICENSE"), e), "has no Go build information")
+
+	// The verify command takes the toolchain that the binary's tag pins
+	// with -go, which scripts/release-asset-check reads from the tag.
+	for _, c := range []struct {
+		goVersion string
+		code      int
+		out       string // in stdout or stderr
+	}{
+		{goVersion, 0, "verified " + amd + ": v1.2.3, " + commit + ", windows/amd64, " + goVersion + ", no local path\n"},
+		{"go0.0.1", 1, "built with " + goVersion + ", not go0.0.1"},
+		{strings.TrimPrefix(goVersion, "go"), 2, "-go must be a Go release goX.Y.Z"},
+		{goVersion + "rc1", 2, "-go must be a Go release goX.Y.Z"},
+	} {
+		var stdout, stderr bytes.Buffer
+		code := run([]string{"verify", "-ref", "v1.2.3", "-commit", commit, "-go", c.goVersion, "-arch", "amd64", amd}, &stdout, &stderr)
+		if code != c.code || !strings.Contains(stdout.String()+stderr.String(), c.out) {
+			t.Errorf("verify -go %s: exit %d, want %d with %q\nstdout: %s\nstderr: %s", c.goVersion, code, c.code, c.out, &stdout, &stderr)
+		}
+	}
 
 	// A build before the tag carries a pseudo-version.
 	f.git(clone, "tag", "-d", "v1.2.3")

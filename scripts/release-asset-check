@@ -21,20 +21,22 @@
 # of origin, which covers cuttle's own strings (AGENTS.md). Then:
 #
 #   1. the tag on origin is the tag here, and its commit is an ancestor of
-#      origin's main; exactly one release has the tag, a draft (or with
-#      --published a published, immutable release) titled "cuttle X.Y.Z"
-#      with exactly the two zips and SHA256SUMS, which are downloaded
+#      origin's main; the toolchain is the one that tools/release pins at
+#      the tag (pinnedGo), from scripts/go-toolchain; exactly one release
+#      has the tag, a draft (or with --published a published, immutable
+#      release) titled "cuttle X.Y.Z" with exactly the two zips and
+#      SHA256SUMS, which are downloaded
 #   2. SHA256SUMS lists the zips, and each zip holds exactly cuttle.exe,
 #      LICENSE, and README.txt, which are extracted
-#   3. tools/release verify passes for each cuttle.exe, and each LICENSE
-#      is the tag's
+#   3. tools/release verify passes for each cuttle.exe with the tag's
+#      pinnedGo, and each LICENSE is the tag's
 #   4. a detached temporary worktree at the tag, removed on exit
 #   5. the text scan: no pattern match in README.txt, LICENSE, SHA256SUMS,
 #      the release title and body, the asset names, or go version -m
 #   6. scripts/binary-scan of each cuttle.exe with the worktree as its
 #      tree exits 0
 #   7. as an observation only (V13): tools/release build in the worktree
-#      with the local toolchain, and whether each cuttle.exe and zip is
+#      with that toolchain, and whether each cuttle.exe and zip is
 #      byte-identical to the release's
 #   8. gh attestation verify for each zip, signed by windows-release.yml
 #      on a GitHub-hosted runner, for the source refs/tags/vX.Y.Z at the
@@ -50,6 +52,13 @@
 #                                  separated by ";" or newlines; may be
 #                                  empty
 #
+# The go first on PATH is used when it is the tag's pinnedGo; otherwise
+# scripts/go-toolchain has the go command fetch that version into the
+# module cache, verified against the checksum database, and refuses when
+# the go settings would skip that verification (design 0011 D13,
+# Toolchain). That needs the network, as the draft and published forms do
+# anyway.
+#
 # CUTTLE_GH names the gh binary (default gh), for tests. Every match uses
 # /usr/bin/grep -a -i -E in the C locale. The output holds counts only;
 # --show prints the matching lines and texts behind a finding to stderr,
@@ -59,9 +68,10 @@
 #
 # Exit status: 0 with "release asset check: pass" when steps 1-6 and 8
 # pass; 1 for a finding; 2 for a usage or setup error, such as a missing,
-# unreadable, or empty input, an empty or invalid pattern, or a failing
-# command. The EXIT trap turns every status but a deliberate finding into
-# 2, so no error passes.
+# unreadable, or empty input, an empty or invalid pattern, a tag without a
+# pinnedGo, a toolchain that cannot be had, or a failing command. The EXIT
+# trap turns every status but a deliberate finding into 2, so no error
+# passes.
 set -eu
 
 # Variables that point git at another repository would make the checks
@@ -209,6 +219,28 @@ case $rc in
 esac
 echo "tag: $tag is $commit, on origin and an ancestor of origin's main"
 
+# The toolchain that tools/release pins at the tag, which its build
+# requires: verify, the binary scan, and the rebuild use it. The pin is
+# read as windows-release.yml reads it.
+git -C "$repo" show "$commit:tools/release/main.go" >"$d/main.go" || die "cannot read tools/release/main.go at $tag"
+sed -n 's/^[[:space:]]*pinnedGo[[:space:]]*=[[:space:]]*"\(go[0-9.]*\)"$/\1/p' "$d/main.go" >"$d/pinned" ||
+	die "sed failed"
+pinned=$(cat "$d/pinned") || die "cannot read the pin"
+expr "x$pinned" : 'xgo[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$' >/dev/null ||
+	die "tools/release/main.go at $tag has no pinnedGo goX.Y.Z"
+have=$(go env GOVERSION) || die "go env failed"
+gobin=$(sh "$root/scripts/go-toolchain" "$pinned") || die "cannot get $pinned, the toolchain pinned at $tag"
+PATH=$gobin:$PATH
+export PATH
+unset GOROOT
+now=$(go env GOVERSION) || die "go env failed"
+[ "$now" = "$pinned" ] || die "go is $now, not $pinned"
+if [ "$have" = "$pinned" ]; then
+	echo "toolchain: $pinned, pinned at $tag, the go on PATH"
+else
+	echo "toolchain: $pinned, pinned at $tag, fetched by the go command (go on PATH: $have)"
+fi
+
 mkdir "$d/rel" "$d/x" || die "mkdir failed"
 if [ "$mode" = dir ]; then
 	assets=$src
@@ -246,7 +278,7 @@ fi
 # 3. Build info and LICENSE.
 git -C "$repo" show "$commit:LICENSE" >"$d/LICENSE" || die "cannot read LICENSE at $tag"
 for arch in amd64 arm64; do
-	tool "step 3, build info" verify -ref "$tag" -commit "$commit" -arch "$arch" "$d/x/$arch/cuttle.exe"
+	tool "step 3, build info" verify -ref "$tag" -commit "$commit" -go "$pinned" -arch "$arch" "$d/x/$arch/cuttle.exe"
 	rc=0
 	cmp -s "$d/LICENSE" "$d/x/$arch/LICENSE" || rc=$?
 	case $rc in
@@ -305,11 +337,12 @@ for arch in amd64 arm64; do
 	esac
 done
 
-# 7. Reproduce, as an observation (V13). With GOPROXY=off, go repeats the
-# pseudo-version that a build before the tag left in GOMODCACHE (design
-# 0011 D13, Build flags). The rebuild therefore gets an empty module
-# cache, filled from the existing one as a file proxy ahead of the
-# configured proxy, so GOPROXY is never off alone.
+# 7. Reproduce with the toolchain pinned at the tag, as an observation
+# (V13). With GOPROXY=off, go repeats the pseudo-version that a build
+# before the tag left in GOMODCACHE (design 0011 D13, Build flags). The
+# rebuild therefore gets an empty module cache, filled from the existing
+# one as a file proxy ahead of the configured proxy, so GOPROXY is never
+# off alone.
 modcache=$(go env GOMODCACHE) || die "go env failed"
 goproxy=$(go env GOPROXY) || die "go env failed"
 rc=0

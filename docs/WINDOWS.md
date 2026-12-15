@@ -56,19 +56,26 @@ a firewall rule rely on, and nothing is installed for other accounts.
 ### Build the zips from the tag
 
 While no Windows release is published, build the zips on a Mac or a
-Linux machine with Git and Go 1.27.4. The `go` that comes first on the
-`PATH` must be exactly Go 1.27.4: the build refuses any other version,
-and it ignores `GOTOOLCHAIN`, so a newer Go does not fetch 1.27.4 for
-it. If `go version` prints another version, download the Go 1.27.4
-archive for your system from <https://go.dev/dl/>, unpack it, and put
-its `go/bin` directory first on `PATH`. If you were given the draft's
-zip and `SHA256SUMS`, as a tester is, skip the build.
+Linux machine with Git and Go. The `go` that comes first on the `PATH`
+must be exactly the Go version that `tools/release/main.go` pins at the
+tag (`pinnedGo`), such as go1.27.4 for v0.3.0 to v0.6.0: the build
+refuses any other version, and it ignores `GOTOOLCHAIN`, so a newer Go
+does not fetch the pinned one for it. The block below reads the pinned
+version and puts it first on `PATH`: when your `go` is another version,
+Go 1.21 or later downloads the pinned one into its module cache, checks
+it against the Go checksum database, and prints where it is. You can
+instead download that version's archive for your system from
+<https://go.dev/dl/>, unpack it, and put its `go/bin` directory first on
+`PATH`. If you were given the draft's zip and `SHA256SUMS`, as a tester
+is, skip the build.
 
 ```sh
 git clone https://github.com/neutrospec/cuttle.git
 cd cuttle
 git checkout vX.Y.Z
-go version          # go version go1.27.4 ...
+pinned=$(awk -F'"' '/pinnedGo =/ { print $2 }' tools/release/main.go)
+export PATH="$(GOTOOLCHAIN=$pinned go env GOROOT)/bin:$PATH"
+go version          # go version <the pinned version> ...
 go run ./tools/release build -ref vX.Y.Z -out ../cuttle-X.Y.Z-windows
 ```
 

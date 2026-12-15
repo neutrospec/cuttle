@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -128,5 +129,76 @@ func TestReleaseWorkflowInputs(t *testing.T) {
 				t.Errorf("%v, output %q; stdout %q, want a failure with %q", err, got, stdout.String(), c.err)
 			}
 		})
+	}
+}
+
+// TestWorkflowsReadThePin runs the "Read the pinned Go version" step that
+// windows-release.yml and windows-test.yml share with bash, as the runner
+// does: tools/release/main.go holds the only pin of the toolchain (design
+// 0011 D13, Toolchain), and neither workflow names a Go version itself.
+func TestWorkflowsReadThePin(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("not on Windows: the step runs with bash on the Linux runner")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	const step = "Read the pinned Go version"
+	release := stepScript(t, "../.github/workflows/windows-release.yml", step)
+	if test := stepScript(t, "../.github/workflows/windows-test.yml", step); test != release {
+		t.Fatalf("the workflows read the pin differently:\n%s\n%s", release, test)
+	}
+	for _, w := range []string{"windows-release.yml", "windows-test.yml"} {
+		b, err := os.ReadFile("../.github/workflows/" + w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := regexp.MustCompile(`go-version:.*[0-9]`).Find(b); m != nil {
+			t.Errorf("%s names a Go version: %s", w, m)
+		}
+	}
+	src, err := os.ReadFile("../tools/release/main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := regexp.MustCompile(`pinnedGo = "go([0-9]+\.[0-9]+\.[0-9]+)"`).FindSubmatch(src)
+	if pin == nil {
+		t.Fatal("tools/release/main.go has no pinnedGo goX.Y.Z")
+	}
+	for _, c := range []struct {
+		name, main string
+		out        string // GITHUB_OUTPUT, or "" for a failure
+	}{
+		{"this checkout's pin", string(src), "version=" + string(pin[1]) + "\n"},
+		{"a pin without its patch", strings.Replace(string(src), string(pin[0]), `pinnedGo = "go1.27"`, 1), ""},
+		{"no pin", strings.Replace(string(src), string(pin[0]), `pinned = "go`+string(pin[1])+`"`, 1), ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, "tools", "release", "main.go"), []byte(c.main))
+			writeFile(t, filepath.Join(dir, "step.sh"), []byte(release))
+			output := filepath.Join(dir, "output")
+			writeFile(t, output, nil)
+			cmd := exec.Command(bash, "--noprofile", "--norc", "-eo", "pipefail", "step.sh")
+			cmd.Dir = dir
+			cmd.Env = []string{"PATH=/usr/bin:/bin", "GITHUB_OUTPUT=" + output}
+			out, err := cmd.CombinedOutput()
+			got, _ := os.ReadFile(output)
+			switch {
+			case c.out != "" && (err != nil || string(got) != c.out):
+				t.Errorf("%v, output %q, want %q; %s", err, got, c.out, out)
+			case c.out == "" && (err == nil || len(got) != 0 || !strings.Contains(string(out), "::error::no pinned Go version")):
+				t.Errorf("%v, output %q; %s", err, got, out)
+			}
+		})
+	}
+	// The Windows tests set up the version that the pin job read.
+	b, err := os.ReadFile("../.github/workflows/windows-test.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "    needs: pin\n") || !strings.Contains(string(b), "          go-version: ${{ needs.pin.outputs.version }}\n") {
+		t.Error("windows-test.yml does not set up the version that its pin job reads")
 	}
 }

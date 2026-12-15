@@ -1,7 +1,8 @@
 # Windows CI of design 0011 D14 (docs/design/0011-windows-platform.md):
 # vet, build, and the short tests on Windows Server 2025 (amd64) and
-# Windows 11 on Arm64, with the pinned Go. It runs after a push to main and
-# on demand; its result is evidence after landing (criterion H18).
+# Windows 11 on Arm64, with the Go that tools/release pins. It runs after a
+# push to main and on demand; its result is evidence after landing
+# (criterion H18).
 name: windows-test
 
 on:
@@ -17,8 +18,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # tools/release holds the only pin of the toolchain (design 0011 D13);
+  # this job reads it as windows-release.yml does, with the same step.
+  pin:
+    name: pinned Go
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.go.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the pinned Go version
+        id: go
+        shell: bash
+        run: |
+          v=$(sed -n 's/^[[:space:]]*pinnedGo[[:space:]]*=[[:space:]]*"go\([0-9.]*\)"$/\1/p' tools/release/main.go)
+          if ! [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::no pinned Go version in tools/release/main.go"
+            exit 1
+          fi
+          echo "version=$v" >>"$GITHUB_OUTPUT"
+
   test:
     name: test (${{ matrix.os }})
+    needs: pin
     strategy:
       fail-fast: false
       matrix:
@@ -45,7 +71,8 @@ jobs:
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: "1.27.4"
+          go-version: ${{ needs.pin.outputs.version }}
+          check-latest: false
           cache: false
 
       # Socket tests keep their files under %TEMP% on C:, because the

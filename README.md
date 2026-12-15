@@ -148,12 +148,19 @@ newest version in the changelog:
 git clone https://github.com/neutrospec/cuttle.git
 cd cuttle
 git -c advice.detachedHead=false checkout vX.Y.Z
+pinned=$(awk -F'"' '/pinnedGo =/ { print $2 }' tools/release/main.go)
+export PATH="$(GOTOOLCHAIN=$pinned go env GOROOT)/bin:$PATH"
+go version   # the pinned version, such as go1.27.4 for v0.3.0 to v0.6.0
 go run ./tools/release build -ref vX.Y.Z -out ../cuttle-zips
 ```
 
 `tools/release` runs the `go` command on your `PATH` and accepts only
-Go 1.27.4, whatever `GOTOOLCHAIN` says. If `go version` prints another
-version, download the Go 1.27.4 archive for your system from
+the Go version that `tools/release/main.go` pins at the tag
+(`pinnedGo`), whatever `GOTOOLCHAIN` says. The block reads that version
+and puts it first on `PATH`: when your `go` is another version, Go 1.21
+or later downloads the pinned one into its module cache, checks it
+against the Go checksum database, and prints where it is. You can
+instead download that version's archive for your system from
 <https://go.dev/dl/>, unpack it, and put its `go/bin` directory first on
 `PATH`.
 

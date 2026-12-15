@@ -6,11 +6,16 @@
 #
 #   scripts/binary-scan [--show] <cuttle.exe> <amd64|arm64> <tree>
 #
-# <cuttle.exe> is a GOOS=windows build for the architecture given, made with
-# the go on PATH. <tree> is a clean checkout at the commit the binary came
-# from, such as a detached worktree; it gives the baseline's go.mod, go.sum,
-# and dependency list, and the "in the tree" check reads the blobs of its
-# HEAD. Run it from the main checkout's root, which holds .env, with sh.
+# <cuttle.exe> is a GOOS=windows build for the architecture given. <tree>
+# is a clean checkout at the commit the binary came from, such as a
+# detached worktree; it gives the baseline's go.mod, go.sum, and dependency
+# list, and the "in the tree" check reads the blobs of its HEAD. Run it
+# from the main checkout's root, which holds .env, with sh.
+#
+# The baseline needs the toolchain that built the binary, which its build
+# information names: the go on PATH when it is that version, else the one
+# that scripts/go-toolchain has the go command fetch into the module cache
+# and verify against the checksum database (design 0011 D13, Toolchain).
 #
 # Inputs, read from the environment or else from the single variable of
 # that name in ./.env, as scripts/publish-scan reads its own:
@@ -38,8 +43,9 @@
 # Exit status: 0 when every new text is accepted and none is in the tree;
 # 1 for an unexplained new text or a new text in the tree; 2 for a usage or
 # setup error, such as a missing, unreadable, or empty input, an empty or
-# invalid pattern, an unclean tree, a binary for another platform or
-# toolchain, or a failing command. Every command whose failure would hide a
+# invalid pattern, an unclean tree, a binary for another platform, a
+# binary's toolchain that scripts/go-toolchain cannot provide or refuses to
+# fetch, or a failing command. Every command whose failure would hide a
 # match has its status checked or runs under set -e, and the EXIT trap turns
 # every status but a deliberate finding into 2.
 set -eu
@@ -54,11 +60,12 @@ unset GIT_DIR GIT_WORK_TREE GIT_IMPLICIT_WORK_TREE GIT_COMMON_DIR \
 	GIT_DISCOVERY_ACROSS_FILESYSTEM
 
 export LC_ALL=C
-# The binary, the baseline, and the version check use the go on PATH and
-# no other toolchain that a go.mod could select, and no go.work above the
-# tree changes the module that go list and the baseline read (OI-0006
-# AI-R3).
+# The baseline and the version check use the go on PATH, which the scan
+# sets to the binary's toolchain, and no other toolchain that a go.mod
+# could select, and no go.work above the tree changes the module that go
+# list and the baseline read (OI-0006 AI-R3).
 export GOTOOLCHAIN=local GOWORK=off
+here=$(cd "$(dirname "$0")" && pwd) || exit 2
 grep=/usr/bin/grep
 finding=0 d=
 trap 'rc=$?; [ -z "$d" ] || rm -rf "$d"; [ "$rc" -eq 0 ] || [ "$finding" -eq 1 ] || rc=2; exit "$rc"' EXIT
@@ -103,18 +110,30 @@ accepted=$(setting CUTTLE_RELEASE_ACCEPTED_TEXTS)
 
 d=$(mktemp -d) || die "mktemp failed"
 
-# The binary must be a windows build for the architecture given, made with
-# this toolchain, so that the baseline matches it (OI-0006 AG-R4).
+# The binary must be a windows build for the architecture given, and the
+# baseline is built with its toolchain, so that it matches the binary
+# (OI-0006 AG-R4).
 go version -m "$exe" >"$d/buildinfo" 2>"$d/buildinfo.err" || die "go version cannot read $exe"
 want=$(sed -n '1s/.*: //p' "$d/buildinfo") || die "sed failed"
-have=$(go env GOVERSION) || die "go env failed"
-[ -n "$want" ] && [ "$want" = "$have" ] || die "$exe was built with ${want:-an unknown toolchain}, but go is $have"
+[ -n "$want" ] || die "$exe names no toolchain"
 # build KEY prints the value of the binary's "build KEY=VALUE" line.
 build() { sed -n "s/^[[:space:]]*build[[:space:]][[:space:]]*$1=//p" "$d/buildinfo"; }
 goos=$(build GOOS) || die "sed failed"
 goarch=$(build GOARCH) || die "sed failed"
 [ "$goos" = windows ] || die "$exe is built for GOOS ${goos:-unknown}, not windows"
 [ "$goarch" = "$arch" ] || die "$exe is built for GOARCH ${goarch:-unknown}, not $arch"
+have=$(go env GOVERSION) || die "go env failed"
+gobin=$(sh "$here/go-toolchain" "$want") || die "$exe was built with $want, which go ($have) cannot provide"
+PATH=$gobin:$PATH
+export PATH
+unset GOROOT
+now=$(go env GOVERSION) || die "go env failed"
+[ "$now" = "$want" ] || die "$exe was built with $want, but go is $now"
+if [ "$have" = "$want" ]; then
+	echo "toolchain: $want, the go on PATH"
+else
+	echo "toolchain: $want, fetched by the go command (go on PATH: $have)"
+fi
 
 # norm IN OUT: the distinct normalized texts of IN, one per line. Each
 # stage writes a file and has its status checked (OI-0006 AG-R2).

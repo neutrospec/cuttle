@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -30,29 +29,35 @@ var gitIdentity = []string{
 }
 
 // releaseEnv is the fixture of TestReleaseAssetCheck: a Git repository
-// with a fixture cuttle module and a copy of tools/release, an origin, the
-// tags v1.2.3 and v1.2.4 on main, v1.2.5 beside main, and v1.2.6, which
-// origin has at another commit.
+// with a fixture cuttle module and a copy of tools/release that pins the
+// test's own Go, an origin, the tags v1.2.3 and v1.2.4 on main, v1.2.5
+// beside main, v1.2.6, which origin has at another commit, and v1.2.7 on
+// main, whose tools/release pins no Go release.
 type releaseEnv struct {
 	*scanEnv
 	repoRoot     string // this checkout
 	tree, origin string
 	commits      map[string]string // tag to commit
+	goVersion    string            // the fixture's pin, runtime.Version()
+	pinLine      string            // the pinnedGo line of this checkout's tools/release
 }
+
+// pinRE finds the pin of tools/release/main.go.
+var pinRE = regexp.MustCompile(`pinnedGo\s*=\s*"go[0-9.]+"`)
 
 func newReleaseEnv(t *testing.T) *releaseEnv {
 	t.Helper()
 	e := newScanEnv(t)
+	// The fixture's tools/release pins this Go, so that the test runs with
+	// any local Go; the asset check reads the pin from the tag.
+	goVersion := releaseGo(t)
 	src, err := os.ReadFile("../tools/release/main.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile(`pinnedGo\s*=\s*"(go[0-9.]+)"`).FindSubmatch(src)
-	if m == nil {
-		t.Fatal("no pinnedGo in tools/release/main.go")
-	}
-	if runtime.Version() != string(m[1]) {
-		t.Skipf("tools/release builds only with the pinned %s, and this is %s", m[1], runtime.Version())
+	pins := pinRE.FindAll(src, -1)
+	if len(pins) != 1 {
+		t.Fatalf("tools/release/main.go has %d pinnedGo lines", len(pins))
 	}
 	// With GOPROXY=off, which the tests use, go reuses the version that it
 	// stamped for a commit in GOMODCACHE, and the fixture's commits have
@@ -64,7 +69,8 @@ func newReleaseEnv(t *testing.T) *releaseEnv {
 		t.Fatal(err)
 	}
 	r := &releaseEnv{scanEnv: e, repoRoot: root, tree: filepath.Join(e.root, "rtree"),
-		origin: filepath.Join(e.root, "origin.git"), commits: map[string]string{}}
+		origin: filepath.Join(e.root, "origin.git"), commits: map[string]string{},
+		goVersion: goVersion, pinLine: string(pins[0])}
 
 	files := map[string]string{
 		"go.mod":             "module github.com/neutrospec/cuttle\n\ngo 1.26\n",
@@ -77,6 +83,7 @@ func newReleaseEnv(t *testing.T) *releaseEnv {
 	for name, content := range releaseSources(t, root) {
 		files["tools/release/"+name] = content
 	}
+	files["tools/release/main.go"] = strings.Replace(files["tools/release/main.go"], r.pinLine, `pinnedGo = "`+goVersion+`"`, 1)
 	for p, c := range files {
 		r.write(p, c)
 	}
@@ -87,6 +94,8 @@ func newReleaseEnv(t *testing.T) *releaseEnv {
 	r.write("cmd/cuttle/main.go", "package main\n\nimport \"fmt\"\n\nvar version = \"dev\"\n\n"+
 		"func main() { fmt.Println(\"cuttle\", version, \"fixture-\"+\"secret-5678!\") }\n")
 	r.commit("v1.2.4")
+	r.write("tools/release/main.go", strings.Replace(files["tools/release/main.go"], `pinnedGo = "`+goVersion+`"`, `pinnedGo = "go1.27"`, 1))
+	r.commit("v1.2.7")
 	r.git("checkout", "-q", "-b", "side", r.commits["v1.2.3"])
 	r.write("SIDE", "beside main\n")
 	r.commit("v1.2.5")
@@ -94,7 +103,7 @@ func newReleaseEnv(t *testing.T) *releaseEnv {
 	r.git("tag", "-a", "-m", "v1.2.6", "v1.2.6", r.commits["v1.2.3"])
 	r.run(r.root, nil, "git", "init", "-q", "--bare", "-b", "main", r.origin)
 	r.git("remote", "add", "origin", r.origin)
-	r.git("push", "-q", "origin", "main", "v1.2.3", "v1.2.4", "v1.2.5", "v1.2.6")
+	r.git("push", "-q", "origin", "main", "v1.2.3", "v1.2.4", "v1.2.5", "v1.2.6", "v1.2.7")
 	// Moved to a commit without another release tag: go stamps the
 	// highest of the tags at HEAD.
 	r.git("tag", "-f", "-a", "-m", "v1.2.6", "v1.2.6", r.commits["v1.2.5"])
@@ -181,33 +190,43 @@ func (r *releaseEnv) check(script, dir string, extra []string, args ...string) s
 }
 
 // scratch writes a checkout-shaped copy of the asset check with old
-// replaced by new, beside copies of go.mod, go.sum, tools/release, and
-// scripts/binary-scan, which the script finds from its own path; it
-// fails when old does not occur exactly once.
+// replaced by new (scratchWith).
 func (r *releaseEnv) scratch(name, old, new string) string {
 	r.t.Helper()
+	return r.scratchWith(name, map[string][2]string{"scripts/release-asset-check": {old, new}})
+}
+
+// scratchWith writes a checkout-shaped copy of the asset check beside
+// copies of go.mod, go.sum, tools/release, scripts/binary-scan, and
+// scripts/go-toolchain, which the script finds from its own path, with
+// the old text of each edited file replaced by the new one, and returns
+// the copy of the script; it fails when an old text does not occur
+// exactly once.
+func (r *releaseEnv) scratchWith(name string, edits map[string][2]string) string {
+	r.t.Helper()
 	dir := filepath.Join(r.root, "scratch-"+name)
-	copies := map[string]string{"go.mod": "go.mod", "go.sum": "go.sum", "scripts/binary-scan": "scripts/binary-scan"}
+	copies := []string{"go.mod", "go.sum", "scripts/binary-scan", "scripts/go-toolchain", "scripts/release-asset-check"}
 	for p := range releaseSources(r.t, r.repoRoot) {
-		copies["tools/release/"+p] = "tools/release/" + p
+		copies = append(copies, "tools/release/"+p)
 	}
-	for to, from := range copies {
-		b, err := os.ReadFile(filepath.Join(r.repoRoot, filepath.FromSlash(from)))
+	for _, p := range copies {
+		b, err := os.ReadFile(filepath.Join(r.repoRoot, filepath.FromSlash(p)))
 		if err != nil {
 			r.t.Fatal(err)
 		}
-		writeFile(r.t, filepath.Join(dir, filepath.FromSlash(to)), b)
+		if e, ok := edits[p]; ok {
+			if n := strings.Count(string(b), e[0]); n != 1 {
+				r.t.Fatalf("scratch %s: %q occurs %d times in %s", name, e[0], n, p)
+			}
+			b = []byte(strings.Replace(string(b), e[0], e[1], 1))
+			delete(edits, p)
+		}
+		writeFile(r.t, filepath.Join(dir, filepath.FromSlash(p)), b)
 	}
-	b, err := os.ReadFile(filepath.Join(r.repoRoot, "scripts", "release-asset-check"))
-	if err != nil {
-		r.t.Fatal(err)
+	if len(edits) != 0 {
+		r.t.Fatalf("scratch %s: no copy of %v", name, edits)
 	}
-	if n := strings.Count(string(b), old); n != 1 {
-		r.t.Fatalf("scratch %s: %q occurs %d times", name, old, n)
-	}
-	p := filepath.Join(dir, "scripts", "release-asset-check")
-	writeFile(r.t, p, []byte(strings.Replace(string(b), old, new, 1)))
-	return p
+	return filepath.Join(dir, "scripts", "release-asset-check")
 }
 
 func writeFile(t *testing.T, p string, b []byte) {
@@ -369,14 +388,17 @@ exit 3
 // TestReleaseAssetCheck checks scripts/release-asset-check (H16) with a
 // fixture repository, assets that tools/release built, fixture patterns,
 // and a fake gh; it never reads .env. The check passes on the assets of a
-// clean tag, offline and for a draft and a published release, and finds
+// clean tag, offline and for a draft and a published release, with the
+// toolchain that the tag pins, from the go on PATH or fetched (with the
+// fake go of TestGoToolchain), and finds
 // a planted match in README.txt and in the body, an extra asset, a wrong
 // SHA256SUMS line, an extra zip entry, a LICENSE other than the tag's, a
 // binary built before the tag, a binary with a planted text that the
 // baseline lacks, a tag beside main or moved after its push, a published
 // release where a draft is expected, two releases, a wrong digest, a
 // published SHA256SUMS other than the kept one, and a failing
-// attestation. Every setup error exits 2 without the pass line.
+// attestation. Every setup error exits 2 without the pass line, among
+// them a tag without a pin and a fetch without checksum verification.
 func TestReleaseAssetCheck(t *testing.T) {
 	r := newReleaseEnv(t)
 	r.git("checkout", "-q", "--detach", "v1.2.3")
@@ -393,6 +415,8 @@ func TestReleaseAssetCheck(t *testing.T) {
 		}
 		for _, w := range []string{
 			"tag: v1.2.3 is " + r.commits["v1.2.3"] + ", on origin and an ancestor of origin's main\n",
+			"toolchain: " + r.goVersion + ", pinned at v1.2.3, the go on PATH\n",
+			", windows/arm64, " + r.goVersion + ", no local path\n",
 			"text scan: 0 matching lines in 10 inputs\n",
 			"binary scan (amd64): distinct texts: binary 0, baseline 0, new 0",
 			"binary scan (arm64): distinct texts:",
@@ -494,6 +518,37 @@ func TestReleaseAssetCheck(t *testing.T) {
 		res := r.check("", r.cwd, []string{"CUTTLE_RELEASE_ACCEPTED_TEXTS=Fixture-Secret-5678"}, "--dir", a124, "v1.2.4", r.tree)
 		if res.code != 0 || !strings.Contains(res.stdout, "new 1, accepted 1, unexplained 0, in the tree 0") || !strings.HasSuffix(res.stdout, pass) {
 			t.Errorf("exit %d\nstdout:\n%s\nstderr:\n%s", res.code, res.stdout, res.stderr)
+		}
+	})
+
+	// The toolchain is the one that the tag pins, not the one that the
+	// script's own tools/release pins.
+	t.Run("the toolchain pinned at the tag", func(t *testing.T) {
+		s := r.scratchWith("own-pin", map[string][2]string{"tools/release/main.go": {r.pinLine, `pinnedGo = "go0.0.1"`}})
+		res := r.check(s, r.cwd, nil, "--dir", a123, "v1.2.3", r.tree)
+		if res.code != 0 || !strings.HasSuffix(res.stdout, pass) ||
+			!strings.Contains(res.stdout, "toolchain: "+r.goVersion+", pinned at v1.2.3, the go on PATH\n") ||
+			!strings.Contains(res.stdout, ", windows/amd64, "+r.goVersion+", no local path\n") {
+			t.Errorf("exit %d\nstdout:\n%s\nstderr:\n%s", res.code, res.stdout, res.stderr)
+		}
+	})
+	t.Run("another go on PATH", func(t *testing.T) {
+		f := newFakeGo(t, t.TempDir(), "go0.0.1")
+		res := r.check("", r.cwd, f.env, "--dir", a123, "v1.2.3", r.tree)
+		if res.code != 0 || !strings.HasSuffix(res.stdout, pass) {
+			t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", res.code, res.stdout, res.stderr)
+		}
+		for _, w := range []string{
+			"toolchain: " + r.goVersion + ", pinned at v1.2.3, fetched by the go command (go on PATH: go0.0.1)\n",
+			"binary scan (arm64): toolchain: " + r.goVersion + ", the go on PATH\n",
+			"reproduce (amd64): cuttle.exe identical, zip identical\n",
+		} {
+			if !strings.Contains(res.stdout, w) {
+				t.Errorf("stdout lacks %q:\n%s", w, res.stdout)
+			}
+		}
+		if got := f.fetches(t); strings.Join(got, "\n") != r.goVersion+" env GOROOT" {
+			t.Errorf("fetches %q", got)
 		}
 	})
 
@@ -623,6 +678,10 @@ func TestReleaseAssetCheck(t *testing.T) {
 		{"a missing directory", "", r.cwd, nil, []string{"--dir", filepath.Join(r.root, "absent"), "v1.2.3", r.tree}, "is not a directory"},
 		{"a tree that is not a checkout", "", r.cwd, nil, []string{"--dir", a123, "v1.2.3", r.cwd}, "is not a git checkout"},
 		{"a tag that is missing here", "", r.cwd, nil, []string{"--dir", a123, "v9.9.9", r.tree}, "no tag v9.9.9"},
+		{"a tag whose tools/release pins no Go release", "", r.cwd, nil, []string{"--dir", a123, "v1.2.7", r.tree},
+			"tools/release/main.go at v1.2.7 has no pinnedGo goX.Y.Z"},
+		{"a fetch without checksum verification", "", r.cwd, append(newFakeGo(t, t.TempDir(), "go0.0.1").env, "GOSUMDB=off"),
+			[]string{"--dir", a123, "v1.2.3", r.tree}, "GOSUMDB is off\nrelease-asset-check: cannot get " + r.goVersion + ", the toolchain pinned at v1.2.3\n"},
 		{"a missing kept SHA256SUMS", "", r.tree, gh(noRelease), []string{"--published", "v1.2.3", filepath.Join(r.root, "absent")}, "is not a readable, non-empty file"},
 		{"an empty kept SHA256SUMS", "", r.tree, gh(noRelease), []string{"--published", "v1.2.3", filepath.Join(r.root, "fakegh", "empty")}, "is not a readable, non-empty file"},
 		{"no gh", "", r.tree, []string{"CUTTLE_GH=" + filepath.Join(r.root, "absent-gh")}, []string{"v1.2.3"}, "absent-gh on PATH"},

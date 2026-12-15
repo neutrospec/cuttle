@@ -141,7 +141,8 @@ cuttle version
 cuttle paths
 ```
 
-Expected: `cuttle X.Y.Z (go1.27.4)`. Five paths under
+Expected: `cuttle X.Y.Z (goA.B.C)`, with the version you were sent and
+the Go version that built it, such as `go1.27.5`. Five paths under
 `...\cuttle-check\`: `config\cuttle\config.toml`,
 `data\cuttle\admin-password`, `state\cuttle\stats.db`,
 `state\cuttle\cuttle.log`, and `run\cuttle\control.sock`, with the
@@ -575,7 +576,7 @@ Then, in Window 5:
    and `SHA256SUMS` are in Downloads already. Expected: `SHA-256 OK:`
    with the hash from A3.
 2. Run the block of "Unpack and add to the PATH". Expected: no error,
-   and `cuttle X.Y.Z (go1.27.4)` at the end.
+   and `cuttle X.Y.Z (goA.B.C)` at the end, as in A4.
 3. Check the user `Path`:
 
    ```powershell

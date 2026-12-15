@@ -174,8 +174,12 @@ func cmdVerify(args []string, stdout, stderr io.Writer) error {
 	ref := fs.String("ref", "", "the tag vX.Y.Z, or main for a snapshot")
 	commit := fs.String("commit", "", "the commit the binary was built from, 40 hex digits")
 	arch := fs.String("arch", "", "amd64 or arm64")
+	goVersion := fs.String("go", pinnedGo, "the toolchain goX.Y.Z that the tag pins, which built the binary")
 	if err := parseFlags(fs, args, 1); err != nil {
 		return err
+	}
+	if !goVersionRE.MatchString(*goVersion) {
+		return usagef("-go must be a Go release goX.Y.Z, not %q", *goVersion)
 	}
 	tag, err := parseRef(*ref)
 	if err != nil {
@@ -199,11 +203,11 @@ func cmdVerify(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	e := expect{tag: tag, commit: *commit, arch: *arch, goVersion: pinnedGo, paths: paths}
+	e := expect{tag: tag, commit: *commit, arch: *arch, goVersion: *goVersion, paths: paths}
 	if err := verifyBinary(fs.Arg(0), e); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "verified %s: %s, %s, windows/%s, %s, no local path\n",
-		fs.Arg(0), refName(tag), *commit, *arch, pinnedGo)
+		fs.Arg(0), refName(tag), *commit, *arch, *goVersion)
 	return nil
 }

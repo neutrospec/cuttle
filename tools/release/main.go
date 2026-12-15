@@ -2,14 +2,15 @@
 // 0011 D13.
 //
 //	go run ./tools/release build -ref vX.Y.Z|main -out DIR
-//	go run ./tools/release verify -ref vX.Y.Z|main -commit SHA -arch amd64|arm64 CUTTLE.EXE
+//	go run ./tools/release verify -ref vX.Y.Z|main -commit SHA [-go goX.Y.Z] -arch amd64|arm64 CUTTLE.EXE
 //	go run ./tools/release notes X.Y.Z
 //	go run ./tools/release check-assets -version VERSION [-notes] [-digests FILE] -dir DIR -out DIR
 //	go run ./tools/release release -tag vX.Y.Z -state draft|published -dir DIR RELEASES.json
 //
 // build makes, outside the checkout, the two zips, SHA256SUMS, and for a
 // tag the release notes, and checks its own output. verify reads a
-// binary's build information. notes prints the release body.
+// binary's build information; -go names the toolchain that the binary's
+// tag pins, by default this one's pinnedGo. notes prints the release body.
 // check-assets and release are the parts of scripts/release-asset-check
 // that read zip files and JSON.
 //
@@ -30,9 +31,11 @@ import (
 
 // Fixed names of the release (design 0011 D13).
 const (
-	// pinnedGo is the toolchain of every release build. The workflow
-	// reads it from this line to set up Go, so it is the only pin.
-	pinnedGo = "go1.27.4"
+	// pinnedGo is the toolchain of every release build. The workflows
+	// and scripts/release-asset-check read it from this line, so it is
+	// the only pin. Before each release tag it moves to the latest patch
+	// release of its minor version (design 0011 D13, Toolchain).
+	pinnedGo = "go1.27.5"
 	module   = "github.com/neutrospec/cuttle"
 	repoURL  = "https://github.com/neutrospec/cuttle"
 )
@@ -40,10 +43,13 @@ const (
 var arches = []string{"amd64", "arm64"}
 
 var (
-	tagRE      = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
-	versionRE  = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
-	commitRE   = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	snapshotRE = regexp.MustCompile(`^snapshot-[0-9a-f]{12}$`)
+	tagRE     = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+	versionRE = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+	// goVersionRE is a Go release, the form of pinnedGo that the
+	// workflows read.
+	goVersionRE = regexp.MustCompile(`^go[0-9]+\.[0-9]+\.[0-9]+$`)
+	commitRE    = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	snapshotRE  = regexp.MustCompile(`^snapshot-[0-9a-f]{12}$`)
 )
 
 // finding is an error that means the checked thing is wrong (exit 1),
@@ -71,7 +77,7 @@ func main() {
 
 const usage = `usage:
   release build -ref vX.Y.Z|main -out DIR
-  release verify -ref vX.Y.Z|main -commit SHA -arch amd64|arm64 CUTTLE.EXE
+  release verify -ref vX.Y.Z|main -commit SHA [-go goX.Y.Z] -arch amd64|arm64 CUTTLE.EXE
   release notes X.Y.Z
   release check-assets -version VERSION [-notes] [-digests FILE] -dir DIR -out DIR
   release release -tag vX.Y.Z -state draft|published -dir DIR RELEASES.json`

@@ -139,13 +139,19 @@ type scanResult struct {
 // pattern and accepted texts.
 func (e *scanEnv) scan(script, pattern, accepted string, args ...string) scanResult {
 	e.t.Helper()
+	return e.scanWith(script, nil, pattern, accepted, args...)
+}
+
+// scanWith is scan with extra added to the environment.
+func (e *scanEnv) scanWith(script string, extra []string, pattern, accepted string, args ...string) scanResult {
+	e.t.Helper()
 	if script == "" {
 		script = e.script
 	}
 	cmd := exec.Command("sh", append([]string{script}, args...)...)
 	cmd.Dir = e.cwd
-	cmd.Env = append(append([]string(nil), e.env...),
-		"CUTTLE_PUBLISH_SCAN_PATTERNS="+pattern, "CUTTLE_RELEASE_ACCEPTED_TEXTS="+accepted)
+	cmd.Env = append(append(append([]string(nil), e.env...),
+		"CUTTLE_PUBLISH_SCAN_PATTERNS="+pattern, "CUTTLE_RELEASE_ACCEPTED_TEXTS="+accepted), extra...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
@@ -160,8 +166,9 @@ func (e *scanEnv) scan(script, pattern, accepted string, args ...string) scanRes
 	return scanResult{code, stdout.String(), stderr.String()}
 }
 
-// scratch writes a copy of the scan with old replaced by new, and fails
-// when old does not occur exactly once.
+// scratch writes a copy of the scan with old replaced by new, beside a
+// copy of scripts/go-toolchain, which the scan finds from its own path,
+// and fails when old does not occur exactly once.
 func (e *scanEnv) scratch(name, old, new string) string {
 	e.t.Helper()
 	b, err := os.ReadFile(e.script)
@@ -171,10 +178,14 @@ func (e *scanEnv) scratch(name, old, new string) string {
 	if n := strings.Count(string(b), old); n != 1 {
 		e.t.Fatalf("scratch %s: %q occurs %d times", name, old, n)
 	}
-	p := filepath.Join(e.root, "scratch-"+name)
-	if err := os.WriteFile(p, []byte(strings.Replace(string(b), old, new, 1)), 0o700); err != nil {
+	tc, err := os.ReadFile(filepath.Join(filepath.Dir(e.script), "go-toolchain"))
+	if err != nil {
 		e.t.Fatal(err)
 	}
+	dir := filepath.Join(e.root, "scratch-"+name)
+	writeFile(e.t, filepath.Join(dir, "go-toolchain"), tc)
+	p := filepath.Join(dir, "binary-scan")
+	writeFile(e.t, p, []byte(strings.Replace(string(b), old, new, 1)))
 	return p
 }
 
@@ -216,7 +227,9 @@ func (e *scanEnv) otherToolchain(exe string) (string, string) {
 // statuses that H16 lists for the scan, the baseline, the accepted texts,
 // the in-tree check of a bounded pattern (OI-0006 AG-R1), the checked
 // normalization (AG-R2), the binary's platform and toolchain (AG-R4,
-// AI-R2), and a go.work and a hidden untracked file (AI-R3).
+// AI-R2), and a go.work and a hidden untracked file (AI-R3). The binary's
+// toolchain comes from the go on PATH or from scripts/go-toolchain, here
+// with the fake go of TestGoToolchain.
 func TestBinaryScan(t *testing.T) {
 	e := newScanEnv(t)
 	tree := e.tree("tree", "A fixture. The word unfixturetokenized merely contains the token.\n")
@@ -250,7 +263,8 @@ func TestBinaryScan(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := e.scan("", c.pattern, c.accepted, "--show", c.exe, "amd64", c.tree)
-			if r.code != c.code || !strings.Contains(r.stdout, c.counts) {
+			if r.code != c.code || !strings.Contains(r.stdout, c.counts) ||
+				!strings.Contains(r.stdout, "toolchain: "+runtime.Version()+", the go on PATH\n") {
 				t.Fatalf("exit %d, want %d; stdout %q; stderr %q", r.code, c.code, r.stdout, r.stderr)
 			}
 			for _, s := range c.show {
@@ -324,6 +338,44 @@ func TestBinaryScan(t *testing.T) {
 	// OI-0006 AI-R2: a binary of another toolchain, made by changing the
 	// Go version that its build information and runtime carry.
 	other, otherGo := e.otherToolchain(exe)
+
+	// The binary's toolchain: fetched when the go on PATH is another, and
+	// exit 2 when it cannot be fetched or the fetch would go unverified.
+	t.Run("the binary's toolchain, fetched", func(t *testing.T) {
+		real := releaseGo(t)
+		f := newFakeGo(t, t.TempDir(), "go0.0.1")
+		r := e.scanWith("", f.env, leaks, "", exe, "amd64", tree)
+		if r.code != 1 || !strings.Contains(r.stdout, "toolchain: "+real+", fetched by the go command (go on PATH: go0.0.1)\n") ||
+			!strings.Contains(r.stdout, "new 2, accepted 0, unexplained 2, in the tree 1") {
+			t.Errorf("exit %d; stdout %q; stderr %q", r.code, r.stdout, r.stderr)
+		}
+		if got := f.fetches(t); strings.Join(got, "\n") != real+" env GOROOT" {
+			t.Errorf("fetches %q", got)
+		}
+	})
+	t.Run("another toolchain that cannot be fetched", func(t *testing.T) {
+		real := releaseGo(t)
+		f := newFakeGo(t, t.TempDir(), real)
+		r := e.scanWith("", f.env, leaks, "", other, "amd64", tree)
+		if r.code != 2 || strings.Contains(r.stdout, "distinct texts") || !strings.Contains(r.stderr, "toolchain not available\n") ||
+			!strings.Contains(r.stderr, "binary-scan: "+other+" was built with "+otherGo+", which go ("+real+") cannot provide\n") {
+			t.Errorf("exit %d; stdout %q; stderr %q", r.code, r.stdout, r.stderr)
+		}
+		if got := f.fetches(t); strings.Join(got, "\n") != otherGo+" env GOROOT" {
+			t.Errorf("fetches %q", got)
+		}
+	})
+	t.Run("a fetch without checksum verification", func(t *testing.T) {
+		f := newFakeGo(t, t.TempDir(), "go0.0.1")
+		r := e.scanWith("", append(f.env, "GOSUMDB=off"), leaks, "", exe, "amd64", tree)
+		if r.code != 2 || strings.Contains(r.stdout, "distinct texts") || !strings.Contains(r.stderr, "GOSUMDB is off\n") {
+			t.Errorf("exit %d; stdout %q; stderr %q", r.code, r.stdout, r.stderr)
+		}
+		if got := f.fetches(t); len(got) != 0 {
+			t.Errorf("fetches %q", got)
+		}
+	})
+
 	type failure struct {
 		name, script, pattern string
 		args                  []string
@@ -338,7 +390,6 @@ func TestBinaryScan(t *testing.T) {
 		{"not a checkout", "", leaks, []string{exe, "amd64", notCheckout}, "is not a cuttle checkout"},
 		{"unclean tree", "", leaks, []string{exe, "amd64", unclean}, "is not clean"},
 		{"untracked files that git status hides", "", leaks, []string{exe, "amd64", hidden}, "is not clean"},
-		{"another toolchain", "", leaks, []string{other, "amd64", tree}, "was built with " + otherGo + ", but go is " + runtime.Version()},
 		{"empty pattern", "", "", []string{exe, "amd64", tree}, "CUTTLE_PUBLISH_SCAN_PATTERNS is empty or unset"},
 		{"invalid pattern", "", "(unclosed", []string{exe, "amd64", tree}, "does not compile"},
 		// AG-R4: the binary's platform must be the one given.

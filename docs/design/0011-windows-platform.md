@@ -973,9 +973,10 @@ Jobs:
    release, which this job's read token can see; require the tag's commit
    to be an ancestor of `origin/main`, so that no tag on an unreviewed
    branch is built for release; and require a `## [X.Y.Z]` section in
-   `CHANGELOG.md`. Set up Go 1.27.4 with `GOTOOLCHAIN=local`: the version
-   comes from `pinnedGo` in `tools/release/main.go` of the checked-out
-   ref, the only pin, which `tools/release` also requires of `go`; run
+   `CHANGELOG.md`. Set up the pinned Go with `GOTOOLCHAIN=local`: the
+   version comes from `pinnedGo` in `tools/release/main.go` of the
+   checked-out ref, the only pin, which `tools/release` also requires of
+   `go` ([Toolchain](#toolchain)); run
    `GOOS=windows go vet ./...` for both architectures; run
    `go run ./tools/release build -ref "$REF" -out "$RUNNER_TEMP/dist"`,
    which builds outside the checkout, zips, writes `SHA256SUMS` and the
@@ -1160,6 +1161,79 @@ go build -trimpath -buildvcs=true -ldflags="-s -w -X main.version=X.Y.Z" \
   alone. A commit that carries two release tags stamps the higher one,
   so only that one can be released.
 
+#### Toolchain
+
+`pinnedGo` in `tools/release/main.go` is the only pin of the release
+toolchain. `windows-release.yml` and, since TASK-0069, `windows-test.yml`
+(D14) read it from that line with the same step, which
+`TestWorkflowsReadThePin` runs; `tools/release build` requires
+`go env GOVERSION` to equal it; and the asset check reads it from the
+tag that it checks. The tags v0.3.0 to v0.6.0 pin go1.27.4.
+
+- **The pin follows the patch releases.** Before each release tag, the
+  pin moves to the latest patch release of its minor version: the newest
+  stable `goX.Y.N` with the same `X.Y` that
+  `https://go.dev/dl/?mode=json` lists, so that the Windows binaries
+  carry the current patch fixes (the user's decision of 2026-12-15). The
+  move is a commit on `main` with T0 and T1 evidence, since it changes
+  `tools/release`, and `windows-test.yml` runs with the new pin after its
+  approved push. Moving to another minor version is a toolchain change
+  of its own, outside the release procedure.
+- **How the checks get the pinned toolchain.**
+  `scripts/release-asset-check` reads the pin from the tag's
+  `tools/release/main.go` with the workflow's pattern and exits 2 when
+  the tag pins no `goX.Y.Z`; `scripts/binary-scan` takes the version
+  from the binary's build information. Both call
+  `sh scripts/go-toolchain goX.Y.Z`, which prints the `bin` directory of
+  exactly that version: the `go` on `PATH` when it is that version, and
+  otherwise the toolchain that the go command fetches with
+  `GOTOOLCHAIN=goX.Y.Z go env GOROOT`. That command downloads the module
+  `golang.org/toolchain@v0.0.1-goX.Y.Z.<os>-<arch>` through `GOPROXY`
+  into the module cache, verifies it against the checksum database, and
+  makes its commands executable; nothing is installed anywhere else, and
+  later runs find it there. The caller puts the directory first on
+  `PATH`, unsets `GOROOT`, runs every `go` command with
+  `GOTOOLCHAIN=local` as before, and prints which toolchain it used and
+  whether it was fetched, without its path. A Go update on the local
+  machine therefore no longer stops the checks
+  ([LESSONS](../LESSONS.md), 2026-12-15).
+- **Refusals.** For `golang.org/toolchain`, the go command consults the
+  checksum database even with `GOSUMDB=off` or a matching `GONOSUMDB`,
+  except when `GOPROXY` is a single `file://` URL or
+  `GIT_HTTP_USER_AGENT` names `proxy.golang.org`, where those settings
+  apply again (`useSumDB` in Go 1.27.5's
+  `cmd/go/internal/modfetch/sumdb.go`). `scripts/go-toolchain`
+  therefore refuses to fetch, with exit 2, when `GOSUMDB` is `off`, when
+  `GOPRIVATE` or `GONOSUMDB` covers `golang.org/toolchain` under the go
+  command's module path pattern rule, and when `GOINSECURE` covers it,
+  which would allow a download without HTTPS. A pattern with a bracket
+  or a backslash, which `sh` and Go read differently, counts as
+  covering. It reads each setting with `go env`, so a value from the go
+  env file counts too, and its message names the setting, never its
+  value, which may hold private module paths. It also refuses a
+  toolchain that the go command took from a `goX.Y.Z` command on `PATH`,
+  which the go command prefers to a download and which nothing has
+  verified: the `GOROOT` it prints must be the module's directory in the
+  module cache. When the `go` on `PATH` is the version, nothing is
+  fetched and these settings do not matter.
+- **Reproduction.** A toolchain fetched this way rebuilds the release
+  byte for byte: with go1.27.4 from `scripts/go-toolchain` first on
+  `PATH`, `go run ./tools/release build -ref v0.6.0` in a clean clone at
+  the tag wrote the `SHA256SUMS` that the v0.6.0 draft check kept
+  (TASK-0069).
+- **Tests** (T1, never the network). `TestGoToolchain`
+  (`scripts/gotoolchain_test.go`) puts a fake `go` first on `PATH`, the
+  only test seam: it claims a version of the test's choosing, passes
+  every other command to the real go, and answers the fetch by linking
+  the real `GOROOT` into a temporary module cache, or by failing as the
+  go command does for a version that it cannot provide.
+  `TestBinaryScan` uses the same fake for a fetched toolchain, one that
+  cannot be fetched, and a refused fetch, and `TestReleaseAssetCheck` for
+  a fetched toolchain and a refused fetch. The asset check's fixture
+  pins the test's own Go, so that the
+  test runs with any local Go, and a copy of the script whose own
+  `tools/release` pins another version still passes with the tag's pin.
+
 #### Release notes
 
 `tools/release notes X.Y.Z` writes the release body: the `CHANGELOG.md`
@@ -1215,9 +1289,10 @@ binary, for tests. The draft and published forms read the repository in
 the current directory, its tag, `origin`, and `LICENSE`; with `--dir`,
 `<tree>` is that repository and `<directory>` holds what
 `tools/release build` wrote, whose `notes.md` stands for the release
-body, with the title `cuttle X.Y.Z`. The script finds `tools/release` and
-`scripts/binary-scan` beside itself, and `tools/release` reads the zips
-and the releases listing (`check-assets`, `release`).
+body, with the title `cuttle X.Y.Z`. The script finds `tools/release`,
+`scripts/binary-scan`, and `scripts/go-toolchain` beside itself, and
+`tools/release` reads the zips and the releases listing (`check-assets`,
+`release`).
 
 1. **Precondition and the release.** The tag's push has had its
    post-push `scripts/publish-scan` of `origin`, which showed no match
@@ -1226,8 +1301,11 @@ and the releases listing (`check-assets`, `release`).
    compiles. Resolve the tag's commit here, require `origin`'s tag
    (`git ls-remote origin`, peeled) to name the same commit, and require
    the commit to be an ancestor of `origin`'s `main`, which must be
-   present here. With `gh api --paginate`, drafts included, require
-   exactly one release for the tag, a draft (or, with `--published`, a
+   present here. Read `pinnedGo` from the tag's `tools/release/main.go`
+   and put that toolchain first on `PATH` ([Toolchain](#toolchain)); a
+   tag that pins no `goX.Y.Z`, a toolchain that cannot be fetched, and a
+   refused fetch exit 2. With `gh api --paginate`, drafts included,
+   require exactly one release for the tag, a draft (or, with `--published`, a
    published release), not a prerelease, titled `cuttle X.Y.Z`, with
    exactly the two zips and `SHA256SUMS`, each uploaded, and download them
    by asset ID into a new temporary directory; a `digest` that the
@@ -1240,8 +1318,9 @@ and the releases listing (`check-assets`, `release`).
    matched, so that the published zips are the tested ones. Require each
    zip to hold exactly `cuttle.exe`, `LICENSE`, and `README.txt`, and
    extract each into its own new directory.
-3. **Build info.** Run `go run ./tools/release verify` on each
-   `cuttle.exe`, and require `LICENSE` to equal the tag's.
+3. **Build info.** Run `tools/release verify` with `-go` set to the
+   tag's pin on each `cuttle.exe`, and require `LICENSE` to equal the
+   tag's.
 4. **Worktree.** Add a detached temporary worktree at the tag, which the
    next steps read and which is removed on exit.
 5. **Text scan.** Count the pattern matches with `/usr/bin/grep -a -i -E`
@@ -1251,9 +1330,10 @@ and the releases listing (`check-assets`, `release`).
 6. **Binary scan** of each `cuttle.exe` with the worktree as its tree,
    below. It must exit 0.
 7. **Reproduce, as an observation.** In the worktree, run
-   `tools/release build` with Go 1.27.4 and an empty module cache (Build
-   flags) and print, per architecture, whether `cuttle.exe` and the zip
-   are byte-identical to the downloaded ones (V13). A rebuild that fails
+   `tools/release build` with the tag's pinned Go and an empty module
+   cache (Build flags) and print, per architecture, whether `cuttle.exe`
+   and the zip are byte-identical to the downloaded ones (V13). A rebuild
+   that fails
    is printed as not reproduced. A
    mismatch is recorded in the task report and in
    [OPEN_ISSUES.md](../OPEN_ISSUES.md) and does not fail the check: the
@@ -1303,10 +1383,11 @@ prints the texts behind a 1 to stderr.
   `CUTTLE_RELEASE_ACCEPTED_TEXTS` may be empty. Each comes from the
   environment, or else from `./.env`, read in a subshell as
   `scripts/publish-scan` reads its own. The binary's build information
-  (`go version -m`) must name the toolchain of the `go` on `PATH`,
-  `GOOS=windows`, and the architecture given (OI-0006 AG-R4), and every
-  `go` command runs with `GOTOOLCHAIN=local`, so the baseline matches the
-  binary.
+  (`go version -m`) must name `GOOS=windows` and the architecture given
+  (OI-0006 AG-R4). The baseline is built with the toolchain that it
+  names, the `go` on `PATH` or one that `scripts/go-toolchain` fetches
+  ([Toolchain](#toolchain)), and every `go` command runs with
+  `GOTOOLCHAIN=local`, so the baseline matches the binary.
 - **Baseline.** `go list -deps` of the tree's `./cmd/cuttle` for the
   architecture, without the main module's own packages, internal
   packages, and the standard library's `vendor/` packages, gives the
@@ -1333,8 +1414,10 @@ prints the texts behind a 1 to stderr.
   `sh`); the normalization writes each stage to a file and checks it
   (OI-0006 AG-R2). An input that is missing, unreadable, or empty, an
   unclean tree, a failing `go list`, `go build`, `git` command, or
-  normalization stage, and a binary for another toolchain, `GOOS`, or
-  architecture all exit 2. The script drops the variables that would
+  normalization stage, a binary for another `GOOS` or architecture, and
+  a binary whose toolchain cannot be fetched or whose fetch
+  `scripts/go-toolchain` refuses all exit 2. The script drops the
+  variables that would
   point `git` at another repository, as `scripts/publish-scan` does.
 - **Time.** BSD `grep -o` with a long alternation reads about 51 s per
   MB, so the first pass keeps only the matching lines and `-o` reads
@@ -1356,7 +1439,9 @@ prints the texts behind a 1 to stderr.
   its temporary directory, never `.env`, and covers each exit status
   above, including scratch copies whose `grep` passes, normalization
   stages, `go list`, baseline build, or `git cat-file` fail, and since
-  TASK-0040 a binary of another toolchain (OI-0006 AI-R2), a tree under a
+  TASK-0040 a binary of another toolchain (OI-0006 AI-R2), whose
+  toolchain the scan fetches since TASK-0069 and which exits 2 when that
+  toolchain cannot be fetched, a tree under a
   `go.work`, and untracked files hidden by `status.showUntrackedFiles`
   (AI-R3), which the script handles with `GOWORK=off` and
   `--untracked-files=normal`. `TestReleaseAssetCheck`
@@ -1396,10 +1481,13 @@ the scan to make it pass.
 The [0006 D8 release procedure][d6-rp] gains these steps for every tag.
 The tap's steps do not change and may run alongside them.
 
-1. Before the tag: `CHANGELOG.md` has the version's section, and the
-   commit to tag is on `main` and has passed T0 including the Windows
-   cross-checks. Before the first Windows release, the user sets the
-   repository's default workflow permission to read and enables
+1. Before the tag: `pinnedGo` is the latest patch release of its minor
+   version that `https://go.dev/dl/?mode=json` lists, moved in its own
+   commit on `main` with T0 and T1 evidence if it was not
+   ([Toolchain](#toolchain)); `CHANGELOG.md` has the version's section;
+   and the commit to tag is on `main` and has passed T0 including the
+   Windows cross-checks. Before the first Windows release, the user sets
+   the repository's default workflow permission to read and enables
    immutable releases (Q4).
 2. The approved push of `vX.Y.Z`, followed by its post-push
    `scripts/publish-scan` of `origin`, starts `windows-release.yml`. When
@@ -1483,7 +1571,9 @@ test -z "$out"
 **Windows CI** (stage M5.7; the user chose to build it, Q2):
 `.github/workflows/windows-test.yml` on `push` to `main` and on
 `workflow_dispatch`, with the matrix `windows-2025` and `windows-11-arm`:
-Go 1.27.4 pinned, `go vet ./...`, `go build ./...`, and
+the Go that `tools/release` pins, which a `pin` job reads with the
+release workflow's step (since TASK-0069; the workflow named 1.27.4
+before), `go vet ./...`, `go build ./...`, and
 `go test -short -count=1 ./...`, including the windows-only tests of D2
 and D5. Tests that rely on Unix modes, `/tmp`, or Unix-only APIs either
 gain a Windows form or skip with a reason that names the assumption, and
@@ -1838,7 +1928,7 @@ func CheckPrivateDir(t testing.TB, dir string) bool
 
 // tools/release, M5.6 (TASK-0040): package main, standard library only,
 // with the subcommands build, verify, notes, check-assets, and release.
-const pinnedGo = "go1.27.4" // the only pin of the toolchain; the workflow reads it
+const pinnedGo = "go1.27.5" // the only pin of the toolchain; the workflows and the asset check read it
 func build(o buildOpts) error // the assets of a clean HEAD at the tag, or a snapshot
 func verifyBinary(path string, e expect) error
 func checkInfo(bi *debug.BuildInfo, e expect) []string

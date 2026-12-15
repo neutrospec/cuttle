@@ -936,18 +936,25 @@ gh workflow run windows-release.yml --repo neutrospec/cuttle --ref main -f ref=<
 A dry run (`-f ref=main -f dry_run=true`, or a tag with `dry_run=true`)
 builds and smoke-tests only.
 
-1. Before the tag: `CHANGELOG.md` has the version's section, and the
-   commit to tag is on `main` and has passed T0 including the Windows
-   cross-checks. Before the first Windows release, the user sets the
-   repository's default workflow permission to read and enables
-   immutable releases.
+1. Before the tag: `pinnedGo` in `tools/release/main.go` is the latest
+   patch release of its minor version that
+   `https://go.dev/dl/?mode=json` lists; if it is not, move it in its own
+   commit on `main` with T0 and T1 evidence
+   ([0011 D13, Toolchain](0011-windows-platform.md#toolchain)).
+   `CHANGELOG.md` has the version's section, and the commit to tag is on
+   `main` and has passed T0 including the Windows cross-checks. Before
+   the first Windows release, the user sets the repository's default
+   workflow permission to read and enables immutable releases.
 2. The approved push of `vX.Y.Z`, followed by its post-push
    `scripts/publish-scan` of `origin`, starts `windows-release.yml`, which
    builds, smoke-tests on `windows-2025` and `windows-11-arm`, attests,
    and creates a draft. It never publishes and never changes an existing
    release.
 3. From the main checkout's root, run
-   `sh scripts/release-asset-check vX.Y.Z`; it must pass. Download the
+   `sh scripts/release-asset-check vX.Y.Z`; it must pass. It uses the Go
+   that the tag pins, and when the local `go` is another version, the go
+   command fetches that one into the module cache with checksum
+   verification, which needs the network. Download the
    draft's assets into the orchestrator's scratch directory with
    `gh release download vX.Y.Z --repo neutrospec/cuttle --dir <scratch>/vX.Y.Z`;
    their `SHA256SUMS` must equal the one that the check printed, and is
