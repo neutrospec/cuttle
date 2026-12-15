@@ -193,7 +193,10 @@ Move resolved items to Closed with their resolving commit or evidence.
   everything they reach, matches every identity outside the allowed
   set against the patterns (`identity text`), and keeps the exact-set
   check for what `HEAD` and the other refs reach; OI-0004 rule 5,
-  AGENTS.md, `.env.example`, and 0006 D8 say so.
+  AGENTS.md, `.env.example`, and 0006 D8 say so. Its first run against
+  `origin` after the landing showed `refs ok`, `pull refs 1` (GitHub
+  dropped `refs/pull/1/merge` when the pull request closed), `identity
+  text 0`, `identities ok (1)`, and only the two OI-0004 matches.
 - Next action: design — settle BM-R1 and BL-R3 by reading raw objects,
   with the next change to `scripts/publish-scan`.
 
