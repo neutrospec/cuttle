@@ -245,11 +245,13 @@ truth. On resume, reconcile the board with them before acting.
   be exactly `CUTTLE_PUBLISH_IDENTITIES`.
 - GitHub releases of `neutrospec/cuttle` are drafts that only
   `windows-release.yml` creates, from a pushed tag or an approved
-  dispatch. A draft is tested by the outside tester when
+  dispatch. A draft is published with the user's approval after
+  `scripts/release-asset-check` passes on it, without waiting for the
+  outside tester; the check runs again after publication with the kept
+  `SHA256SUMS`. The outside tester tests the published release's zips
+  when
   [design 0011 D15](docs/design/0011-windows-platform.md#d15-outside-tester-and-milestone-close)
-  asks for it, and published with the user's approval after
-  `scripts/release-asset-check` passes on it; the check runs again after
-  publication with the kept `SHA256SUMS`. The steps are in the
+  asks for it. The steps are in the
   [Windows release assets](docs/design/0006-packaging-paths-and-lifecycle.md#windows-release-assets)
   procedure. Agents never upload or replace release assets, never create
   a release outside the workflow, never delete a published release, and

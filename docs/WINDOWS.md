@@ -9,16 +9,16 @@ interfaces. This guide gives the Windows steps. The
 and [design 0011](design/0011-windows-platform.md) records the decisions
 behind this guide.
 
-Every release from 0.3.0 on has Windows zips, which the project's
-release workflow builds into a draft GitHub release. The first Windows
-release is published only after a tester outside the project has run
-the [Windows checklist](WINDOWS_CHECKLIST.md) on its zips
+Every release from 0.3.0 on has Windows zips on its
+[GitHub release](https://github.com/neutrospec/cuttle/releases), built
+by the project's release workflow and checked before the release is
+published. Download them as [Download and check](#download-and-check)
+shows, or build them from the release tag
+([Build the zips from the tag](#build-the-zips-from-the-tag)). A tester
+outside the project runs the [Windows checklist](WINDOWS_CHECKLIST.md)
+on the zips of published releases
 ([design 0011 D15](design/0011-windows-platform.md#d15-outside-tester-and-milestone-close)).
-No release has passed that check yet, so none is published and no
-Windows zip can be downloaded. Until one is, build the zips from the
-release tag
-([Build the zips from the tag](#build-the-zips-from-the-tag)). Below,
-`X.Y.Z` stands for the version you install.
+Below, `X.Y.Z` stands for the version you install.
 
 Conventions:
 
@@ -55,7 +55,7 @@ a firewall rule rely on, and nothing is installed for other accounts.
 
 ### Build the zips from the tag
 
-While no Windows release is published, build the zips on a Mac or a
+Instead of downloading the zips, you can build them on a Mac or a
 Linux machine with Git and Go. The `go` that comes first on the `PATH`
 must be exactly the Go version that `tools/release/main.go` pins at the
 tag (`pinnedGo`), such as go1.27.4 for v0.3.0 to v0.6.0: the build
@@ -66,8 +66,8 @@ Go 1.21 or later downloads the pinned one into its module cache, checks
 it against the Go checksum database, and prints where it is. You can
 instead download that version's archive for your system from
 <https://go.dev/dl/>, unpack it, and put its `go/bin` directory first on
-`PATH`. If you were given the draft's zip and `SHA256SUMS`, as a tester
-is, skip the build.
+`PATH`. If you were given the release's zip and `SHA256SUMS`, as a
+tester is, skip the build.
 
 ```sh
 git clone https://github.com/neutrospec/cuttle.git
@@ -84,7 +84,7 @@ go run ./tools/release build -ref vX.Y.Z -out ../cuttle-X.Y.Z-windows
 - The output directory then holds `cuttle-X.Y.Z-windows-amd64.zip`,
   `cuttle-X.Y.Z-windows-arm64.zip`, `SHA256SUMS`, and `notes.md`. The
   zips and `SHA256SUMS` are the same, byte for byte, as those of the
-  release workflow's draft: the project's release check rebuilds them
+  GitHub release: the project's release check rebuilds them
   this way for each release and has found them identical. The build
   checks its output before it exits.
 - Copy the zip for your processor and `SHA256SUMS` to the Windows
@@ -111,11 +111,10 @@ The last line must print `SHA-256 OK`. On `MISMATCH`, delete both files
 and stop. `SHA256SUMS` has one line per zip: the 64 hex digits of its
 SHA-256, two spaces, and its name. `curl.exe` is the curl that ships with
 Windows; in Windows PowerShell 5.1, plain `curl` is a different command.
-Once a release is published, you can also download both files from the
-release page with a browser into Downloads and run the block without
-its two `curl.exe` lines. Until then the `curl.exe` lines fail, and the
-files come from your own build
-([Build the zips from the tag](#build-the-zips-from-the-tag)).
+You can also download both files from the release page with a browser
+into Downloads, or put the files of your own build there
+([Build the zips from the tag](#build-the-zips-from-the-tag)), and run
+the block without its two `curl.exe` lines.
 
 With the [GitHub CLI](https://cli.github.com/), this also checks that
 the zip was built by the project's release workflow,
@@ -128,7 +127,7 @@ gh attestation verify $zip --repo neutrospec/cuttle `
 ```
 
 For a zip that you built from the tag, the same command shows whether
-it is the file that the workflow built and attested for the draft.
+it is the file that the workflow built and attested for the release.
 
 ### Unpack and add to the PATH
 
@@ -167,9 +166,8 @@ The folder then holds `cuttle.exe`, `LICENSE`, and `README.txt`, and
 
 > **Unverified.** Step
 > [A24](WINDOWS_CHECKLIST.md#a24--install-and-remove-with-the-guides-commands-required)
-> runs both blocks without the two `curl.exe` lines, because the files of
-> an unpublished release cannot be downloaded yet, and checks that the
-> `Path` keeps its type and entries.
+> runs both blocks without the two `curl.exe` lines, on the files that
+> A3 checked, and checks that the `Path` keeps its type and entries.
 > [A3](WINDOWS_CHECKLIST.md#a3--download-check-and-unblock-required) and
 > [A4](WINDOWS_CHECKLIST.md#a4--version-and-paths-required) check the
 > hash comparison, `Unblock-File`, `Expand-Archive`, and
@@ -417,9 +415,8 @@ reload only these two ways. To restart, run `cuttle stop`, then
    accepted, and other changes that an upgrade brings.
 2. `cuttle stop`. `Expand-Archive` cannot replace `cuttle.exe` while it
    runs.
-3. Run both [install](#install) blocks with the new version in `$v`,
-   after building its zips while no release is published. The `Path` is
-   already set, and `-Force` replaces the files.
+3. Run both [install](#install) blocks with the new version in `$v`.
+   The `Path` is already set, and `-Force` replaces the files.
 4. `cuttle check`, and fix what it reports.
 5. `Start-ScheduledTask -TaskName cuttle`, or `cuttle serve` in a
    console.

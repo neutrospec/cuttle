@@ -33,8 +33,8 @@ changes and upgrade notes of each release, and the
 [roadmap](docs/ROADMAP.md) lists what is planned.
 
 - **Platforms:** macOS, installed with Homebrew; Windows 11 and Windows 10
-  22H2 on x64 and Arm64, built from source for now, because no Windows
-  download is published yet ([Windows](#windows)).
+  22H2 on x64 and Arm64, from the zips on each GitHub release
+  ([Windows](#windows)).
 - **Checked:** an automated client check runs headless Chrome and
   `/usr/bin/curl` on macOS through cuttle against test servers; an edge
   and a gateway instance have been checked together on two Macs; and
@@ -138,11 +138,11 @@ curl -x http://127.0.0.1:3128 https://example.com/   # in another terminal
 
 cuttle runs on Windows 11 and Windows 10 22H2, on x64 and Arm64, from
 `cuttle-X.Y.Z-windows-amd64.zip` or `cuttle-X.Y.Z-windows-arm64.zip`.
-These zips are built for every release, but the first Windows release is
-published only after a person outside the project has checked it on a
-Windows machine, and none has passed that check yet. Until then, build
-the zips from a release tag on a Mac or a Linux machine, with `X.Y.Z` the
-newest version in the changelog:
+Every release from 0.3.0 on attaches these zips and their `SHA256SUMS` to
+its [GitHub release](https://github.com/neutrospec/cuttle/releases);
+follow the [Windows guide](docs/WINDOWS.md) to download, check, and
+install them. You can instead build the zips from a release tag on a Mac
+or a Linux machine, with `X.Y.Z` the newest version in the changelog:
 
 ```sh
 git clone https://github.com/neutrospec/cuttle.git
@@ -165,7 +165,7 @@ instead download that version's archive for your system from
 `PATH`.
 
 The output directory then holds both zips and their `SHA256SUMS`, the
-same files that the release will publish. Put the zip for your processor
+same files that the release publishes. Put the zip for your processor
 and `SHA256SUMS` in Downloads on the PC and follow the
 [Windows guide](docs/WINDOWS.md) from its
 [download check](docs/WINDOWS.md#download-and-check), without its two
@@ -435,8 +435,9 @@ skipped test with its reason;
 its commands and the rules for tests that cannot run on Windows. At each
 tag, [windows-release.yml](.github/workflows/windows-release.yml) builds
 the Windows zips into a draft release, which `scripts/release-asset-check`
-checks. The first Windows release, and later releases that change Windows
-code, are published only after the outside tester's check
+checks before the user publishes it. The outside tester then checks
+the published zips of the first release they can test, and of later
+releases that change Windows code
 ([D13](docs/design/0011-windows-platform.md#d13-release-assets),
 [D15](docs/design/0011-windows-platform.md#d15-outside-tester-and-milestone-close)).
 `tools/release` builds the same zips outside the workflow, byte for byte,

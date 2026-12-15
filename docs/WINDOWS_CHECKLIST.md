@@ -24,9 +24,8 @@ criterion (H) or assumption (V) of design 0011.
 - The zip for your architecture, `cuttle-X.Y.Z-windows-amd64.zip` or
   `cuttle-X.Y.Z-windows-arm64.zip`, and the file `SHA256SUMS`, both in
   your Downloads folder, and the version number `X.Y.Z`. The project
-  sends them to you from the unpublished draft release of that version;
-  they are exactly the files that the release will publish once your
-  Part A passes.
+  sends them to you from the published GitHub release of that version;
+  they are exactly the files that the release publishes.
 - PowerShell. Windows PowerShell 5.1, which every Windows has, is enough;
   steps marked **PowerShell 7** need PowerShell 7.
 - Optional: the password of an administrator account, for steps marked
@@ -123,9 +122,9 @@ Get-ChildItem "$t\bin" | Select-Object Name
 Expected: the printed hash equals the 64 hex digits of the matching
 `SHA256SUMS` line; the folder holds `cuttle.exe`, `LICENSE`, and
 `README.txt`. Copy the printed hash into the report: hashes reveal
-nothing private, and the project compares yours with the draft's
-before it publishes. Record whether the `Zone.Identifier` line appeared (a file
-downloaded with a browser has one).
+nothing private, and the project compares yours with the release's
+`SHA256SUMS` that it kept. Record whether the `Zone.Identifier` line
+appeared (a file downloaded with a browser has one).
 
 Optional, before `Unblock-File`: open the zip in Explorer and double-click
 `cuttle.exe` inside it. Record whether "Windows protected your PC"

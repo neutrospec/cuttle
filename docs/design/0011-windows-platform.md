@@ -3,7 +3,9 @@
 **Status** — Accepted (TASK-0028: proposed on 2026-11-27, Q1–Q4
 answered by the user on 2026-11-28); stages M5.1 to M5.7 landed on
 2026-11-28; H19, Part A of the [Windows checklist](../WINDOWS_CHECKLIST.md)
-by the outside tester, waits for the 0.3.0 draft. M5.1 (TASK-0032) split
+by the outside tester, waits for the tester, who since the user's
+decision of 2026-12-15 runs it on the zips of a published release (D15,
+TASK-0070). M5.1 (TASK-0032) split
 D3's `host_down` class from `net_down`, settled the binary scan's in-tree
 check, normalization, and platform check (D13), and named the landed
 interfaces. M5.2 (TASK-0033) gave the `icacls` fix for a directory its
@@ -924,9 +926,10 @@ The guide's section on running an unsigned binary, and the release notes
 
 **Decision: A.** It gives users verifiable provenance, builds nothing on
 the local machine, and keeps the rule that agents push only `main` and
-tags to `origin`. The workflow creates a draft, so the asset check, the
-outside tester's Part A (D15), and the user's approval all come before
-the release page lists the assets. A draft is not secret, though: anyone
+tags to `origin`. The workflow creates a draft, so the asset check and
+the user's approval come before the release page lists the assets; the
+outside tester's Part A (D15) runs on the published zips. A draft is
+not secret, though: anyone
 signed in to GitHub can download a public repository's workflow
 artifacts, so the build job keeps its artifact for one day
 (`retention-days: 1`), and the attestations put the zips' digests on
@@ -1042,13 +1045,14 @@ lands, with the user's approval:
   of that draft run with `--dispatched`. The new run rebuilds from the
   unchanged tagged tree, but
   nothing assumes that its binaries equal the earlier ones: the new
-  draft goes through the whole asset check again, and an earlier Part A
-  result carries over only when the new `SHA256SUMS` equals the tested
-  one; otherwise the tester runs Part A again.
-- A defect in the tagged tree, found by the smoke job, the asset check,
-  or Part A, is never rebuilt under the same tag. The fix lands on `main`
+  draft goes through the whole asset check again.
+- A defect in the tagged tree, found by the smoke job or the asset
+  check, is never rebuilt under the same tag. The fix lands on `main`
   and ships as the next patch version; the tag stays, and its draft is
   deleted.
+- A defect that Part A finds is in a published release, which is never
+  deleted or rebuilt. It becomes findings of the task that owns the
+  code, and the fix ships as the next patch version (D15).
 - Deleting a draft is one narrow step: the user deletes it on the release
   page, or approves the orchestrator running, for the release ID that the
   listing gave for the tag,
@@ -1314,8 +1318,9 @@ body, with the title `cuttle X.Y.Z`. The script finds `tools/release`,
    without the field exits 2. For the draft it is only printed.
 2. **Checksums and contents.** Check `SHA256SUMS` against the files.
    With `--published`, also require it to equal the `SHA256SUMS` file
-   given, the one that the draft check kept and the tester's hashes
-   matched, so that the published zips are the tested ones. Require each
+   given, the one that the draft check kept and that the tester's hashes
+   must match, so that the published zips are the checked and tested
+   ones (D15). Require each
    zip to hold exactly `cuttle.exe`, `LICENSE`, and `README.txt`, and
    extract each into its own new directory.
 3. **Build info.** Run `tools/release verify` with `-go` set to the
@@ -1498,20 +1503,22 @@ The tap's steps do not change and may run alongside them.
    their `SHA256SUMS` must equal the one that the check printed, and is
    the kept `SHA256SUMS`. The orchestrator records its two lines in the
    task entry; hashes are not private.
-4. When D15 asks for it, as for the first Windows release: the user sends
-   the zip for the tester's machine, the kept `SHA256SUMS`, and the link
-   of the guide at the tag,
-   `https://github.com/neutrospec/cuttle/blob/vX.Y.Z/docs/WINDOWS.md`, to
-   the outside tester. The hash that the tester reports from checklist
-   step A3 must equal that zip's line of the kept `SHA256SUMS` (OI-0006
-   AG-R3), and Part A must pass.
-5. With the user's approval, publish the draft with
+4. With the user's approval, publish the draft with
    `gh release edit vX.Y.Z --repo neutrospec/cuttle --draft=false`.
-6. Run `sh scripts/release-asset-check --published vX.Y.Z <kept SHA256SUMS>`;
+   Publication does not wait for the outside tester (D15).
+5. Run `sh scripts/release-asset-check --published vX.Y.Z <kept SHA256SUMS>`;
    it must pass, which requires the published release to be immutable.
+6. When D15 asks for it, as it does until Part A has passed once: the
+   user sends the zip for the tester's machine, the kept `SHA256SUMS`, and
+   the link of the guide at the tag,
+   `https://github.com/neutrospec/cuttle/blob/vX.Y.Z/docs/WINDOWS.md`, to
+   the outside tester, who runs Part A on them when they can. The hash
+   that the tester reports from checklist step A3 must equal that zip's
+   line of the kept `SHA256SUMS` (OI-0006 AG-R3). The results go to the
+   compatibility matrix, and a failure is handled as D15 says.
 
 A draft that a dispatch made after a workflow fix goes through steps 3
-and 6 with `--dispatched`.
+and 5 with `--dispatched`.
 
 Agents never upload or replace release assets, never create a release
 outside the workflow, never delete a published release, and delete a
@@ -1648,32 +1655,45 @@ As built in M5.7 (TASK-0039):
   records the results in the [compatibility matrix](../COMPATIBILITY.md)
   under a new Windows section, and defects become findings of the task
   that owns the code.
-- **The tester tests the draft's own zips** (option (b) of Q1, which
-  the user chose). The tag is pushed, the workflow builds the draft, the
-  asset check passes, and the user sends the draft's zips, its
-  `SHA256SUMS`, and the link of the guide at the tag to the tester; the
-  draft is published only after Part A
-  passes (D13, release procedure steps 3–6). Publishing a draft does not
-  change its assets, and the published check requires their SHA-256 to be
-  the tested ones, so the published binary is the tested one by identity.
-  A build made elsewhere could not show that, because the version Go
-  stamps depends on the tags the checkout sees, and a build before the
-  tag differs from the release (D13). V13 therefore gates nothing.
-- **The cost:** a public tag `vX.Y.Z` exists before the Windows test
-  passes, although no Windows asset is published until it does.
-- **When Part A fails**, the same tag is not built again. The fix lands
-  on `main` and ships as the next patch version, which the tester tests
-  the same way, and the failed version's draft is deleted by the approved
-  step of D13.
-- **When the tester runs.** For the first Windows release, and for every
-  later release whose changes since the last tested release touch a
-  `_windows.go` file, `internal/sysx`, or a decision of this record.
+- **The tester tests the release's own zips** (option (b) of Q1, which
+  the user chose, with the timing that the user changed on 2026-12-15,
+  below). The tag is pushed, the workflow builds the draft, the asset
+  check passes, the user approves publication, and the published check
+  passes; then the user sends the release's zips, the kept `SHA256SUMS`,
+  and the link of the guide at the tag to the tester (D13, release
+  procedure steps 3–6). Publishing a draft does not change its assets,
+  the published check requires their SHA-256 to be the kept ones, and
+  the hash from checklist step A3 ties them to the tester's copy, so the
+  tested binary is the published one by identity. A build made
+  elsewhere could not show that, because the version Go stamps depends
+  on the tags the checkout sees, and a build before the tag differs
+  from the release (D13). V13 therefore gates nothing.
+- **Publication does not wait for the tester** (the user's decision of
+  2026-12-15: "Publish them on GitHub without the test"). Under option
+  (b) as chosen on 2026-11-28, a draft was published only after Part A
+  passed. The decision replaces that timing, not the choice to test the
+  release's own zips. That day, with the user's approval, the drafts of
+  v0.3.0, v0.4.0, v0.5.0, v0.5.1, and v0.6.0, each of which had passed
+  the asset check, were published before any Part A had run. The tester
+  runs Part A on the zips of a published release when they can.
+- **The cost:** users can download Windows zips that nobody has yet
+  started on Windows as a standard user, the cost that Q1 names for
+  option (c); the smoke job and the asset check still pass before
+  publication.
+- **When Part A fails**, the published release stays: it is never
+  deleted or rebuilt. The failure becomes findings of the task that owns
+  the code, the fix lands on `main` and ships as the next patch version,
+  and the tester tests that version the same way.
+- **When the tester runs.** On a published release, when the tester
+  can, until Part A's required steps have passed once; after that, for
+  every later release whose changes since the last tested release touch
+  a `_windows.go` file, `internal/sysx`, or a decision of this record.
   Other releases rely on T0, the smoke job, and the asset check, and the
-  release procedure skips step 4.
+  release procedure skips step 6.
 - **M5 closes** when every stage has landed with its evidence, the smoke
   job has passed on both runners, and Part A's required steps pass on at
-  least one Windows 11 machine as a standard user, on the draft of the
-  first Windows release. As [AGENTS.md][agents] allows, the next
+  least one Windows 11 machine as a standard user, on the zips of a
+  published release. As [AGENTS.md][agents] allows, the next
   milestone's work may run while the tester works.
 
 ### D16. Later: interface selection on Windows
@@ -1961,7 +1981,7 @@ decisions and criteria fix.
 | The release asset check fails | The draft stays unpublished; the cause decides between a new dispatch and the next patch version, as for a failed job |
 | The binary scan finds a new match | The D13 triage: a leak stops the release; public code or binary noise needs the user's acceptance before publication, and the accepted text goes only into `.env`, while tracked records name a generic description, the module, and a count |
 | A scan input is missing, unreadable, or empty, or a scan command fails | Exit 2 with no pass line; the release waits until the check runs to the end |
-| Part A fails on a draft | The draft is not published and is deleted by the approved step; the fix ships as the next patch version, tested the same way |
+| Part A fails on a published release | The release stays published and is never deleted or rebuilt; the failure becomes findings of the task that owns the code, and the fix ships as the next patch version, tested the same way (D15) |
 | An existing statistics, log, or crash file has an owner outside T | Refused: statistics `unavailable`, `cuttle serve` stops at start for the log, no crash output for `crash.log` (D5) |
 
 ## Acceptance criteria
@@ -1989,7 +2009,7 @@ mocks unless marked otherwise.
 | H16 | `tools/release verify` accepts binaries that `build` made at a clean tagged `HEAD` and refuses ones whose `Main.Version` is not the tag, among them a build made before the tag, which carries a pseudo-version; ones built from a dirty tree (`+dirty`, `vcs.modified=true`), without `-trimpath`, with cgo, or for the other architecture. `build` refuses an output directory inside the checkout. `scripts/release-asset-check --dir` passes on assets that `build` made and fails on a planted pattern match in `README.txt`, an extra asset, a wrong `SHA256SUMS` line, an extra zip entry, and a binary with a planted matching string that the baseline lacks; `--published` with a `SHA256SUMS` other than the assets' fails. The D13 binary scan exits 1 for a new text and for an accepted text that occurs in the tree, 0 when every new text is accepted and outside the tree, and 2 for a missing, unreadable, or empty input, an empty or invalid pattern, an unclean tree, a failing baseline build, and scratch copies whose first-pass or `-o` `grep` call is replaced by a command that exits 2; no run that exits 2 prints a pass line. | T1 `TestReleaseVerify`, `TestReleaseAssetCheck` |
 | H17 | After the workflow lands, a `dry_run` dispatch on `main` passes build and smoke on `windows-2025` and `windows-11-arm`, smoke including the refused `S-1-5-11` grant and `stats` `enabled`. At each release, the release job refuses a tag that already has a release, the draft holds exactly the three assets with attestations, the asset check passes on the draft, and after publication it passes with the draft's kept `SHA256SUMS`. | Post-landing and at each release (D13) |
 | H18 | Windows CI: `go test -short ./...` passes on both runners, and every skipped test names its reason. | Post-landing (D14) |
-| H19 | Part A of the Windows checklist passes on at least one Windows 11 machine as a standard user, on the draft zips of the first Windows release, before the draft is published, with the results in the compatibility matrix. | T2, manual, outside tester (D15) |
+| H19 | Part A of the Windows checklist passes on at least one Windows 11 machine as a standard user, on the zips of a published release, with the results in the compatibility matrix. | T2, manual, outside tester (D15) |
 | H20 | On the M5.1 candidate, the orchestrator runs the D13 binary scan on `GOOS=windows` builds for both architectures, made with `-trimpath -ldflags='-s -w'`, with the `.env` patterns and a clean worktree at the candidate, and records its exit status and distinct-text counts and, for each new text, only its triage case, a generic description, its module or `GOROOT` package, and a count, never the text or the pattern; accepted texts go into `CUTTLE_RELEASE_ACCEPTED_TEXTS` in `.env`. The method is thus proven before a release depends on it. | M5.1, manual, orchestrator |
 
 ## Implementation split
@@ -2074,11 +2094,11 @@ record in 0006, 0007, and 0008, and the roadmap proposal.
   `bind_private` refused on Windows, and the Windows stub of the stage D
   route seam.
 - **AGENTS.md** "Checkout and landing": releases are drafts made only by
-  `windows-release.yml`, tested by the outside tester when D15 asks for
-  it, and published after `scripts/release-asset-check` passes and with
-  the user's approval; agents never upload or replace assets, never
-  delete a published release, and delete a draft only by the approved
-  step of D13.
+  `windows-release.yml`, published after `scripts/release-asset-check`
+  passes and with the user's approval, and tested by the outside tester
+  after publication when D15 asks for it; agents never upload or
+  replace assets, never delete a published release, and delete a draft
+  only by the approved step of D13.
 - **`.env.example`** (M5.1): `CUTTLE_RELEASE_ACCEPTED_TEXTS`, the texts
   that the binary scan's triage accepted, with a placeholder (D13).
 - **Repository settings** (the user, before the first Windows release):
@@ -2095,7 +2115,9 @@ record in 0006, 0007, and 0008, and the roadmap proposal.
 The user answered all four on 2026-11-28: option (b) for Q1, as D15
 describes; yes to Q2, so M5.7 is built; no macOS binaries (Q3); and yes
 to Q4, so immutable releases are enabled before the first Windows
-release. The questions are kept as asked.
+release. The questions are kept as asked. On 2026-12-15 the user changed
+the timing of Q1's option (b): a release is published without waiting
+for Part A, which the tester runs on its published zips (D15).
 
 - **Q1. How should the first Windows release be tested?** Go stamps the
   release version into the binary from the tag, so a binary built before
@@ -2145,9 +2167,11 @@ release. The questions are kept as asked.
 - Every macOS release also publishes Windows assets after a check that
   the user approves; a release now has two independent outward steps, the
   tap's and the draft's.
-- A release tag is public before its Windows test passes, and a Windows
-  defect in the tagged tree costs that version its Windows assets: the
-  fix ships as the next patch version (D13, D15).
+- A release and its Windows zips are public before the outside tester's
+  Windows test runs, and a Windows defect that Part A finds stays in
+  that published version: the fix ships as the next patch version. A
+  defect in the tagged tree that the smoke job or the asset check finds
+  costs that version its Windows assets (D13, D15).
 - Windows defects surface after landing, through the smoke job, the
   CI job, and the outside tester; the macOS gates only show that
   cuttle builds for Windows and that its Windows decisions are right in

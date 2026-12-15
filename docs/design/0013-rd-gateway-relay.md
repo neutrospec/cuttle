@@ -1482,10 +1482,10 @@ addresses.
   decisions of 0011, D1's scope and D11's guide, so a release that
   carries them falls under D15's rule: the outside tester runs Part A of
   the [Windows checklist](../WINDOWS_CHECKLIST.md) on that release's
-  draft before it is published. That is a release gate of 0011 and
-  independent of RD2. The `mstsc` check RD2 is a milestone check of M6,
-  which the user runs on a Windows PC of their own (Q6); the checklist
-  gains no part for it.
+  zips, after it is published since the user's decision of 2026-12-15.
+  That is a check of 0011 and independent of RD2. The `mstsc` check RD2
+  is a milestone check of M6, which the user runs on a Windows PC of
+  their own (Q6); the checklist gains no part for it.
 
 ### D17. Room for a Microsoft RD Gateway upstream
 

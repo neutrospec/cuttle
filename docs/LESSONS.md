@@ -866,3 +866,20 @@ removes entries. Append new entries at the end, oldest first.
   in an `sh` script file. Set per-call variables in a subshell, such as
   `(VAR=x; export VAR; shellfunc)`, or reset them on purpose after the
   call.
+
+### 2026-12-15 — designer — Edit replacements that end mid-line
+
+- Task: TASK-0070, rewording wrapped paragraphs of design records with
+  the Edit tool.
+- Attempts: four paragraphs had to be rewrapped after the first edit,
+  one of them twice.
+- What failed: the old text started or ended inside a wrapped line, as
+  `split\nD3's` in the status of design 0011 did, and the new text
+  rewrapped only its own part, so the rest of the file's line was
+  joined to the new text's last line. The 0011 status, its AGENTS.md
+  summary, and the 0013 D16 paragraph were left with lines of over 100
+  characters, which `git diff --check` does not report.
+- What to do instead: start and end the old text at line ends, so that
+  it covers whole lines of the paragraph, and after each Edit print the
+  lengths with `sed -n 'A,Bp' FILE | awk '{print length": "$0}'` or read
+  `git diff` before committing.

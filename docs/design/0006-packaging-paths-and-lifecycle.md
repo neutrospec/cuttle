@@ -960,25 +960,27 @@ builds and smoke-tests only.
    their `SHA256SUMS` must equal the one that the check printed, and is
    the kept `SHA256SUMS`. The orchestrator records its two lines in the
    task entry; hashes are not private.
-4. When [0011 D15](0011-windows-platform.md#d15-outside-tester-and-milestone-close)
-   asks for it, as for the first Windows release: the user sends the zip
-   for the tester's machine, the kept `SHA256SUMS`, and the link of the
-   guide at the tag,
-   `https://github.com/neutrospec/cuttle/blob/vX.Y.Z/docs/WINDOWS.md`, to
-   the outside tester. The hash that the tester reports from checklist
-   step A3 must equal that zip's line of the kept `SHA256SUMS`, and Part A
-   must pass.
-5. With the user's approval, publish the draft with
+4. With the user's approval, publish the draft with
    `gh release edit vX.Y.Z --repo neutrospec/cuttle --draft=false`.
-6. Run
+   Publication does not wait for the outside tester.
+5. Run
    `sh scripts/release-asset-check --published vX.Y.Z <scratch>/vX.Y.Z/SHA256SUMS`;
    it must pass, which requires the published release to be immutable.
+6. When [0011 D15](0011-windows-platform.md#d15-outside-tester-and-milestone-close)
+   asks for it, as it does until Part A has passed once: the user sends
+   the zip for the tester's machine, the kept `SHA256SUMS`, and the link
+   of the guide at the tag,
+   `https://github.com/neutrospec/cuttle/blob/vX.Y.Z/docs/WINDOWS.md`, to
+   the outside tester, who runs Part A on them when they can. The hash
+   that the tester reports from checklist step A3 must equal that zip's
+   line of the kept `SHA256SUMS`. A failure becomes findings of the task
+   that owns the code, and the fix ships as the next patch version.
 
 A failed workflow run leaves no release or only a draft. A defect in the
 workflow is fixed on `main`, any draft that the failed run left is
 deleted, and the tag is dispatched again with `-f ref=vX.Y.Z
 -f dry_run=false`. That run's attestations name `main` and main's commit
-rather than the tag's, so steps 3 and 6 for its draft add `--dispatched`
+rather than the tag's, so steps 3 and 5 for its draft add `--dispatched`
 to the asset check. A defect in the tagged tree ships as the next patch
 version, and the tag stays. A
 draft is deleted only by the user on the release page, or by the

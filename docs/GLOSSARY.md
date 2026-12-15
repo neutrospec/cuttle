@@ -212,9 +212,9 @@ commits and the research notes use older wording; the
   `scripts/release-asset-check` checks them before and after the user
   publishes the draft ([0011 D13][d11-13]).
 - **Outside tester.** A person outside the project who runs the
-  [Windows checklist](WINDOWS_CHECKLIST.md) on a Windows machine, on the
-  draft's own zips, and reports pass, fail, or skip per step without
-  private values ([0011 D15][d11-15]).
+  [Windows checklist](WINDOWS_CHECKLIST.md) on a Windows machine, on a
+  published release's own zips, and reports pass, fail, or skip per step
+  without private values ([0011 D15][d11-15]).
 
 ## Testing
 
