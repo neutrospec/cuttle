@@ -1252,13 +1252,16 @@ Move resolved items to Closed with their resolving commit or evidence.
     older instance runs migrates the database and then exits; the older
     instance keeps writing but runs without statistics after its next
     restart. Migrate only after the control socket is held, or record
-    the consequence.
+    the consequence. Since version 3 (TASK-0065) the older instance no
+    longer keeps writing: its 14-value upsert fails at once against the
+    version 3 table (BJ-R1).
   - BD-R2 (from the TASK-0053 re-check, nit, statistics):
     `user_version` is read outside the `BEGIN IMMEDIATE` transaction of
     the migration (`internal/stats/store.go`); harmless for version 2,
     but a later version 3 migration raced by a version 2 binary could
     rebuild the table and set the version back. Read the version again
-    inside the transaction.
+    inside the transaction. Reachable since TASK-0065 added version 3;
+    see BJ-R1.
   - BD-R3 (from the TASK-0053 re-check, nit, docs): the version 2
     rebuild roughly doubles `stats.db` until incremental vacuum returns
     the pages, the `-wal` stays at the new table's size until cuttle
@@ -1282,7 +1285,9 @@ Move resolved items to Closed with their resolving commit or evidence.
     "Target, 24 h" column skips statistics rows folded into `*`, so it
     undercounts on a busy instance while its header says "all
     connections to the target" (`internal/stats/query.go` `HostTotals`,
-    `internal/admin/forwards.go`); say so in the column's title.
+    `internal/admin/forwards.go`); say so in the column's title. Settled
+    in TASK-0065: the column shows the forward's own rows through
+    `ForwardTotals`, a fold keeps the forward, and `HostTotals` is gone.
   - BF-R2 (from the TASK-0054 review, minor, admin): when the file has
     `[rd_gateway]` and the running instance has none, the certificate
     panel says "The certificate pair did not load" beside "Not running
@@ -1342,12 +1347,44 @@ Move resolved items to Closed with their resolving commit or evidence.
     the workflow (V13); 0.3.0 to 0.5.1 each reproduced identically in
     the asset check, and the TASK-0062 review rebuilt v0.5.1 from the tag
     with identical sums.
+  - BJ-R1 (from the TASK-0065 review, minor, statistics): BD-R2 is now
+    reachable. `migrate` reads `user_version` outside the `BEGIN
+    IMMEDIATE` transaction (`internal/stats/store.go` `migrate` and
+    `upgrade`). With a version 1 database, a 0.5.x binary that read
+    version 1 waits on the lock while this binary migrates to 3, then
+    runs its own step to 2 on the version 3 table and commits; the
+    result is version 2 without `forward`, and this binary's upserts
+    fail (`table host_hour has 14 columns but 15 values were supplied`)
+    until its next start migrates again. The window is the whole
+    migration, seconds long; no rows are lost. Read the version again
+    inside the transaction (equal: done; higher: `ErrNewerSchema`;
+    lower: start from it), test the interleaving, and update BD-R1.
+  - BJ-R2 (from the TASK-0065 review, minor, admin layout): with
+    interfaces configured, the domains page's Forward select splits the
+    From and To date pair: at 1280 px To and Show wrap to a second row,
+    and at 390 px the rows become Forward and From, then To and Show
+    (`internal/admin/templates/domains.html`). The prototype drew no
+    interface or date fields. Keep the date pair on one row.
+  - BJ-R3 (from the TASK-0065 review, nit, statistics; the open part of
+    BD-R3): after the step to version 3 the `-wal` stays about the new
+    table's size until cuttle stops (72.8 MB at 720,000 rows, about
+    0.2 GB at the 90-day cap), while 0005 D3 says the WAL stays small.
+    Run `PRAGMA wal_checkpoint(TRUNCATE)` after the upgrade commits, or
+    say so in 0005 D2 and the changelog's Upgrading section.
+  - BJ-R4 (from the TASK-0065 review, nit, statistics; BD-R5 again):
+    the migration's `BeginTx` error is still returned unwrapped
+    (`internal/stats/store.go`), so a locked database at start logs
+    `context deadline exceeded` or `database is locked` without naming
+    the migration.
+  - BJ-R5 (from the TASK-0065 review, nit, docs): one line of README's
+    statistics paragraph is 98 characters and was not rewrapped.
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
-  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BC-R1, BD-R1–BD-R3, BD-R5, BF-R1–BF-R5, BG-R1–BG-R6, BH-R1, BI-R1 and BI-R3) in the
+  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BC-R1, BD-R1–BD-R3, BD-R5, BF-R2–BF-R5, BG-R1–BG-R6, BH-R1, BI-R1, BI-R3,
+  and BJ-R1–BJ-R5) in the
   briefs of the stages they affect; the producer closes each item with
-  the commit that settles it. TASK-0063 settled BI-R4, the
+  the commit that settles it. TASK-0065 settled BF-R1. TASK-0063 settled BI-R4, the
   proxy option for Windows App (W5 held in RD3); TASK-0060 settled BI-R2;
   TASK-0054 settled BA-R2, BB-R5, BD-R4, and
   BE-R1; TASK-0053 settled BB-R1–BB-R4 and BB-R6;
