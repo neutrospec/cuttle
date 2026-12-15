@@ -162,10 +162,15 @@ Move resolved items to Closed with their resolving commit or evidence.
   of ours leaked; the scan's rule that the remote serves only `HEAD`,
   `main`, and tags no longer fits a public repository that accepts pull
   requests, as 0006 D8 already found for the tap.
-- Next action: user — decide whether the scan keeps scanning the
-  contents and messages of `refs/pull/*` but leaves them out of the
-  ref and identity checks, as the tap check does; then infra changes
-  `scripts/publish-scan` and AGENTS.md "Checkout and landing".
+- Decision (user, 2026-12-15): the scan keeps scanning the contents
+  and messages of `refs/pull/*` but leaves those refs out of the ref
+  check and their commits' identities out of the identity check; the
+  identities of `main` and the tags must still be exactly the allowed
+  set. Pull request #1 was closed the same day with a comment that
+  0.6.0 ships the same feature and how to drop a database its branch
+  wrote.
+- Next action: infra — TASK-0068 changes `scripts/publish-scan` and
+  AGENTS.md "Checkout and landing" to the decision.
 
 ### OI-0006 — Design follow-ups from the TASK-0001 final review
 

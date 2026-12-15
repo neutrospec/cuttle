@@ -41,6 +41,21 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0068 — Remote scan with outside pull requests
+
+- Milestone: none (OI-0009)
+- Status: implement
+- Iteration: 1/3
+- Workers: infra, branch from the commit after this entry
+- Base: the commit after this entry
+- Candidate: none
+- Evidence: none
+- Findings: none
+- Next action: infra — let `scripts/publish-scan` scan the contents and
+  messages of `refs/pull/*` while leaving those refs and their commits'
+  identities out of the ref and identity checks, per the OI-0009
+  decision
+
 ### TASK-0067 — Publish v0.6.0
 
 - Milestone: none (TASK-0065 and TASK-0066)
@@ -71,10 +86,11 @@ A closed task becomes one line under Closed:
   and
   `0765b40877762142d71b72fdd689cdce42962cf359a43b8bbe5709bf19b97ca6  cuttle-0.6.0-windows-arm64.zip`
 - Tap: `bump-cuttle-0.6.0` (`6f0bbc3`, only `url` and `sha256`, the
-  bottle block dropped) passes the tap push check
+  bottle block dropped) passed the tap push check and was pushed with
+  the user's approval; pull request #6 is open
 - Findings: none
-- Next action: user — approve pushing `bump-cuttle-0.6.0` to the tap
-  and opening its pull request
+- Next action: orchestrator — when `test-bot` passes on both runners,
+  ask the user to approve dispatching `publish.yml` for pull request #6
 
 ### TASK-0060 — Publish v0.5.1
 
