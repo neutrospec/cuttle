@@ -74,7 +74,7 @@ git clone https://github.com/neutrospec/cuttle.git
 cd cuttle
 git checkout vX.Y.Z
 pinned=$(awk -F'"' '/pinnedGo =/ { print $2 }' tools/release/main.go)
-export PATH="$(GOTOOLCHAIN=$pinned go env GOROOT)/bin:$PATH"
+goroot=$(GOTOOLCHAIN=$pinned go env GOROOT) && export PATH="$goroot/bin:$PATH"
 go version          # go version <the pinned version> ...
 go run ./tools/release build -ref vX.Y.Z -out ../cuttle-X.Y.Z-windows
 ```

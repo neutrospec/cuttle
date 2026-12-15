@@ -2039,7 +2039,7 @@ at the first release.
 | V10 | A refused remote connect ends with `WSAECONNREFUSED` after about 1–2 s. | W4 |
 | V11 | `modernc.org/sqlite` works on windows/arm64, which runs its amd64 transpilation. | Checklist A11 on Arm64 |
 | V12 | The password prompt works in Windows Terminal, PowerShell, and `cmd.exe`; terminals without a console, such as Git Bash's, need `--stdin`. | W14 |
-| V13 | A `cuttle.exe` built locally with Homebrew's Go 1.27.4 at the tag is byte-identical to the workflow's build with the official Go 1.27.4. An observation only: it gates nothing, because the tested binary is the published one by identity (D15). | Every release, asset check step 7, recorded |
+| V13 | A `cuttle.exe` built locally at the tag with the Go that the tag pins, the `go` on `PATH` or the official toolchain module that `scripts/go-toolchain` fetches, is byte-identical to the workflow's build with the official release of that Go. An observation only: it gates nothing, because the tested binary is the published one by identity (D15). | Every release, asset check step 7, recorded |
 | V14 | After a console window closes, the 4 s drain finishes and `msg=stopped` is logged before Windows ends the process. | Checklist A16 |
 | V15 | A name without address records fails with `WSANO_DATA`, so it is a lookup error rather than "not found" (inference from the Go source). | W15 notes, optional |
 | V16 | For a tag's push, the attestation's source ref is `refs/tags/vX.Y.Z` and its source digest the tagged commit, also for an annotated tag, as the asset check's step 8 requires; a dispatch on `main` names `refs/heads/main`. | The asset check of the first release's draft (H17) |

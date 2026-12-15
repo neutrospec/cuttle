@@ -42,8 +42,8 @@ The module path is `github.com/neutrospec/cuttle`, the public repository
 The Homebrew formula is the supported install; the path names the host so
 that the module resolves like any other. The command is `./cmd/cuttle`. The
 `go` directive is `1.26.0`, the minimum that modernc.org/sqlite requires and
-below the Homebrew `go` 1.27.4 that builds the formula
-([research 0001 §1][r1-1], [§6][r1-6]). Gates run with the Homebrew Go
+below the Homebrew `go` that builds the formula, 1.27.4 when this was
+written ([research 0001 §1][r1-1], [§6][r1-6]). Gates run with the Homebrew Go
 toolchain and record its version.
 
 | Module | Use | First milestone | Status |

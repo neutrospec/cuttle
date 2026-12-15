@@ -149,7 +149,7 @@ git clone https://github.com/neutrospec/cuttle.git
 cd cuttle
 git -c advice.detachedHead=false checkout vX.Y.Z
 pinned=$(awk -F'"' '/pinnedGo =/ { print $2 }' tools/release/main.go)
-export PATH="$(GOTOOLCHAIN=$pinned go env GOROOT)/bin:$PATH"
+goroot=$(GOTOOLCHAIN=$pinned go env GOROOT) && export PATH="$goroot/bin:$PATH"
 go version   # the pinned version, such as go1.27.4 for v0.3.0 to v0.6.0
 go run ./tools/release build -ref vX.Y.Z -out ../cuttle-zips
 ```
