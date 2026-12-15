@@ -145,6 +145,28 @@ Move resolved items to Closed with their resolving commit or evidence.
   a larger download, so background traffic cannot satisfy the byte check
   (K-R5 from the TASK-0008 final re-check).
 
+### OI-0009 — Outside pull requests and the remote scan
+
+- Origin: the post-push scan of `origin` in TASK-0067, 2026-12-15.
+- Affected milestone: none; every later push to `origin`.
+- Iterations used: none.
+- Responsible step: user decision, then infra.
+- Status: open.
+- Blocking reason: an outside contributor opened pull request #1 on
+  `neutrospec/cuttle` on 2026-12-15. GitHub now serves
+  `refs/pull/1/head` and `refs/pull/1/merge`, and keeps such refs after
+  a pull request closes, so `scripts/publish-scan` of `origin` reports
+  `refs 2 unexpected` and `identities 3 unexpected` (the contributor's
+  and GitHub's merge identities) after every push. Contents and
+  messages still show only the two matches OI-0004 accepts, so nothing
+  of ours leaked; the scan's rule that the remote serves only `HEAD`,
+  `main`, and tags no longer fits a public repository that accepts pull
+  requests, as 0006 D8 already found for the tap.
+- Next action: user — decide whether the scan keeps scanning the
+  contents and messages of `refs/pull/*` but leaves them out of the
+  ref and identity checks, as the tap check does; then infra changes
+  `scripts/publish-scan` and AGENTS.md "Checkout and landing".
+
 ### OI-0006 — Design follow-ups from the TASK-0001 final review
 
 - Origin: TASK-0001 iteration 3 review of candidate `a1e1e61`, verdict

@@ -55,8 +55,26 @@ A closed task becomes one line under Closed:
   `sh scripts/gate t0` passes on tree `d6b89f7`, with the Windows
   cross-checks; the pre-push scan of `main` and the tags in a scratch
   bare repository shows only the two matches OI-0004 accepts
+- Pushed: `main` (`f3ac665`) and `v0.6.0` with the user's approval;
+  the remote scan shows contents 1 and messages 1, the two OI-0004
+  matches, and `refs 2 unexpected` and `identities 3 unexpected` from
+  an outside pull request (OI-0009); `windows-test` run 49458839143
+  passed; `windows-release` run 49458838987 made draft release
+  482655011
+- Assets: `scripts/release-asset-check v0.6.0` passes with Go 1.27.4
+  first on `PATH` (the official archive, checksum checked, in a scratch
+  directory, because the local Go is 1.27.5): both binaries verified
+  at the tag with go1.27.4, the text scan and both binary scans clean,
+  both zips reproduced identically, and both attestations verified.
+  Kept `SHA256SUMS`:
+  `cc39cd10f3c52d6878f3b67c0e8c368ffbe8e00b8fe1413fdb0a98bf2689439c  cuttle-0.6.0-windows-amd64.zip`
+  and
+  `0765b40877762142d71b72fdd689cdce42962cf359a43b8bbe5709bf19b97ca6  cuttle-0.6.0-windows-arm64.zip`
+- Tap: `bump-cuttle-0.6.0` (`6f0bbc3`, only `url` and `sha256`, the
+  bottle block dropped) passes the tap push check
 - Findings: none
-- Next action: user — approve pushing `main` and `v0.6.0` to `origin`
+- Next action: user — approve pushing `bump-cuttle-0.6.0` to the tap
+  and opening its pull request
 
 ### TASK-0060 — Publish v0.5.1
 
