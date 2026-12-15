@@ -41,6 +41,20 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0065 — Statistics per forward
+
+- Milestone: none (follow-up to M6, design 0013 D13 and D14)
+- Status: design
+- Iteration: 1/3
+- Workers: designer, branch from `2d6a5c3`
+- Base: `2d6a5c3`
+- Candidate: none
+- Evidence: none
+- Findings: none
+- Next action: designer — amend designs 0005 and 0013 with a forward
+  key in the statistics, its schema step, and the admin changes, and
+  update the 0013 prototype for the user's approval
+
 ### TASK-0060 — Publish v0.5.1
 
 - Milestone: M6 (design 0013), the TASK-0059 fix
