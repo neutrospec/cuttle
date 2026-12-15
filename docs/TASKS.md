@@ -41,6 +41,21 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0067 — Publish v0.6.0
+
+- Milestone: none (TASK-0065 and TASK-0066)
+- Status: test
+- Iteration: 1/3
+- Workers: orchestrator; the user
+- Base: the changelog commit after this entry: the reviewed
+  `[Unreleased]` entries of TASK-0065 and TASK-0066 stamped `0.6.0`
+  with a summary
+- Candidate: none
+- Evidence: `go run ./tools/release notes 0.6.0` exits 0
+- Findings: none
+- Next action: orchestrator — run `sh scripts/gate t0` on the changelog
+  tree, tag `v0.6.0`, and ask the user to approve the push
+
 ### TASK-0060 — Publish v0.5.1
 
 - Milestone: M6 (design 0013), the TASK-0059 fix

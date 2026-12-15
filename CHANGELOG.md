@@ -4,7 +4,12 @@ Notable changes to cuttle. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-15
+
+Statistics per forward: traffic through a forward, such as Remote
+Desktop straight to a PC, now shows under the forward's name. The
+statistics database moves to a new schema at the first start; see
+Upgrading before going back to an earlier version.
 
 ### Added
 
@@ -610,7 +615,7 @@ The first release.
   user-level service under `brew services`, with paths that follow the
   XDG Base Directory specification.
 
-[Unreleased]: https://github.com/neutrospec/cuttle/compare/v0.5.1...HEAD
+[0.6.0]: https://github.com/neutrospec/cuttle/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/neutrospec/cuttle/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/neutrospec/cuttle/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/neutrospec/cuttle/compare/v0.3.0...v0.4.0
