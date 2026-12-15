@@ -44,17 +44,19 @@ A closed task becomes one line under Closed:
 ### TASK-0065 — Show forward traffic on the overview
 
 - Milestone: none
-- Status: review
+- Status: approval
 - Iteration: 1/3
 - Workers: implementer and reviewer on `fix/forward-overview-usage`
 - Base: `2d6a5c3`
-- Candidate: `c82a692`, tree `1095ddb`
+- Candidate: `98f7be0`, tree `7a5995a` ([PR #1](https://github.com/neutrospec/cuttle/pull/1))
 - Evidence: Windows amd64, Go 1.27.4. Vet and build passed. The short
   suite passed with the three symbolic-link cases rerun elevated.
   Forward relay and Overview tests cover open and closed byte counts,
   listeners sharing a target, ordinary CONNECT traffic, and time windows.
-- Findings: none reported.
-- Next action: reviewer — review the candidate for merge.
+- Findings: review approved `c82a692`. Both minor findings were addressed
+  in `98f7be0`. The updated Overview test passed and caught a blank row
+  when the forward-name filter was removed in a test overlay.
+- Next action: maintainer — decide whether to merge PR #1.
 
 ### TASK-0060 — Publish v0.5.1
 
