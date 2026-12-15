@@ -67,12 +67,12 @@ A closed task becomes one line under Closed:
 ### TASK-0068 — Remote scan with outside pull requests
 
 - Milestone: none (OI-0009)
-- Status: implement
+- Status: review
 - Iteration: 2/3
 - Workers: infra, `t3/publish-scan-pull-refs` from `141f748`; a fresh
   reviewer
 - Base: `141f748`
-- Candidate: `362b2df`, tree `e460b01`
+- Candidate: `2b4b906`, tree `4fe8ccf` (iteration 2, on `362b2df`)
 - Evidence: the infra report on tree `e460b01`: `sh scripts/gate t0`
   and `sh scripts/gate t1` exit 0; `TestPublishScan` (13 subtests)
   runs in both; mutation proofs of the pull refs' content scan, the
@@ -87,7 +87,12 @@ A closed task becomes one line under Closed:
   pre-existing): commit header fields such as `mergetag` are in no
   count, recorded in OI-0009. OI-0004 rule 5 needs the amended scan
   text at landing, and X-R4 in OI-0006 is settled by the change
-- Next action: infra — fix BL-R1 and BL-R2 on the same branch
+- Fixes: `identity text` matches the identities outside the allowed
+  set, pull-only ones included, against the patterns (BL-R1);
+  `.env.example` reworded (BL-R2); peeled `^{}` lines no longer count
+  twice; `sh scripts/gate t0` and `t1` exit 0 on `4fe8ccf`;
+  `TestPublishScan` has 18 subtests; mutations E–H killed
+- Next action: reviewer — re-check the iteration 2 fixes
 
 ### TASK-0067 — Publish v0.6.0
 
