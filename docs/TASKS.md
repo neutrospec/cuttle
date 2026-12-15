@@ -44,9 +44,10 @@ A closed task becomes one line under Closed:
 ### TASK-0069 — Release toolchain that survives a local Go update
 
 - Milestone: none
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: infra, branch from the commit after this entry
+- Workers: infra, `t3/release-toolchain-update` from `fa7de24`; a fresh
+  reviewer
 - Base: the commit after this entry; the user asked for it once the
   0.6.0 Homebrew release was done, which it is (TASK-0067 waits only on
   the outside tester)
@@ -57,12 +58,15 @@ A closed task becomes one line under Closed:
   minor version, and the asset check and the binary scan fetch the
   pinned toolchain themselves through the go command, with its
   checksum verification, instead of requiring it first on `PATH`
-- Candidate: none
-- Evidence: none
+- Candidate: `d8d5445`, tree `f8af689`; it merges onto `30e372e`
+  without conflicts
+- Evidence: the infra report on tree `f8af689`: `sh scripts/gate t0`
+  and `sh scripts/gate t1` exit 0; a go1.27.4 fetched by the new
+  `scripts/go-toolchain` rebuilt the v0.6.0 zips with the draft's kept
+  sums; mutation proofs M1–M7 of the refusals, the tag's pin, the
+  verify flag, the local-go path, and the binary scan
 - Findings: none
-- Next action: infra — fetch the pinned toolchain in the release checks,
-  move the pin to go1.27.5, and add the pin step to the release
-  preparation
+- Next action: reviewer — review `d8d5445`
 
 ### TASK-0067 — Publish v0.6.0
 
