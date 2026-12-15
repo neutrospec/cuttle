@@ -47,14 +47,16 @@ A closed task becomes one line under Closed:
 - Status: test
 - Iteration: 1/3
 - Workers: orchestrator; the user
-- Base: the changelog commit after this entry: the reviewed
-  `[Unreleased]` entries of TASK-0065 and TASK-0066 stamped `0.6.0`
-  with a summary
-- Candidate: none
-- Evidence: `go run ./tools/release notes 0.6.0` exits 0
+- Base: `b51f88b` (`Prepare the 0.6.0 changelog`), tree `d6b89f7`: the
+  reviewed `[Unreleased]` entries of TASK-0065 and TASK-0066 stamped
+  `0.6.0` with a summary
+- Candidate: `b51f88b`, tagged `v0.6.0` (annotated, `cuttle 0.6.0`)
+- Evidence: `go run ./tools/release notes 0.6.0` exits 0;
+  `sh scripts/gate t0` passes on tree `d6b89f7`, with the Windows
+  cross-checks; the pre-push scan of `main` and the tags in a scratch
+  bare repository shows only the two matches OI-0004 accepts
 - Findings: none
-- Next action: orchestrator — run `sh scripts/gate t0` on the changelog
-  tree, tag `v0.6.0`, and ask the user to approve the push
+- Next action: user — approve pushing `main` and `v0.6.0` to `origin`
 
 ### TASK-0060 — Publish v0.5.1
 
