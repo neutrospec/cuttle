@@ -2,6 +2,15 @@
 
 **Status** — Proposed (TASK-0001, 2026-11-25; revised in iteration 2).
 
+**Amended** — TASK-0065 (2026-12-15, proposed; awaits the user's
+approval of the [prototype](0013-prototype.html) and its
+implementation) adds statistics per forward: the column `forward` (D1),
+schema version 3 with its migration (D2), folding that keeps the
+forward (D4), the forward filter, the totals per forward, and their
+places on the overview and the domains page (D9), and criteria S8–S14
+and A11–A14. Until the task lands, the code holds schema version 2
+without the column.
+
 ## Context
 
 The operator wants a dashboard of traffic over a chosen period: which
@@ -19,8 +28,8 @@ and settings management. Live counters are defined in
 
 ### D1. Recorded data
 
-cuttle aggregates per hour, host, action, upstream, rule, source class, and
-interface.
+cuttle aggregates per hour, host, action, upstream, rule, source class,
+interface, and forward.
 
 | Field | Meaning |
 | --- | --- |
@@ -29,6 +38,7 @@ interface.
 | `rule` | Rule name, or `default`, `remote-default`, `port`, `remote-direct` |
 | `source` | `local` or `remote` ([0003 D10][d3-10]) |
 | `interface` | The interface that carried the outbound connection: a configured interface name, `other`, or empty without one, with the decision-log value of [0008 D15][d8-15] |
+| `forward` | The name of the forward whose listener accepted the connection ([0013 D2][d13-2]), as the configuration in force when it was accepted names it, whatever the route and outcome; empty for `CONNECT` tunnels, plain HTTP, and RD Gateway channels ([0013 D13][d13-13]) |
 | `connects` | `CONNECT` decisions, and the decisions of forwards' connections and RD Gateway channels ([0013 D13][d13-13]) |
 | `http_requests` | Plain-HTTP decisions |
 | `failures` | Decisions with outcome `loop`, `dns_error`, `prohibited`, `refused`, `timeout`, `unavailable`, `no_interface`, `upstream_status`, `upstream_protocol`, or `internal` |
@@ -37,9 +47,11 @@ interface.
 
 Not recorded: malformed requests and rejected connections, which have no
 host and appear only in live counters and the log; ports; client
-addresses; paths and other request content. The database is a host-level
-browsing history for the retention period and is kept with mode 0600, or
-on Windows the private DACL of
+addresses; listener addresses; paths and other request content. A
+forward's name is the operator's own configuration: it says which
+forward accepted a connection, never which client made it. The database
+is a host-level browsing history for the retention period and is kept
+with mode 0600, or on Windows the private DACL of
 [0011 D5](0011-windows-platform.md#d5-private-files-and-directories) (D4).
 
 ### D2. Schema
@@ -53,7 +65,7 @@ PRAGMA journal_mode = WAL;     -- persistent; set when the file is created
 PRAGMA auto_vacuum = INCREMENTAL;  -- set before the first table
 PRAGMA synchronous = NORMAL;   -- per connection
 PRAGMA busy_timeout = 5000;    -- per connection
-PRAGMA user_version = 2;       -- schema version
+PRAGMA user_version = 3;       -- schema version
 
 CREATE TABLE host_hour (
   bucket        INTEGER NOT NULL,  -- start of the UTC hour, Unix seconds
@@ -63,6 +75,7 @@ CREATE TABLE host_hour (
   rule          TEXT    NOT NULL,
   source        TEXT    NOT NULL CHECK (source IN ('local', 'remote')),
   interface     TEXT    NOT NULL DEFAULT '',
+  forward       TEXT    NOT NULL DEFAULT '',
   connects      INTEGER NOT NULL DEFAULT 0,
   http_requests INTEGER NOT NULL DEFAULT 0,
   failures      INTEGER NOT NULL DEFAULT 0,
@@ -70,22 +83,28 @@ CREATE TABLE host_hour (
   bytes_down    INTEGER NOT NULL DEFAULT 0,
   first_seen    INTEGER NOT NULL,
   last_seen     INTEGER NOT NULL,
-  PRIMARY KEY (bucket, host, action, upstream, rule, source, interface)
+  PRIMARY KEY (bucket, host, action, upstream, rule, source, interface, forward)
 ) STRICT, WITHOUT ROWID;
 ```
 
-Version 2 adds the action `rd-gateway`, the route of connections handed
-to the RD Gateway ([0013 D13][d13-13]; made in TASK-0053 iteration 2).
-Version 1 had the same table with `CHECK (action IN ('direct',
-'upstream', 'block'))`.
+Version 3 adds the column `forward` and makes it the last column of the
+primary key (TASK-0065), so that a forward's connections and the
+`CONNECT` tunnels to the same host in the same hour, route, rule,
+source, and interface are separate rows. Version 2 added the action
+`rd-gateway`, the route of connections handed to the RD Gateway
+([0013 D13][d13-13]; made in TASK-0053 iteration 2). Version 1 had the
+version 2 table with `CHECK (action IN ('direct', 'upstream',
+'block'))`, and version 2 had the version 3 table without `forward`.
 
 Each flushed key is one upsert, with the values in column order:
 `bucket`, `host`, `action`, `upstream`, `rule`, `source`, `interface`,
-then the counts and times:
+`forward`, then the counts and times. Every statement that names the key
+names all eight columns: the upsert's conflict target, the key tuple of
+the retention batches (D3), and the order of the rows a test reads back.
 
 ```sql
-INSERT INTO host_hour VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (bucket, host, action, upstream, rule, source, interface)
+INSERT INTO host_hour VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (bucket, host, action, upstream, rule, source, interface, forward)
 DO UPDATE SET
   connects      = connects      + excluded.connects,
   http_requests = http_requests + excluded.http_requests,
@@ -120,11 +139,39 @@ untouched, and statistics are `unavailable` with that reason (S5).
   failure at any step leaves the version 1 database as it was. WAL and
   incremental auto-vacuum persist in the file; the dropped table's pages
   return through the hourly `incremental_vacuum` (D3).
-- Downgrade: a binary of version 1 (0.4.0 and earlier) finds version 2
-  newer and runs without statistics. To record statistics with it again,
-  the operator stops cuttle and removes `stats.db` with its `-wal` and
-  `-shm` files, which loses the rows; the release notes say so
-  ([0013 Changes to other records][d13-changes]).
+- Version 2 to 3: SQLite cannot change a primary key in place either,
+  and a `WITHOUT ROWID` table's key is its primary key, so the migration
+  rebuilds the table the same way: it creates the version 3 table under
+  another name, copies every row into it with `forward = ''`, drops the
+  old table, renames the new one, and sets `user_version = 3`, in one
+  transaction that a failure leaves undone.
+- A version 1 database takes both steps in that one transaction and
+  opens as version 3. Each step creates the table of its own target
+  version from a definition kept with that step, never from the current
+  definition, so that each `user_version` names exactly one table: the
+  step to version 2 still creates the version 2 table, without
+  `forward`.
+- Rows written before version 3 have no forward. A forward's totals
+  therefore start at the upgrade, and its earlier connections stay
+  counted under their target host only; the release notes say so.
+- The rebuild holds a second copy of the table until it commits, so the
+  file grows by about its own size; the freed pages hold new rows or
+  return through the hourly `incremental_vacuum` (D3). It runs at start
+  before the listeners bind ([0006 D5][d6-5] step 5), within the 10 s
+  that `cuttle serve` gives the statistics to open, migrate, and prune;
+  a migration that runs out of that time rolls back, and statistics are
+  `unavailable` with the reason until the next start tries again. With
+  SQLite 3.55 through Python's `sqlite3` on the development Mac, the
+  step copied 720,000 rows, D3's 30-day cap, in 0.6 s and 2,160,000
+  rows, the 90-day cap, in 1.8 s; S14 measures it with the driver that
+  cuttle uses.
+- Downgrade: a binary of version 2 (0.5.0 and 0.5.1) or of version 1
+  (0.4.0 and earlier) finds version 3 newer, leaves the file untouched,
+  and runs with statistics `unavailable`, `statistics database has a
+  newer schema: version 3, this binary knows 2` (S5). To record
+  statistics with it again, the operator stops cuttle and removes
+  `stats.db` with its `-wal` and `-shm` files, which loses the rows; the
+  release notes say so ([0013 Changes to other records][d13-changes]).
 
 ### D3. Retention and size
 
@@ -148,7 +195,10 @@ which includes a short interface name:
 
 A host that used several interfaces in one hour, for example after a
 failover ([0008 D8][d8-8]), has one row per interface, so the typical case
-can grow slightly; the cap bounds hosts, not rows.
+can grow slightly; the cap bounds hosts, not rows. Likewise a forward's
+target host has a row per forward beside its rows of `CONNECT` tunnels.
+The column `forward` adds one byte to a row without a forward and the
+name's length to a forward's row, so the figures stand.
 
 The WAL file is checkpointed automatically and stays small at this write
 rate.
@@ -181,9 +231,10 @@ rate.
   ([OI-0006][oi] Q-R5).
 - More than 20,000 pending keys, or a host beyond `max_hosts_per_hour` for
   its hour, folds into host `*` with the same hour, action, upstream, rule,
-  source, and interface; `stats_folded_total` counts it. The host cap
-  counts hosts seen since start, so after a restart within an hour it may
-  admit up to twice the cap for that hour.
+  source, interface, and forward; `stats_folded_total` counts it. A
+  forward's totals therefore stay exact when its target host folds. The
+  host cap counts hosts seen since start, so after a restart within an
+  hour it may admit up to twice the cap for that hour.
 - If the database cannot be opened, migrated, or written at start, cuttle
   logs the reason and runs without statistics. `cuttle status` and the
   dashboard show `stats: unavailable` with the reason. Forwarding never
@@ -314,8 +365,8 @@ exact range.
 | `GET` | `/login` | Host check | Login form; sets `cuttle_login` |
 | `POST` | `/login` | Host check, login token | Verify the password, start a session |
 | `POST` | `/logout` | Session, CSRF | End the session |
-| `GET` | `/` | Session | Overview: totals per route and per interface, top hosts, live counters, upstream and interface states, configuration and statistics status |
-| `GET` | `/domains` | Session | Host table filtered by `route`, `rule`, `source`, `interface`, and window |
+| `GET` | `/` | Session | Overview: totals per route, per interface, and per forward, top hosts, live counters, upstream and interface states, configuration and statistics status |
+| `GET` | `/domains` | Session | Host table filtered by `route`, `rule`, `source`, `interface`, `forward`, and window |
 | `GET` | `/live` | Session | Active tunnels; refreshes every 5 s, through the admin script, which waits while a menu or dialog is open ([0009 D10](0009-web-configuration.md#d10-javascript)), or through a `<noscript>` `<meta http-equiv="refresh">` |
 | `GET` | `/settings` | Session | Configuration editor (D10) and the previous version ([0009 D3.10](0009-web-configuration.md#d310-advanced)) |
 | `GET` | `/settings/backup` | Session | The previous version, `.bak`, and its diff with the current file |
@@ -327,7 +378,7 @@ exact range.
 | `GET` | `/interfaces`, `/interfaces/new`, `/interfaces/{name}` | Session | Interface definitions and the detected table; the definition editor, with the `?device=` prefill of Define… ([0009 D3.6](0009-web-configuration.md#d36-interfaces)) |
 | `GET` | `/proxy`, `/remote`, `/general` | Session | Settings forms ([0009 D3.7](0009-web-configuration.md#d37-proxy-remote-clients-general)) |
 | `GET` | `/account` | Session | Password change and sessions ([0009 D3.9](0009-web-configuration.md#d39-account)) |
-| `GET` | `/forwards`, `/forwards/new`, `/forwards/{name}` | Session | Forwards with their listeners' state, routes, and open connections, and the forward editor ([0013 D14][d13-14]) |
+| `GET` | `/forwards`, `/forwards/new`, `/forwards/{name}` | Session | Forwards with their listeners' state, routes, open connections, and last 24 hours, and the forward editor ([0013 D14][d13-14]) |
 | `GET` | `/rd-gateway` | Session | The RD Gateway's status, sessions, certificate, client setup, and settings ([0013 D14][d13-14]) |
 | `GET` | `/rd-gateway/certificate.pem` | Session | The RD Gateway's certificate as `cuttle rd-gateway export` writes it, saved as `cuttle-rd-gateway.crt` |
 | `GET` | `/rd-gateway/renew` | Session | The renewal's confirmation, for a browser without the script |
@@ -347,10 +398,22 @@ window has rows of that route ([0013 D14][d13-14]). `source` is `local`, `remote
 a configured interface name, `other`, `none` for rows without an
 interface, or `all`. The filter selects list the running configuration's
 upstreams and interfaces; a well-formed name that it no longer has, such
-as an upstream a reload removed, still selects its rows. Any other value,
-an unknown preset, an incomplete or reversed date range, a range wholly
-outside the retention period, and an offset that is not a multiple of 500
-get `400` with the reason.
+as an upstream a reload removed, still selects its rows. `forward` is a
+forward's name, matching `^[a-z][a-z0-9-]{0,31}$` ([0013 D12][d13-12]),
+and selects the rows of the connections that forward accepted; absent
+or empty, it selects every row. It has no `all`, because a forward may
+be named `all`, and no value for the rows without a forward, which no
+page needs. Its select, "Forward", shows while the running configuration
+has a forward, the window has rows of one, or the request names one; it
+offers "all traffic", the running configuration's forwards in file
+order, the names that only the window's rows have, by name, and a
+requested name that neither has, as the rule select keeps a renamed
+rule. When it is set, the page says "Accepted by forward `<name>` only."
+with a link that drops it, as for a rule. Any other value, an unknown
+preset, an incomplete or reversed date range, a range wholly outside the
+retention period, and an offset that is not a multiple of 500 get `400`
+with the reason; for `forward`, `unknown forward "<value>"; use a
+forward's name`.
 
 A date range covers the hourly buckets that start within its local
 dates, so in a time zone with a half-hour offset each day starts at the
@@ -370,6 +433,42 @@ rows a page. A host that took several routes appears once per route.
 Bars drawn with CSS widths stand in for charts; the widths come from
 classes in the embedded stylesheet in steps of 5 %, because the D5
 `Content-Security-Policy` refuses inline styles.
+
+After the totals per interface, the overview's **Forwards** table gives
+each forward's connections, failures, and bytes in each direction over
+the window, with a bar of its share of the forwards' bytes, and its
+target from the running configuration. It lists every forward with rows
+in the window and every forward of the running configuration, the
+latter with zeros when it has none, ordered like the domain table: by
+bytes in both directions, then connections, then name. A name that the
+running configuration no longer has, such as a renamed or removed
+forward, keeps its rows, as a renamed rule does ([0009 D9][d9-9]), and
+its target reads "Not in the configuration". Each name links to the
+domain table filtered by that forward over the same window. The section
+shows while either list is not empty, and its line says that the
+forwards' bytes also count in their routes above, so that the table
+reads as a view of the same traffic rather than an addition. A gateway
+instance without forwards therefore shows no such section: the forwards
+of an edge reach it as `CONNECT` tunnels ([0013 D13][d13-13]).
+
+The totals per forward come from one query over the filter's rows:
+
+```sql
+SELECT forward, count(DISTINCT host), sum(connects) + sum(http_requests),
+       sum(failures), sum(bytes_up), sum(bytes_down)
+FROM host_hour
+WHERE bucket >= :from AND bucket < :to AND forward <> ''
+GROUP BY forward
+ORDER BY sum(bytes_up) + sum(bytes_down) DESC,
+         sum(connects) + sum(http_requests) DESC, forward;
+```
+
+`stats.ForwardTotals(ctx, f)` runs it, beside `RouteTotals`,
+`InterfaceTotals`, and `RuleTotals`, and `stats.Filter` gains `Forward`
+for the domain table. It replaces `HostTotals`, which summed a
+forward's target host over every route for the Forwards page, mixed
+with every `CONNECT` to that host; the page now shows the forward's own
+totals ([0013 D14][d13-14]), and nothing else uses `HostTotals`.
 
 The queries run on their own read-only SQLite connections, so a page
 never waits for a flush that waits for a lock (D4).
@@ -432,6 +531,13 @@ timeouts.
 | S5 | With an unopenable database or a newer `user_version`, the proxy serves and status reports `stats: unavailable`. | `TestStatsUnavailable` |
 | S6 | 100,000 synthetic rows, each with an 8-byte interface name, take at most 160 bytes per row after a checkpoint; the test reports the figure. | `TestStatsRowSize` |
 | S7 | Bytes of tunnels closed by shutdown are in the database after the process exits. | `TestStatsShutdownFlush` |
+| S8 | A version 2 database with rows of each action, a folded `*` row, and an interface opens as version 3 in one step that keeps every row with `forward` empty; the table has `forward` as the last column of its primary key and stays `STRICT` and `WITHOUT ROWID`, WAL and incremental auto-vacuum stay set, two rows that differ only in `forward` stay apart and each upsert adds to its own, and reopening changes nothing. A version 1 database opens as version 3 with every row. | `TestStoreMigration` (from version 1, amended), `TestStoreMigrationV3` |
+| S9 | A failed step, by a view of `host_hour` that stops the rename, leaves a version 2 database, and a version 1 database, with its version, table, and rows. The step to version 2 alone still creates the version 2 table, without `forward`. | `TestStoreMigrationAtomic` (amended) |
+| S10 | A version 3 database is newer than a binary of schema version 2 or 1 knows: each refuses it with `ErrNewerSchema` and `version 3, this binary knows N` and leaves the file byte for byte unchanged. | `TestStoreNewerThanVersion1` (amended), `TestStoreNewerThanVersion2` |
+| S11 | A forward `rdp` on loopback to the mock target under a `direct` rule, a `CONNECT` to the same target, a plain-HTTP request, a forward whose target a `block` rule decides, and a forward whose dial is refused: the forward's connection has its own row with `forward = 'rdp'`, `connects` 1, and its exact bytes; a flush while it is open writes the bytes so far under that key, and the completion adds the rest; the `CONNECT` and plain-HTTP rows have `forward` empty; the blocked forward counts one connect under its name, and the refused one a connect and a failure. After a reload that renames the forward, the next connection counts under the new name, and the earlier row keeps the old one. | `TestStatsForwardRows` |
+| S12 | On the chain of [0013 RH3][d13-ac], the edge's forward row carries the forward's name, and the gateway's rows, the tunnel of route `rd-gateway` and the channel, carry none. A forward on one instance whose target a rule hands to its RD Gateway counts under its name with route `rd-gateway`, and the session's channel counts with none. | `TestRDGatewayChain`, `TestRDGatewayHandoff` (both amended) |
+| S13 | With `max_hosts_per_hour = 1`, a forward's connection to a second host folds into `*` with the forward's name, and `ForwardTotals` and the forward filter of `Domains` still count it. `ForwardTotals` returns one total per forward in the D9 order and none for rows without a forward. `Filter.Check` accepts `""`, and `all` as a forward's name, and refuses `RDP`, `-x`, `a b`, `a:b`, and a name of 33 characters. | `TestStatsForwardQueries`, `TestStatsFilterCheck` (amended) |
+| S14 | The step from version 2 to 3 of 720,000 and of 2,160,000 rows, D3's 30- and 90-day caps, through the modernc driver without the race detector: the benchmark reports each time, and the task report records them with the machine. A time above 5 s at the 90-day cap, half the start budget, returns the design for a decision before landing. | T3 `BenchmarkStoreMigration`, once on the candidate |
 | A1 | `Host: evil.example:3129` gets `403` before authentication; `127.0.0.1:<port>` and `localhost:<port>` are served. | `TestAdminHostAllowlist` |
 | A2 | `cuttle admin passwd --stdin` writes a 0600 Argon2id PHC string with `m=19456,t=2,p=1` and refuses an 11-byte password. Login with it sets `cuttle_session` with `HttpOnly` and `SameSite=Strict`; a wrong password gets `401` with the generic message. | `TestAdminPassword`, `TestAdminLogin` |
 | A3 | Without a password file, `/login` names `cuttle admin passwd`, and `POST /login` fails without running Argon2id. | `TestAdminNoPassword` |
@@ -442,6 +548,18 @@ timeouts.
 | A8 | After S1's traffic, the query for `upstream:gateway`, `direct`, and `block` over `24h` returns exactly the expected hosts, and `1h` excludes rows from earlier hours. `/domains` renders those rows, and `/live` lists an open tunnel. | `TestStatsDomainsQuery`, `TestAdminPages` |
 | A9 | A valid save replaces the file (0600, `.bak` written), reloads, and an open tunnel survives; invalid text gets `422` with line numbers and leaves the file; a stale `base` gets `409` and leaves the file; a `proxy.listen` change shows `restart_required`. | `TestAdminSettings` |
 | A10 | Headless Chrome with a throwaway profile and `--use-mock-keychain` logs in at `http://127.0.0.1:<port>/` and renders the overview. No window opens. | T2 at M2 close: `scripts/admin-check` runs `TestAdminChrome`, [0007 D7][d7-7] |
+| A11 | With rows of three forwards, one of them no longer in the running configuration, and a configured forward without rows: the overview's Forwards table lists the four with their connections, failures, bytes, and targets, "Not in the configuration" for the old name and zeros for the idle one, in the D9 order, and each name links to `/domains` with `forward=<name>` and the window. Without forwards and forward rows, and without statistics, the section is absent. | `TestAdminForwardTraffic` |
+| A12 | `/domains?forward=<name>` lists only that forward's hosts, says "Accepted by forward `<name>` only.", and links to the page without the filter; the select offers the configured forwards and a name that only the window's rows have; `forward=RDP`, `forward=-x`, and a name of 33 characters get `400` with the reason; without forwards, forward rows, and a requested name the select is absent. | `TestAdminForwardTraffic` |
+| A13 | The Forwards page shows each forward's own connections, bytes, and failures of the last 24 hours, so that two forwards to one target show their own numbers; a removed listener's row shows its name's totals while no entry of the file has that name; the row menu links to the forward's hosts; the toolbar says "Traffic: last 24 hours", or why it is unavailable. A rename's review says that statistics keep traffic by forward name, and a delete's review gives the forward's last 24 hours. | `TestAdminForwards` (amended) |
+| A14 | The overview with its Forwards table, the domains page with the Forward select, and the Forwards page pass the admin browser checks at 1280 and 390 px in light and dark appearance, with and without the script. | T2 `scripts/admin-check`: `TestAdminScreensRoute`, `TestAdminScreensRDGateway` (amended) |
+
+TASK-0065 runs T0 and T1 for S8–S13 and A11–A13; T2
+`scripts/admin-check` for A14, because the overview gains a section and
+the domains page a filter whose layout at 390 px only the browser checks
+measure (headless, with no window); and T3 for the figure of S14. The
+column carries the operator's names only, and RG12 and WS7 of 0013
+already prove that no value a client sends reaches the rows, so no
+mutation proof is added.
 
 ## Assumptions
 
@@ -466,6 +584,35 @@ timeouts.
 - **Editing settings through forms that rewrite the file.** Rejected in
   [0004](0004-configuration-and-reload.md#alternatives-considered).
 
+TASK-0065, statistics per forward:
+
+- **A separate `forward_hour` table** keyed by hour and forward. Its
+  migration would only create a table, but it needs a second
+  aggregation in the write path and a second fold rule, duplicates the
+  bytes of `host_hour`, and loses the route, rule, and host of a
+  forward's connections, which the domain table shows through the
+  filter.
+- **Keying by the listener address** instead of the name. It survives a
+  rename, but D1 records no ports and no listener addresses, and every
+  page, log line, and status names forwards by name, as statistics name
+  rules.
+- **Keeping the target host's totals on the Forwards page** beside the
+  forward's own. Two numbers for one forward invite a subtraction that
+  the reader cannot check; the domain table and the overview's top hosts
+  still give a host's totals over every forward and tunnel.
+- **`all` and `none` values for the forward filter**, like the
+  interface filter's. A forward may be named `all` or `none`, and
+  reserving the names now would make valid files invalid; no page needs
+  the rows without a forward.
+- **A partial index on `forward`.** The totals per forward scan the
+  window as the totals per route, interface, and rule already do, and an
+  index adds schema to migrate and to keep for little gain at these row
+  counts.
+- **Giving a channel the name of the forward that carried its
+  session.** The RD Gateway ends one stream and starts another, as two
+  hops would ([0013 D13][d13-13]); the forward's own row already holds
+  the session's TLS stream.
+
 [d2-3]: 0002-proxy-core-and-routing.md#d3-authority-normalization
 [d2-7]: 0002-proxy-core-and-routing.md#d7-byte-accounting-and-live-counters
 [d3-10]: 0003-upstream-chaining-and-exposure.md#d10-source-classes-and-remote-policy
@@ -476,15 +623,20 @@ timeouts.
 [d4-7]: 0004-configuration-and-reload.md#d7-atomic-write
 [d6-1]: 0006-packaging-paths-and-lifecycle.md#d1-paths
 [d6-4]: 0006-packaging-paths-and-lifecycle.md#d4-control-socket
+[d6-5]: 0006-packaging-paths-and-lifecycle.md#d5-first-run
 [d6-6]: 0006-packaging-paths-and-lifecycle.md#d6-signals-and-shutdown
 [d6-3]: 0006-packaging-paths-and-lifecycle.md#d3-command-line
 [d7-7]: 0007-test-environment-and-gates.md#d7-gates
 [d8]: 0008-interface-selection.md
 [d8-8]: 0008-interface-selection.md#d8-failover
 [d8-15]: 0008-interface-selection.md#d15-status-command-line-logging-counters-and-statistics
+[d9-9]: 0009-web-configuration.md#d9-usage-and-traffic-hints
+[d13-2]: 0013-rd-gateway-relay.md#d2-the-forward
 [d13-7]: 0013-rd-gateway-relay.md#d7-certificate
+[d13-12]: 0013-rd-gateway-relay.md#d12-configuration-validation-and-reload
 [d13-13]: 0013-rd-gateway-relay.md#d13-observability
 [d13-14]: 0013-rd-gateway-relay.md#d14-admin-ui
+[d13-ac]: 0013-rd-gateway-relay.md#acceptance-criteria
 [d13-changes]: 0013-rd-gateway-relay.md#changes-to-other-records
 [oi]: ../OPEN_ISSUES.md
 [r1-3]: ../research/0001-homebrew-launchd-xdg.md#3-xdg-base-directory-specification

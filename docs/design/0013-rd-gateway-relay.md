@@ -18,6 +18,16 @@ corrected in the same change (its header lists what changed).
 **Windows** — the forward and the RD Gateway are portable code and run
 on Windows cuttle as on macOS; they add no platform seam (D16).
 
+**Amended** — TASK-0065 (2026-12-15, proposed; awaits the user's
+approval of the updated [prototype](0013-prototype.html) and its
+implementation) gives the statistics a forward key: D13 Statistics
+replaces "the statistics have no forward key", D14 shows each forward's
+own traffic on the Forwards page and adds a Forwards table to the
+overview and a forward filter to the domains page, and
+[0005](0005-statistics-and-admin.md) holds the schema step and criteria
+S8–S14 and A11–A14. Until the task lands, the landed behavior is the
+one this record described before.
+
 ## Context
 
 Terms are defined in the [glossary](../GLOSSARY.md); this record adds
@@ -1021,6 +1031,48 @@ show an RDP session twice, once as the TLS stream of route `rd-gateway`
 and once as the channel's route, because the RD Gateway ends one stream
 and starts another, as two hops would.
 
+A forward's rows also carry its name, in the column `forward` that
+schema version 3 adds to the key (TASK-0065, [0005 D1, D2][d5-1]). This
+replaces "the statistics have no forward key", under which a forward
+that carried Remote Desktop straight to a PC, such as `127.0.0.1:13389`
+to `pc1.internal.example:3389`, showed only as connections to that host,
+mixed with every `CONNECT` to it, while a session through the RD
+Gateway at least had the gateway name as its own host.
+
+- **The value** is the name of the forward whose listener accepted the
+  connection, as the configuration in force at the accept names it
+  (D12: `name` applies at reload), whatever the route, `rd-gateway` and
+  `block` included, and whatever the outcome, so that a refused target
+  or a failed dial counts as a connect and a failure under the name.
+  `CONNECT` tunnels, the ones decided `rd-gateway` included, plain
+  HTTP, and channels have `forward` empty.
+- **Bytes** are counted as for any tunnel: a flush samples an open
+  forward's bytes into the hour in which they moved, and the completion
+  adds the rest and the connect ([0005 D4][d5-4]). A folded row keeps
+  the name, so a forward's totals stay exact when its host folds.
+- **On a gateway instance**, an edge's forward arrives as a remote
+  client's `CONNECT`, so its rows there carry no name; the name stays
+  in the edge's statistics, where the forward is. The channels of a
+  session that a forward of the same instance handed to its RD Gateway
+  carry none either: the forward's own row, of route `rd-gateway`,
+  holds the session's TLS stream, and the channel is another stream.
+- **Renames and removals.** A reload that renames a forward records the
+  next connections under the new name; the earlier rows keep the old
+  one, as a renamed rule's do ([0009 D9][d9-9]), and the overview lists
+  them under it until retention removes them.
+- **Privacy.** The name is the operator's configuration. No client or
+  listener address or port is recorded (0005 D1), and the values that
+  RG12 and WS7 keep out of the rows stay out.
+- **Upgrade and downgrade.** The step to version 3 keeps every row with
+  an empty `forward`, so a forward's totals start at the upgrade. A
+  release that knows only version 2 (0.5.0 and 0.5.1) or version 1 then
+  runs with statistics `unavailable` until the database is removed, as
+  for the step to version 2 above.
+
+The Forwards page shows each forward's own last 24 hours, the overview
+its totals over the window, and the domains page filters by forward
+(D14, [0005 D9][d5-9]).
+
 **`cuttle status`** ([0006 D4][d6-4]) gains:
 
 ```json
@@ -1123,6 +1175,10 @@ and Windows, and between light and dark. The user approved it on
 2026-12-02, at `2fb62cf`, as the visual reference: where the prototype
 and this section differ on appearance, the prototype holds; on
 behavior, this section holds, as for [0009][d9-2]'s prototype.
+TASK-0065 updates the edge instance's Forwards, Overview, and Domains
+screens in the same file for statistics per forward, and adds the
+forward `rdp-pc1`, a Remote Desktop port straight to a PC; the other
+screens are as approved.
 
 - **Navigation** ([0009 D2][d9-2]): two Configuration pages after
   Interfaces, "Forwards" (`/forwards`) and "RD Gateway"
@@ -1147,11 +1203,23 @@ behavior, this section holds, as for [0009][d9-2]'s prototype.
     listener's class, as Test a URL computes it, and the rule;
   - the open connections and their bytes, from the status's tunnels of
     kind `forward`;
-  - the target host's connections and bytes in the last 24 hours. The
-    statistics have no forward key (D13), so the column is labelled as
-    the target's and counts every forward and `CONNECT` to that host.
+  - "Last 24 hours": the forward's own connections and bytes, and its
+    failures when it has any, from the totals per forward (D13,
+    TASK-0065), so that two forwards to one target show their own
+    numbers. The toolbar says "Traffic: last 24 hours", as the Rules and
+    Upstreams pages do, or why statistics are unavailable. Every row
+    shows the totals of its name, zeros for a name without rows; a
+    removed listener's row shows them only while no entry of the file
+    has that name, so that one name's totals never show twice.
 
-  The row menu has Edit, "Test the target", and Delete…; a line under
+  The row menu has Edit, "Test the target", "Hosts in the last 24
+  hours" while statistics are on, which opens the domain table filtered
+  by the forward, and Delete…. As for rules, the review of a rename
+  says "Statistics keep traffic by forward name, so forward `<new>`
+  shows no traffic until connections reach it under its new name.", and
+  the review of a delete starts with a sentence such as "This forward
+  accepted 14 connections (2.0 GiB) in the last 24 hours." The phone
+  layout shows the figures in one line, as it shows a rule's. A line under
   the list repeats D15's advice. The editor, a dialog over the list, has
   Name, Listen (Restart), Target, and Note. Under its title it says
   "Each connection to this address goes to the target, routed by the
@@ -1241,7 +1309,10 @@ behavior, this section holds, as for [0009][d9-2]'s prototype.
   a banner while the certificate does not cover `names` or expires
   within 30 days, or while the RD Gateway is unavailable. The
   restart-required keys link to their pages, `forward` to Forwards and
-  `rd_gateway.listen` to RD Gateway (OI-0006 BA-R2).
+  `rd_gateway.listen` to RD Gateway (OI-0006 BA-R2). With TASK-0065, the
+  overview's Forwards table, after the interfaces, with each forward's
+  connections, failures, bytes, and target over the window, and the
+  domains page's Forward select, both as [0005 D9][d5-9] specifies.
 - **Test a URL** ([0009 D8][d9-8]): a checkbox "As an RD Gateway
   channel", shown while `[rd_gateway]` is configured, which explains a
   `host:port` as `cuttle explain --channel` does and adds the HRESULT
@@ -1890,6 +1961,12 @@ session over the test client's WebSocket form unless it says otherwise.
 | WS8 | A remote `CONNECT rdg.cuttle.test:443` decided by the `rd-gateway` rule and upgraded runs a whole session to the mock target over its one tunnel, which status lists with the session and which logs one `action=rd-gateway` line with the channel line's session; a channel under the remote default gets `0x800759DA` with rule `remote-default` and no dial. Through the RH3 chain, NTLM completes once, the X.224 bytes arrive, 100,000 target bytes return, the edge logs one `kind=forward` line, and the gateway one `action=rd-gateway` line and one channel line with the same session. The RH4 chain with `idle_timeout = "2s"` on both instances, a silent target, and a client keepalive every 500 ms keeps the session after 5 s with `keepalive = "500ms"`, and also with `"0s"`, because the client's keepalives move bytes on the one connection. | `TestRDGatewayWebSocketHandoff`, `TestRDGatewayWebSocketChain` |
 | WS9 | Clients that do not ask for the upgrade keep the two-connection form unchanged: the tests of RG5–RG15 and RH1–RH6 pass, RG10 with its amended upgrade clause; `cmd/cuttle` links no `golang.org/x/net` package. | The existing tests; T0 E2 commands |
 
+Statistics per forward (TASK-0065, D13, D14): the criteria are
+[0005 S8–S14 and A11–A14][d5-ac], with the gates named there (T0, T1,
+T2 `scripts/admin-check`, and T3 for the migration's time). They amend
+`TestRDGatewayChain` and `TestRDGatewayHandoff` (S12) and
+`TestAdminForwards` (A13); RU1–RU5 otherwise stand.
+
 With the user:
 
 | ID | Criterion | Check |
@@ -2125,6 +2202,38 @@ design index are applied with this record.
   upstream (applied now).
 - **Research 0005:** corrected with this record's iteration 2 (§1.2,
   §1.4, §1.6, §2.3; its header lists the changes).
+
+TASK-0065, statistics per forward, applied by the implementer in the
+change that lands it; 0005 and this record are amended with the design:
+
+- **0009:** D3.1 (the overview's Forwards table), D3.2 (the domains
+  page's Forward select), D3.14 ("the target's last 24 hours" becomes
+  the forward's own), and D9 (a row for `ForwardTotals` and
+  `Filter.Forward`; forwards, like rules, keep traffic by name).
+- **README:** the statistics paragraph of "Admin UI and statistics":
+  rows per host, route, rule, source, interface, and forward; the
+  overview's totals per forward; the domains filter by forward.
+- **RD_GATEWAY:** the Statistics section: forwards count under their
+  target host and under their own name, which the Forwards page and the
+  overview total, replacing "The statistics have no key per forward.";
+  the downgrade bullet names schema version 3 as well.
+- **CHANGELOG** `[Unreleased]`, opened above 0.5.1 unless another
+  change has opened it: under Added, statistics per forward on the
+  overview, the domains page, and the Forwards page; under Changed, the
+  Forwards page's "Last 24 hours" in place of the target host's totals;
+  under Upgrading: "The statistics database moves to schema
+  version 3 at the first start, keeping every row, so that it can
+  record each forward's connections under the forward's name. Rows
+  from before the upgrade have no forward, so a forward's totals start
+  at the upgrade. 0.5.1 and earlier then refuse the database and run
+  without statistics; to downgrade, stop cuttle, remove `stats.db` and
+  its `-wal` and `-shm` files, and accept the loss of the statistics."
+- **GLOSSARY:** no new term; "Forward" already defines the entry whose
+  name the statistics use.
+- **WINDOWS_CHECKLIST:** unchanged; its A11 reads the domains page as
+  before. The change touches no `_windows.go` file, `internal/sysx`, or
+  decision of 0011, so by itself it does not call for the outside
+  tester under 0011 D15.
 
 ## Follow-ups
 
@@ -2423,7 +2532,10 @@ Revised on 2026-12-02:
 [d4-7]: 0004-configuration-and-reload.md#d7-atomic-write
 [d5-1]: 0005-statistics-and-admin.md#d1-recorded-data
 [d5-2]: 0005-statistics-and-admin.md#d2-schema
+[d5-4]: 0005-statistics-and-admin.md#d4-write-path
 [d5-6]: 0005-statistics-and-admin.md#d6-password
+[d5-9]: 0005-statistics-and-admin.md#d9-dashboard
+[d5-ac]: 0005-statistics-and-admin.md#acceptance-criteria
 [d6-1]: 0006-packaging-paths-and-lifecycle.md#d1-paths
 [d6-2]: 0006-packaging-paths-and-lifecycle.md#d2-permissions
 [d6-3]: 0006-packaging-paths-and-lifecycle.md#d3-command-line
@@ -2437,6 +2549,7 @@ Revised on 2026-12-02:
 [d9-6]: 0009-web-configuration.md#d6-configuration-model-and-canonical-writer
 [d9-7]: 0009-web-configuration.md#d7-edit-and-save-pipeline
 [d9-8]: 0009-web-configuration.md#d8-test-a-url
+[d9-9]: 0009-web-configuration.md#d9-usage-and-traffic-hints
 [d9-11]: 0009-web-configuration.md#d11-visual-system
 [d9-31]: 0009-web-configuration.md#d31-overview
 [d9-34]: 0009-web-configuration.md#d34-rule-editor
