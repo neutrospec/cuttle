@@ -41,6 +41,23 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0066 — Settle the TASK-0065 review findings
+
+- Milestone: none (before the 0.6.0 release)
+- Status: implement
+- Iteration: 1/3
+- Workers: implementer, branch from the commit after this entry
+- Base: `747b2a4`
+- Scope: OI-0006 BJ-R1–BJ-R5 and the statistics items they repeat,
+  BD-R1, BD-R2, BD-R3, and BD-R5
+- Candidate: none
+- Evidence: none
+- Findings: none
+- Next action: implementer — make the migration safe against an older
+  binary and a second `serve`, keep the domains date pair together,
+  checkpoint the WAL after the upgrade, name the migration in its
+  errors, and rewrap the README line
+
 ### TASK-0060 — Publish v0.5.1
 
 - Milestone: M6 (design 0013), the TASK-0059 fix
