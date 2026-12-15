@@ -1476,11 +1476,23 @@ Move resolved items to Closed with their resolving commit or evidence.
     are `unavailable` for that run although the migration committed.
     Only an outside reader such as the `sqlite3` shell causes it. Give
     the checkpoint its own short limit, or state the delay in 0005 D2.
+  - BN-R1 (from the TASK-0069 review, nit, implementation):
+    `scripts/go-toolchain` refuses only `GOSUMDB=off`; a `GOSUMDB` that
+    names another checksum database with its own key is accepted, and
+    the go command then verifies the toolchain against that database
+    while the `toolchain:` line does not say so. Only the operator can
+    set it. Accept only `sum.golang.org` (or `sum.golang.google.cn`),
+    or name the database in the `toolchain:` line.
+  - BN-R4 (from the TASK-0069 review, nit, docs): the outside tester's
+    expected `cuttle X.Y.Z (goA.B.C)` line in `docs/WINDOWS_CHECKLIST.md`
+    names "the Go version that built it", which the tester cannot know;
+    let the brief or the checklist name the tag's `pinnedGo`. The asset
+    check's step 3 already checks the build info.
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2, Q-R3, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
   AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BC-R1, BF-R2–BF-R5, BG-R1–BG-R6, BH-R1, BI-R1, BI-R3,
-  and BK-R1–BK-R3) in the
+  BK-R1–BK-R3, BN-R1, and BN-R4) in the
   briefs of the stages they affect; the producer closes each item with
   the commit that settles it. TASK-0066 settled BD-R1–BD-R3, BD-R5,
   BJ-R1–BJ-R5, and Q-R4. TASK-0065 settled BF-R1. TASK-0063 settled BI-R4, the

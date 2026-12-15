@@ -41,33 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0069 — Release toolchain that survives a local Go update
-
-- Milestone: none
-- Status: review
-- Iteration: 1/3
-- Workers: infra, `t3/release-toolchain-update` from `fa7de24`; a fresh
-  reviewer
-- Base: the commit after this entry; the user asked for it once the
-  0.6.0 Homebrew release was done, which it is (TASK-0067 waits only on
-  the outside tester)
-- Scope: a Homebrew update moved the local Go to 1.27.5 and stopped
-  `scripts/release-asset-check` for v0.6.0, which needs the pinned
-  go1.27.4 (LESSONS 2026-12-15). The user approved two changes: the
-  release preparation moves `pinnedGo` to the latest patch of its
-  minor version, and the asset check and the binary scan fetch the
-  pinned toolchain themselves through the go command, with its
-  checksum verification, instead of requiring it first on `PATH`
-- Candidate: `d8d5445`, tree `f8af689`; it merges onto `30e372e`
-  without conflicts
-- Evidence: the infra report on tree `f8af689`: `sh scripts/gate t0`
-  and `sh scripts/gate t1` exit 0; a go1.27.4 fetched by the new
-  `scripts/go-toolchain` rebuilt the v0.6.0 zips with the draft's kept
-  sums; mutation proofs M1–M7 of the refusals, the tag's pin, the
-  verify flag, the local-go path, and the binary scan
-- Findings: none
-- Next action: reviewer — review `d8d5445`
-
 ### TASK-0067 — Publish v0.6.0
 
 - Milestone: none (TASK-0065 and TASK-0066)
@@ -325,6 +298,18 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0069 — Release toolchain that survives a local Go update —
+  landed `26735ba` (cherry-picked from `d8d5445`) and `8cc8b83` (the
+  review's BN-R2 and BN-R3, docs only), gates: T0 T1 @ `a3e251c`, run
+  on the landed tree, which also holds TASK-0068; the review approved
+  `d8d5445` (tree `f8af689`) after rerunning T0, T1, and three
+  mutations, reproducing the v0.6.0 zips with a fetched go1.27.4, and
+  probing tampered toolchains, `file://` proxies, `GONOSUMDB`, and a
+  `goX.Y.Z` on `PATH`; after landing, `sh scripts/release-asset-check
+  v0.6.0` with the local go1.27.5 fetched go1.27.4 and passed, both
+  zips identical; `pinnedGo` is go1.27.5; the LESSONS entry on a newer
+  local Go is removed as obsolete; follow-ups BN-R1 and BN-R4 in
+  OI-0006; iteration 1 of 3
 - TASK-0068 — Remote scan with outside pull requests — landed `c7d7493`
   and `d2c14dc` (cherry-picked from `362b2df` and `2b4b906`), gates: T0
   T1 @ `4fe8ccf`, the re-checked tree; the landed tree differs from it
