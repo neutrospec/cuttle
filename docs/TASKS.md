@@ -107,10 +107,18 @@ A closed task becomes one line under Closed:
   `0765b40877762142d71b72fdd689cdce42962cf359a43b8bbe5709bf19b97ca6  cuttle-0.6.0-windows-arm64.zip`
 - Tap: `bump-cuttle-0.6.0` (`6f0bbc3`, only `url` and `sha256`, the
   bottle block dropped) passed the tap push check and was pushed with
-  the user's approval; pull request #6 is open
+  the user's approval; pull request #6 passed `audit` and `test-bot` on
+  `macos-15` and `macos-26` with both bottle artifacts; `publish.yml`
+  run 49461741972, dispatched with the user's approval, published the
+  release `cuttle-0.6.0` with the `arm64_sequoia` and `arm64_tahoe`
+  bottles, whose sums match the formula and whose attestations verify;
+  the tap's `main` ends with `f22ba64` (`cuttle v0.6.0`, the tree of
+  `6f0bbc3`) and `411dfe8` (`cuttle: add 0.6.0 bottle.`), the branch is
+  gone, and the pull request is closed with a comment naming those
+  commits
 - Findings: none
-- Next action: orchestrator — when `test-bot` passes on both runners,
-  ask the user to approve dispatching `publish.yml` for pull request #6
+- Next action: user — approve dispatching `install-check.yml` for
+  0.6.0 and upgrading both Macs
 
 ### TASK-0060 — Publish v0.5.1
 
