@@ -18,8 +18,8 @@ corrected in the same change (its header lists what changed).
 **Windows** — the forward and the RD Gateway are portable code and run
 on Windows cuttle as on macOS; they add no platform seam (D16).
 
-**Amended** — TASK-0065 (2026-12-15, proposed; awaits the user's
-approval of the updated [prototype](0013-prototype.html) and its
+**Amended** — TASK-0065 (2026-12-15; the user approved the updated
+[prototype](0013-prototype.html) on 2026-12-15; awaits its
 implementation) gives the statistics a forward key: D13 Statistics
 replaces "the statistics have no forward key", D14 shows each forward's
 own traffic on the Forwards page and adds a Forwards table to the

@@ -2,8 +2,8 @@
 
 **Status** — Proposed (TASK-0001, 2026-11-25; revised in iteration 2).
 
-**Amended** — TASK-0065 (2026-12-15, proposed; awaits the user's
-approval of the [prototype](0013-prototype.html) and its
+**Amended** — TASK-0065 (2026-12-15; the user approved the
+[prototype](0013-prototype.html) on 2026-12-15; awaits its
 implementation) adds statistics per forward: the column `forward` (D1),
 schema version 3 with its migration (D2), folding that keeps the
 forward (D4), the forward filter, the totals per forward, and their

@@ -44,16 +44,21 @@ A closed task becomes one line under Closed:
 ### TASK-0065 — Statistics per forward
 
 - Milestone: none (follow-up to M6, design 0013 D13 and D14)
-- Status: design
+- Status: implement
 - Iteration: 1/3
-- Workers: designer, branch from `2d6a5c3`
-- Base: `2d6a5c3`
+- Workers: designer, `t3/statistics-per-forward` (`ddfb933`, landed as
+  `22bf1c9`); implementer, branch from the commit after this entry
+- Base: `f3660bc` for the design
+- Design: 0005 D1, D2, D4, D9, S8–S14, A11–A14 and 0013 D13, D14
+  amended; the user approved the updated 0013 prototype on 2026-12-15
+  and chose the recommended answers: the Forwards page shows only the
+  forward's own numbers, the overview lists idle forwards with zeros,
+  and the domains page gets the forward filter
 - Candidate: none
 - Evidence: none
 - Findings: none
-- Next action: designer — amend designs 0005 and 0013 with a forward
-  key in the statistics, its schema step, and the admin changes, and
-  update the 0013 prototype for the user's approval
+- Next action: implementer — build statistics per forward to the
+  amended designs, with S8–S13 and A11–A13 tests and the named docs
 
 ### TASK-0060 — Publish v0.5.1
 
