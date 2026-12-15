@@ -4,9 +4,10 @@
 #
 #   scripts/publish-scan [--show] <remote-url-or-path>
 #
-# The script checks that the remote serves only HEAD, refs/heads/main, and
-# tags, then makes a fresh mirror clone of everything the remote serves in
-# a temporary directory and counts the matching lines in:
+# The script checks that the remote serves only HEAD, refs/heads/main,
+# tags, and pull-request refs, then makes a fresh mirror clone of
+# everything the remote serves, pull-request refs included, in a temporary
+# directory and counts the matching lines in:
 #
 #   contents      every blob in the clone: the files of every commit,
 #                 symbolic link targets, binary files, and blobs that only
@@ -21,7 +22,20 @@
 #   ref names     every ref name
 #
 # Every count must be 0. It also checks that the distinct author, committer,
-# and tagger identities, as "Name <email>", are exactly the allowed set.
+# and tagger identities, as "Name <email>", of every commit and tag object
+# reachable from HEAD or from a ref outside refs/pull/* are exactly the
+# allowed set: none unexpected, and none allowed but absent.
+#
+# Pull-request refs are the refs/pull/N/head and refs/pull/N/merge that
+# GitHub serves for every pull request, open or closed (docs/OPEN_ISSUES.md,
+# OI-0009); their commits carry the contributor's and GitHub's identities.
+# The scan reports their number on its own line and scans their objects in
+# every check above, so a match in a pull request's files, messages, or
+# path names fails it. It leaves them out of two checks only: the ref
+# check, and the identity check, where commits and tag objects reachable
+# only from refs/pull/* count neither as unexpected nor toward the allowed
+# set. A commit that main or a tag also reaches counts as before, and any
+# other ref, such as refs/heads/other or refs/t3/*, fails the ref check.
 #
 # Every check uses one regular expression engine, /usr/bin/grep -a -i -E in
 # the C locale, which also validates the pattern, so an escape such as \b or
@@ -149,12 +163,15 @@ blob() {
 	fi
 }
 
-# Refs the remote serves: only HEAD, refs/heads/main, and tags.
+# Refs the remote serves: only HEAD, refs/heads/main, tags, and
+# pull-request refs, which get their own line.
 git ls-remote -- "$src" >"$d/ls-remote" || die "git ls-remote failed for $src"
 : >"$d/bad-refs"
+: >"$d/pull-refs"
 while read -r _ ref; do
 	case $ref in
 	HEAD | refs/heads/main | refs/tags/*) ;;
+	refs/pull/*) printf '%s\n' "$ref" >>"$d/pull-refs" ;;
 	*) printf '%s\n' "$ref" >>"$d/bad-refs" ;;
 	esac
 done <"$d/ls-remote"
@@ -166,6 +183,15 @@ else
 	printf '%-13s %s unexpected\n' "refs" "$n"
 	if [ "$show" -eq 1 ]; then
 		sed 's/^/    /' "$d/bad-refs"
+	fi
+fi
+n=$(wc -l <"$d/pull-refs" | tr -d ' ')
+if [ "$n" -eq 0 ]; then
+	printf '%-13s 0\n' "pull refs"
+else
+	printf '%-13s %s (contents scanned; identities not checked)\n' "pull refs" "$n"
+	if [ "$show" -eq 1 ]; then
+		sed 's/^/    /' "$d/pull-refs"
 	fi
 fi
 
@@ -194,19 +220,15 @@ git log --no-use-mailmap --no-show-signature --all --format=%B >"$d/log" || die 
 match "$d/log" "$d/messages"
 report messages "$d/messages"
 
-# Every tag object: its name and message, and its tagger for the identity
-# check. A tag that points to a tree adds that tree to the path names.
+# Every tag object: its name and message. A tag that points to a tree adds
+# that tree to the path names.
 cp "$d/revs" "$d/roots"
 : >"$d/tag-text"
-: >"$d/ids-raw"
 while read -r oid type; do
 	[ "$type" = tag ] || continue
 	git cat-file tag "$oid" >"$d/tag" || die "git cat-file failed for $oid"
 	awk 'body { print; next } /^$/ { body = 1; next } /^tag / { print substr($0, 5) }' \
 		"$d/tag" >>"$d/tag-text" || die "awk failed"
-	sed -n -e '/^$/q' -e '/^tagger /{' -e 's/^tagger //' \
-		-e 's/ [0-9][0-9]* [-+][0-9][0-9][0-9][0-9]$//' -e p -e '}' \
-		"$d/tag" >>"$d/ids-raw" || die "sed failed"
 	if [ "$(sed -n -e '/^$/q' -e 's/^type //p' "$d/tag")" = tree ]; then
 		sed -n -e '/^$/q' -e 's/^object //p' "$d/tag" >>"$d/roots"
 	fi
@@ -242,9 +264,24 @@ git for-each-ref --format='%(refname)' >"$d/refnames" || die "git for-each-ref f
 match "$d/refnames" "$d/ref-names"
 report "ref names" "$d/ref-names"
 
-# Identities: author, committer, and tagger, exactly the allowed set.
-git log --no-use-mailmap --no-show-signature --all --format='%an <%ae>%n%cn <%ce>' \
-	>>"$d/ids-raw" || die "git log failed"
+# Identities: author, committer, and tagger of the commits and tag objects
+# that HEAD or a ref outside refs/pull/* reaches, exactly the allowed set.
+# git rev-list --objects lists the tag objects of those refs, inner tags of
+# nested tags included.
+git rev-list --objects --no-object-names --exclude='refs/pull/*' --all \
+	>"$d/checked-objects" || die "git rev-list failed"
+git cat-file --batch-check='%(objecttype) %(objectname)' <"$d/checked-objects" \
+	>"$d/checked-types" || die "git cat-file --batch-check failed"
+sed -n 's/^tag //p' "$d/checked-types" >"$d/checked-tags" || die "sed failed"
+: >"$d/ids-raw"
+while read -r oid; do
+	git cat-file tag "$oid" >"$d/tag" || die "git cat-file failed for $oid"
+	sed -n -e '/^$/q' -e '/^tagger /{' -e 's/^tagger //' \
+		-e 's/ [0-9][0-9]* [-+][0-9][0-9][0-9][0-9]$//' -e p -e '}' \
+		"$d/tag" >>"$d/ids-raw" || die "sed failed"
+done <"$d/checked-tags"
+git log --no-use-mailmap --no-show-signature --exclude='refs/pull/*' --all \
+	--format='%an <%ae>%n%cn <%ce>' >>"$d/ids-raw" || die "git log failed"
 "$grep" -v '^$' "$d/ids-raw" | sort -u >"$d/ids-found" || true
 printf '%s\n' "$ids" | tr ';' '\n' |
 	sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' |
