@@ -44,19 +44,21 @@ A closed task becomes one line under Closed:
 ### TASK-0066 — Settle the TASK-0065 review findings
 
 - Milestone: none (before the 0.6.0 release)
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: implementer, branch from the commit after this entry
-- Base: `747b2a4`
+- Workers: implementer, `t3/settle-statistics-review-findings` from
+  `7471f6d`; a fresh reviewer
+- Base: `7471f6d`
 - Scope: OI-0006 BJ-R1–BJ-R5 and the statistics items they repeat,
   BD-R1, BD-R2, BD-R3, and BD-R5
-- Candidate: none
-- Evidence: none
-- Findings: none
-- Next action: implementer — make the migration safe against an older
-  binary and a second `serve`, keep the domains date pair together,
-  checkpoint the WAL after the upgrade, name the migration in its
-  errors, and rewrap the README line
+- Candidate: `70b573a`, tree `fecfc55`
+- Evidence: the implementer's report on tree `fecfc55`: `sh scripts/gate
+  t0`, `sh scripts/gate t1`, and `sh scripts/admin-check` exit 0; new
+  S15–S17 and P4 tests; mutation proofs of the second version read, the
+  serve order, the WAL checkpoint, the wrapped error, and the date pair
+- Findings: none yet
+- Next action: reviewer — review `70b573a` against 0005 D2, D3 and
+  0006 D5 as amended
 
 ### TASK-0060 — Publish v0.5.1
 
