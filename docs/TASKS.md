@@ -44,14 +44,17 @@ A closed task becomes one line under Closed:
 ### TASK-0065 — Show forward traffic on the overview
 
 - Milestone: none
-- Status: implement
+- Status: review
 - Iteration: 1/3
 - Workers: implementer and reviewer on `fix/forward-overview-usage`
 - Base: `2d6a5c3`
-- Candidate: none
-- Evidence: pending
-- Findings: none
-- Next action: implementer — trace and fix forward usage reporting.
+- Candidate: `c82a692`, tree `1095ddb`
+- Evidence: Windows amd64, Go 1.27.4. Vet and build passed. The short
+  suite passed with the three symbolic-link cases rerun elevated.
+  Forward relay and Overview tests cover open and closed byte counts,
+  listeners sharing a target, ordinary CONNECT traffic, and time windows.
+- Findings: none reported.
+- Next action: reviewer — review the candidate for merge.
 
 ### TASK-0060 — Publish v0.5.1
 
