@@ -852,23 +852,6 @@ removes entries. Append new entries at the end, oldest first.
   heavy work on the machine before counting a failure, and rerun it
   alone once before reporting one.
 
-### 2026-12-15 — orchestrator — the release asset check with a newer local Go
-
-- Task: TASK-0067, `sh scripts/release-asset-check v0.6.0` from the main
-  checkout.
-- Attempts: 1 failure, then a pass.
-- What failed: Homebrew had upgraded the local Go to 1.27.5 since the
-  previous release. The check exited 2 with `binary-scan: ... cuttle.exe
-  was built with go1.27.4, but go is go1.27.5`; it sets
-  `GOTOOLCHAIN=local`, so a newer Go does not fetch the pinned one.
-- What to do instead: before the check, run `go version`. If it is not
-  the pinned toolchain (`pinnedGo` in `tools/release`), download the
-  official archive for this machine from `https://go.dev/dl/` into a
-  scratch directory, compare its SHA-256 with the `sha256` that
-  `https://go.dev/dl/?mode=json&include=all` lists for that file, unpack
-  it there, and run the check with its `go/bin` first on `PATH`. Nothing
-  is installed system-wide.
-
 ### 2026-12-15 — reviewer — shell quirks in probe harnesses
 
 - Task: TASK-0068 re-check, building probe repositories for
