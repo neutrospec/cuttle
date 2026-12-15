@@ -123,9 +123,21 @@ func TestOverviewForwardUsage(t *testing.T) {
 	flush(t, st)
 
 	body := bodyOf(t, b.get("/?window=1h"))
-	if !hasRow(body, "work", "30 B", "40 B") || !hasRow(body, "home", "50 B", "60 B") ||
-		hasRow(body, "old") || !strings.Contains(body, "210 B") {
-		t.Errorf("last hour has incorrect forward or route totals:\n%s", body)
+	_, section, found := strings.Cut(body, `id="forward-usage-h"`)
+	if !found {
+		t.Fatal("missing forward usage section")
+	}
+	section, _, _ = strings.Cut(section, "</section>")
+	want := [][]string{
+		{"Forward", "Up", "Down"},
+		{"home", "50 B", "60 B"},
+		{"work", "30 B", "40 B"},
+	}
+	if got := rows(section); !slices.EqualFunc(got, want, slices.Equal[[]string]) {
+		t.Errorf("last hour forward table = %v, want %v", got, want)
+	}
+	if !strings.Contains(body, "210 B") {
+		t.Errorf("last hour route total omits traffic:\n%s", body)
 	}
 	body = bodyOf(t, b.get("/?window=24h"))
 	if !hasRow(body, "old", "5 B", "6 B") {

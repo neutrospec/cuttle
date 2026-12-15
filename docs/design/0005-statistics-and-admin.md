@@ -19,8 +19,8 @@ and settings management. Live counters are defined in
 
 ### D1. Recorded data
 
-cuttle aggregates per hour, host, action, upstream, rule, source class, and
-interface.
+cuttle aggregates per hour, host, action, upstream, rule, source class,
+interface, and forward name.
 
 | Field | Meaning |
 | --- | --- |
@@ -29,6 +29,7 @@ interface.
 | `rule` | Rule name, or `default`, `remote-default`, `port`, `remote-direct` |
 | `source` | `local` or `remote` ([0003 D10][d3-10]) |
 | `interface` | The interface that carried the outbound connection: a configured interface name, `other`, or empty without one, with the decision-log value of [0008 D15][d8-15] |
+| `forward` | Configured forward name, empty for other traffic and rows from earlier schemas |
 | `connects` | `CONNECT` decisions, and the decisions of forwards' connections and RD Gateway channels ([0013 D13][d13-13]) |
 | `http_requests` | Plain-HTTP decisions |
 | `failures` | Decisions with outcome `loop`, `dns_error`, `prohibited`, `refused`, `timeout`, `unavailable`, `no_interface`, `upstream_status`, `upstream_protocol`, or `internal` |
@@ -53,7 +54,7 @@ PRAGMA journal_mode = WAL;     -- persistent; set when the file is created
 PRAGMA auto_vacuum = INCREMENTAL;  -- set before the first table
 PRAGMA synchronous = NORMAL;   -- per connection
 PRAGMA busy_timeout = 5000;    -- per connection
-PRAGMA user_version = 2;       -- schema version
+PRAGMA user_version = 3;       -- schema version
 
 CREATE TABLE host_hour (
   bucket        INTEGER NOT NULL,  -- start of the UTC hour, Unix seconds
@@ -70,22 +71,25 @@ CREATE TABLE host_hour (
   bytes_down    INTEGER NOT NULL DEFAULT 0,
   first_seen    INTEGER NOT NULL,
   last_seen     INTEGER NOT NULL,
-  PRIMARY KEY (bucket, host, action, upstream, rule, source, interface)
+  forward       TEXT    NOT NULL DEFAULT '',
+  PRIMARY KEY (bucket, host, action, upstream, rule, source, interface, forward)
 ) STRICT, WITHOUT ROWID;
 ```
 
-Version 2 adds the action `rd-gateway`, the route of connections handed
+Version 3 adds the forward name to the hourly key so Overview can
+distinguish listeners that share a target. Version 2 added the action
+`rd-gateway`, the route of connections handed
 to the RD Gateway ([0013 D13][d13-13]; made in TASK-0053 iteration 2).
 Version 1 had the same table with `CHECK (action IN ('direct',
 'upstream', 'block'))`.
 
 Each flushed key is one upsert, with the values in column order:
 `bucket`, `host`, `action`, `upstream`, `rule`, `source`, `interface`,
-then the counts and times:
+then the counts, times, and `forward` name.
 
 ```sql
-INSERT INTO host_hour VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (bucket, host, action, upstream, rule, source, interface)
+INSERT INTO host_hour VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (bucket, host, action, upstream, rule, source, interface, forward)
 DO UPDATE SET
   connects      = connects      + excluded.connects,
   http_requests = http_requests + excluded.http_requests,
@@ -113,18 +117,16 @@ Migrations run at start inside a transaction and raise `user_version`. A
 database with a newer `user_version` than the binary knows is left
 untouched, and statistics are `unavailable` with that reason (S5).
 
-- Version 1 to 2: SQLite cannot change a CHECK constraint in place, so
-  the migration creates the version 2 table under another name, copies
-  every row into it, drops the old table, renames the new one to
-  `host_hour`, and sets `user_version = 2`, all in one transaction; a
-  failure at any step leaves the version 1 database as it was. WAL and
-  incremental auto-vacuum persist in the file; the dropped table's pages
-  return through the hourly `incremental_vacuum` (D3).
-- Downgrade: a binary of version 1 (0.4.0 and earlier) finds version 2
-  newer and runs without statistics. To record statistics with it again,
-  the operator stops cuttle and removes `stats.db` with its `-wal` and
-  `-shm` files, which loses the rows; the release notes say so
-  ([0013 Changes to other records][d13-changes]).
+The version 1 to 2 migration rebuilds `host_hour` to extend the action
+CHECK constraint. The version 2 to 3 migration rebuilds it with the new
+primary key. It copies every existing row with an empty forward name.
+Those rows still count toward host and route totals. Only traffic with
+a recorded name appears in the per-forward breakdown.
+
+An upgrade from version 1 runs both steps in one transaction and sets
+`user_version` to 3 last. A failure rolls back the entire upgrade.
+WAL and incremental auto-vacuum persist in the file. The dropped tables'
+pages return through the hourly `incremental_vacuum` (D3).
 
 ### D3. Retention and size
 
@@ -181,9 +183,9 @@ rate.
   ([OI-0006][oi] Q-R5).
 - More than 20,000 pending keys, or a host beyond `max_hosts_per_hour` for
   its hour, folds into host `*` with the same hour, action, upstream, rule,
-  source, and interface; `stats_folded_total` counts it. The host cap
-  counts hosts seen since start, so after a restart within an hour it may
-  admit up to twice the cap for that hour.
+  source, interface, and forward name. `stats_folded_total` counts it.
+  The host cap counts hosts seen since start, so after a restart within
+  an hour it may admit up to twice the cap for that hour.
 - If the database cannot be opened, migrated, or written at start, cuttle
   logs the reason and runs without statistics. `cuttle status` and the
   dashboard show `stats: unavailable` with the reason. Forwarding never
@@ -314,7 +316,7 @@ exact range.
 | `GET` | `/login` | Host check | Login form; sets `cuttle_login` |
 | `POST` | `/login` | Host check, login token | Verify the password, start a session |
 | `POST` | `/logout` | Session, CSRF | End the session |
-| `GET` | `/` | Session | Overview: totals per route and per interface, top hosts, live counters, upstream and interface states, configuration and statistics status |
+| `GET` | `/` | Session | Overview: totals per route and per interface, uploads and downloads by forward name, top hosts, live counters, upstream and interface states, configuration and statistics status |
 | `GET` | `/domains` | Session | Host table filtered by `route`, `rule`, `source`, `interface`, and window |
 | `GET` | `/live` | Session | Active tunnels; refreshes every 5 s, through the admin script, which waits while a menu or dialog is open ([0009 D10](0009-web-configuration.md#d10-javascript)), or through a `<noscript>` `<meta http-equiv="refresh">` |
 | `GET` | `/settings` | Session | Configuration editor (D10) and the previous version ([0009 D3.10](0009-web-configuration.md#d310-advanced)) |
@@ -485,7 +487,6 @@ timeouts.
 [d13-7]: 0013-rd-gateway-relay.md#d7-certificate
 [d13-13]: 0013-rd-gateway-relay.md#d13-observability
 [d13-14]: 0013-rd-gateway-relay.md#d14-admin-ui
-[d13-changes]: 0013-rd-gateway-relay.md#changes-to-other-records
 [oi]: ../OPEN_ISSUES.md
 [r1-3]: ../research/0001-homebrew-launchd-xdg.md#3-xdg-base-directory-specification
 [r1-6]: ../research/0001-homebrew-launchd-xdg.md#6-go-sqlite-drivers
