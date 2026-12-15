@@ -394,7 +394,8 @@ Move resolved items to Closed with their resolving commit or evidence.
     content is left untouched (its mode is tightened). Q-R4 (design): a
     second `cuttle serve` runs retention before it finds the running
     instance; move statistics after the control-socket step or defer
-    retention. Q-R5 (design, M2.3): show the last statistics write error in
+    retention. Q-R4 is settled in TASK-0066: statistics open after the
+    control socket (0006 D5). Q-R5 (design, M2.3): show the last statistics write error in
     status or on the dashboard. Q-R5 is settled in TASK-0013 (M2.3): 0005 D4
     and 0006 D4 add `stats_last_write_error` and its time to status, and the
     overview shows it (`TestStatsLastWriteError`, `TestAdminDashboard`,
@@ -1254,19 +1255,25 @@ Move resolved items to Closed with their resolving commit or evidence.
     restart. Migrate only after the control socket is held, or record
     the consequence. Since version 3 (TASK-0065) the older instance no
     longer keeps writing: its 14-value upsert fails at once against the
-    version 3 table (BJ-R1).
+    version 3 table (BJ-R1). Settled in TASK-0066 where the socket check
+    runs: statistics open after the control socket (0006 D5), so a
+    second `serve` refused as another instance leaves the database
+    unchanged (`TestServeRunningLeavesStats`, proven by mutation); BK-R1
+    holds the rest.
   - BD-R2 (from the TASK-0053 re-check, nit, statistics):
     `user_version` is read outside the `BEGIN IMMEDIATE` transaction of
     the migration (`internal/stats/store.go`); harmless for version 2,
     but a later version 3 migration raced by a version 2 binary could
     rebuild the table and set the version back. Read the version again
     inside the transaction. Reachable since TASK-0065 added version 3;
-    see BJ-R1.
+    see BJ-R1. Settled in TASK-0066 (BJ-R1).
   - BD-R3 (from the TASK-0053 re-check, nit, docs): the version 2
     rebuild roughly doubles `stats.db` until incremental vacuum returns
     the pages, the `-wal` stays at the new table's size until cuttle
     stops, and a database far beyond the default bounds would time out
-    on every start; say so in 0005 D2.
+    on every start; say so in 0005 D2. Settled in TASK-0066: 0005 D2
+    covers the doubling, the WAL truncation, and a database too large
+    to migrate in 10 s.
   - BD-R4 (from the TASK-0053 re-check, nit, M6.4): the Domains route
     list shows `rd-gateway` only when it is already chosen
     (`internal/admin/dashboard.go`). Settled in TASK-0054: the list
@@ -1275,7 +1282,7 @@ Move resolved items to Closed with their resolving commit or evidence.
     by mutation).
   - BD-R5 (from the TASK-0053 re-check, nit, statistics): the
     migration's `BeginTx` error is returned unwrapped, so the log does
-    not name the migration.
+    not name the migration. Settled in TASK-0066 (BJ-R4).
   - BE-R1 (from the TASK-0054 prototype check, nit, admin CSS): diff line
     numbers on added lines in the review dialog have 4.25:1 contrast in
     dark mode. Settled in TASK-0054: the line numbers of added and
@@ -1359,32 +1366,68 @@ Move resolved items to Closed with their resolving commit or evidence.
     migration, seconds long; no rows are lost. Read the version again
     inside the transaction (equal: done; higher: `ErrNewerSchema`;
     lower: start from it), test the interleaving, and update BD-R1.
+    Settled in TASK-0066 for 0.6.0 and later: the version read again
+    after `BEGIN IMMEDIATE` decides (`TestStoreMigrationRace`, proven by
+    mutation); 0005 D2 states that 0.5.0 and 0.5.1 still decide before
+    the lock.
   - BJ-R2 (from the TASK-0065 review, minor, admin layout): with
     interfaces configured, the domains page's Forward select splits the
     From and To date pair: at 1280 px To and Show wrap to a second row,
     and at 390 px the rows become Forward and From, then To and Show
     (`internal/admin/templates/domains.html`). The prototype drew no
-    interface or date fields. Keep the date pair on one row.
+    interface or date fields. Keep the date pair on one row. Settled in
+    TASK-0066: the date pair wraps as one group (`TestAdminScreensRoute`,
+    proven by mutation).
   - BJ-R3 (from the TASK-0065 review, nit, statistics; the open part of
     BD-R3): after the step to version 3 the `-wal` stays about the new
     table's size until cuttle stops (72.8 MB at 720,000 rows, about
     0.2 GB at the 90-day cap), while 0005 D3 says the WAL stays small.
     Run `PRAGMA wal_checkpoint(TRUNCATE)` after the upgrade commits, or
-    say so in 0005 D2 and the changelog's Upgrading section.
+    say so in 0005 D2 and the changelog's Upgrading section. Settled in
+    TASK-0066: `wal_checkpoint(TRUNCATE)` after the upgrade commits
+    (`TestStoreMigrationWAL`, proven by mutation); BK-R3 holds the rest.
   - BJ-R4 (from the TASK-0065 review, nit, statistics; BD-R5 again):
     the migration's `BeginTx` error is still returned unwrapped
     (`internal/stats/store.go`), so a locked database at start logs
     `context deadline exceeded` or `database is locked` without naming
-    the migration.
+    the migration. Settled in TASK-0066 (`TestStoreMigrationLocked`,
+    proven by mutation).
   - BJ-R5 (from the TASK-0065 review, nit, docs): one line of README's
     statistics paragraph is 98 characters and was not rewrapped.
+    Settled in TASK-0066.
+  - BK-R1 (from the TASK-0066 review, nit, design): 0006 D5 and the
+    comment in `cmd/cuttle/serve.go` say a second `cuttle serve` never
+    opens or migrates a running instance's statistics, which holds only
+    when the socket check runs. When the second instance's socket is
+    unavailable (a runtime directory error, an insecure directory, or
+    `EADDRINUSE` in a simultaneous start) or the running instance runs
+    without its socket, the second instance still opens and migrates
+    the database before its loopback bind fails, and an older running
+    instance's upserts then fail. Say "when the socket answers" or
+    record the case.
+  - BK-R2 (from the TASK-0066 review, nit, statistics): the `noTables`
+    check for a version 0 file runs outside the transaction
+    (`internal/stats/store.go` `migrate`), so a second opener of a new
+    file that loses a microsecond race reports "statistics database has
+    tables but no schema version" for that run; the next start works,
+    and the old code did the same. Read `user_version` again when the
+    check fails, or leave the decision to the check under the lock.
+  - BK-R3 (from the TASK-0066 review, nit, statistics): the
+    `wal_checkpoint(TRUNCATE)` after a migration waits up to the 5 s
+    `busy_timeout` while another process holds a read snapshot (a probe
+    took 5.11 s), out of the same 10 s budget as the migration and the
+    first prune; if the budget runs out, the prune fails and statistics
+    are `unavailable` for that run although the migration committed.
+    Only an outside reader such as the `sqlite3` shell causes it. Give
+    the checkpoint its own short limit, or state the delay in 0005 D2.
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
-  W1–W3, Z4, G2, P-R4–P-R6, Q-R2–Q-R4, Q-R6, Q-R7, S-R1–S-R2,
+  W1–W3, Z4, G2, P-R4–P-R6, Q-R2, Q-R3, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
-  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BC-R1, BD-R1–BD-R3, BD-R5, BF-R2–BF-R5, BG-R1–BG-R6, BH-R1, BI-R1, BI-R3,
-  and BJ-R1–BJ-R5) in the
+  AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BC-R1, BF-R2–BF-R5, BG-R1–BG-R6, BH-R1, BI-R1, BI-R3,
+  and BK-R1–BK-R3) in the
   briefs of the stages they affect; the producer closes each item with
-  the commit that settles it. TASK-0065 settled BF-R1. TASK-0063 settled BI-R4, the
+  the commit that settles it. TASK-0066 settled BD-R1–BD-R3, BD-R5,
+  BJ-R1–BJ-R5, and Q-R4. TASK-0065 settled BF-R1. TASK-0063 settled BI-R4, the
   proxy option for Windows App (W5 held in RD3); TASK-0060 settled BI-R2;
   TASK-0054 settled BA-R2, BB-R5, BD-R4, and
   BE-R1; TASK-0053 settled BB-R1–BB-R4 and BB-R6;

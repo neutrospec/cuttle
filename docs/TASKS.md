@@ -41,25 +41,6 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-### TASK-0066 — Settle the TASK-0065 review findings
-
-- Milestone: none (before the 0.6.0 release)
-- Status: review
-- Iteration: 1/3
-- Workers: implementer, `t3/settle-statistics-review-findings` from
-  `7471f6d`; a fresh reviewer
-- Base: `7471f6d`
-- Scope: OI-0006 BJ-R1–BJ-R5 and the statistics items they repeat,
-  BD-R1, BD-R2, BD-R3, and BD-R5
-- Candidate: `70b573a`, tree `fecfc55`
-- Evidence: the implementer's report on tree `fecfc55`: `sh scripts/gate
-  t0`, `sh scripts/gate t1`, and `sh scripts/admin-check` exit 0; new
-  S15–S17 and P4 tests; mutation proofs of the second version read, the
-  serve order, the WAL checkpoint, the wrapped error, and the date pair
-- Findings: none yet
-- Next action: reviewer — review `70b573a` against 0005 D2, D3 and
-  0006 D5 as amended
-
 ### TASK-0060 — Publish v0.5.1
 
 - Milestone: M6 (design 0013), the TASK-0059 fix
@@ -263,6 +244,13 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0066 — Settle the TASK-0065 review findings — landed `e5b9181`
+  (cherry-picked from `70b573a`), gates: T0 T1 T2 @ `fecfc55`, the
+  reviewed tree; the landed tree differs from it only in
+  `docs/TASKS.md`; the review approved with three nits, BK-R1–BK-R3 in
+  OI-0006, after rerunning T1, `admin-check`, and two mutations and
+  probing every migration path; settled BD-R1–BD-R3, BD-R5,
+  BJ-R1–BJ-R5, and Q-R4; iteration 1 of 3
 - TASK-0065 — Statistics per forward — landed `22bf1c9` (the design,
   from `ddfb933`), `836c260` (the user's approval of the prototype on
   2026-12-15), and `0734f8a` (cherry-picked from `baa3cd4`), gates: T0

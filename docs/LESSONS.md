@@ -833,3 +833,21 @@ removes entries. Append new entries at the end, oldest first.
   declaration; say "an empty default" or "the rows without a forward"
   instead. After `gofmt`, run `grep -rn "”\|“" --include='*.go' .` and
   reword any match.
+
+### 2026-12-15 — reviewer — probe files in a clone that is running a gate
+
+- Task: TASK-0066 review, probing the statistics migration while
+  `sh scripts/gate t1` ran in the background in the same scratch clone.
+- Attempts: the `internal/stats` package had to be rerun on a clean
+  tree; separately, `sh scripts/admin-check` failed once with `Chrome
+  closed the DevTools pipe` while a heavy Go probe ran in parallel in a
+  second clone, and passed when rerun alone.
+- What failed: a probe `_test.go` written into the clone a gate was
+  using, moved out a few seconds later, could not be shown to have
+  stayed out of that run's test binary, so the gate's result for the
+  package no longer counted as evidence for the candidate tree.
+- What to do instead: put probes and mutations in a second clone
+  (`git clone --no-hardlinks -q <worktree> <scratch>`), never in the
+  clone a gate is running in. Run `scripts/admin-check` with no other
+  heavy work on the machine before counting a failure, and rerun it
+  alone once before reporting one.
