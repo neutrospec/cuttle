@@ -44,10 +44,12 @@ A closed task becomes one line under Closed:
 ### TASK-0069 — Release toolchain that survives a local Go update
 
 - Milestone: none
-- Status: blocked — starts after TASK-0067 closes (user, 2026-12-15)
-- Iteration: 0/3
-- Workers: none yet
-- Base: none yet
+- Status: implement
+- Iteration: 1/3
+- Workers: infra, branch from the commit after this entry
+- Base: the commit after this entry; the user asked for it once the
+  0.6.0 Homebrew release was done, which it is (TASK-0067 waits only on
+  the outside tester)
 - Scope: a Homebrew update moved the local Go to 1.27.5 and stopped
   `scripts/release-asset-check` for v0.6.0, which needs the pinned
   go1.27.4 (LESSONS 2026-12-15). The user approved two changes: the
@@ -58,8 +60,9 @@ A closed task becomes one line under Closed:
 - Candidate: none
 - Evidence: none
 - Findings: none
-- Next action: orchestrator — when TASK-0067 closes, brief infra with
-  the scope above (design 0011 D13 and the release procedure)
+- Next action: infra — fetch the pinned toolchain in the release checks,
+  move the pin to go1.27.5, and add the pin step to the release
+  preparation
 
 ### TASK-0068 — Remote scan with outside pull requests
 
@@ -134,8 +137,11 @@ A closed task becomes one line under Closed:
   version 3 with every row kept and no warning; through the edge, the
   proxy setup and the forward setup both reached the gateway instance's
   RD Gateway (`401` to `RDG_OUT_DATA`)
-- Next action: orchestrator — check `install-check.yml` run
-  49462386127, dispatched with the user's approval
+- Install check: `install-check.yml` run 49462386127, dispatched with
+  the user's approval, passed on `macos-15`, `macos-26`, and `xcode-27`
+  at the first attempt
+- Next action: user — the outside tester's Part A on the 0.6.0 Windows
+  draft, with the earlier drafts
 
 ### TASK-0060 — Publish v0.5.1
 
