@@ -814,13 +814,13 @@ Before each push to the tap, the orchestrator runs this check from the
 main checkout's root, which holds `.env`. `scripts/publish-scan` does not
 fit the tap: it scans everything a remote serves, and although it
 accepts GitHub's `refs/pull/*` refs and leaves the identities of the
-commits that only they reach unchecked (OI-0009), the tap's `main` holds
-canopy's bot commits, whose identities are not in
-`CUTTLE_PUBLISH_IDENTITIES`. The check applies
-the same pattern and the same `grep` to what the push sends: the patches
-and messages of `origin/main..<ref>` and the branch name. It refuses a
-range that contains a merge commit, because `git log -p` shows no diff
-for a merge and the release flow never makes one. It also requires every
+commits that only they reach out of its exact identity set (OI-0009),
+the tap's `main` holds canopy's bot commits, whose identities are not in
+`CUTTLE_PUBLISH_IDENTITIES`. The check applies the same pattern and the
+same `grep` to what the push sends: the patches and messages of
+`origin/main..<ref>` and the branch name. It refuses a range that
+contains a merge commit, because `git log -p` shows no diff for a merge
+and the release flow never makes one. It also requires every
 author and committer of those commits to be one of
 `CUTTLE_PUBLISH_IDENTITIES`. Save it in a scratch directory and run
 `sh <file> <tap clone> <local ref>`, for example

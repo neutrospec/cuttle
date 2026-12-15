@@ -124,6 +124,13 @@ func (e *publishEnv) git(who string, args ...string) string {
 // commit writes file and commits it on the current branch as who.
 func (e *publishEnv) commit(who, file, content, message string) string {
 	e.t.Helper()
+	return e.commitAs(who, who, file, content, message)
+}
+
+// commitAs writes file and commits it on the current branch with author
+// and committer.
+func (e *publishEnv) commitAs(author, committer, file, content, message string) string {
+	e.t.Helper()
 	full := filepath.Join(e.work, filepath.FromSlash(file))
 	if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
 		e.t.Fatal(err)
@@ -131,9 +138,9 @@ func (e *publishEnv) commit(who, file, content, message string) string {
 	if err := os.WriteFile(full, []byte(content), 0o600); err != nil {
 		e.t.Fatal(err)
 	}
-	e.git(who, "add", "-A")
-	e.git(who, "commit", "-q", "-m", message)
-	return e.git(who, "rev-parse", "HEAD")
+	e.git("", "add", "-A")
+	e.run(e.work, author, committer, "git", "commit", "-q", "-m", message)
+	return e.git("", "rev-parse", "HEAD")
 }
 
 // tag makes the annotated tag name at target as who.
@@ -154,9 +161,16 @@ func (e *publishEnv) push(refspecs ...string) {
 // the commits are returned.
 func (e *publishEnv) pullRequest(n int, file, content, message string) (head, merge string) {
 	e.t.Helper()
+	return e.pullRequestBy(n, contributor, contributor, file, content, message)
+}
+
+// pullRequestBy is pullRequest with the head commit's author and
+// committer.
+func (e *publishEnv) pullRequestBy(n int, author, committer, file, content, message string) (head, merge string) {
+	e.t.Helper()
 	base := e.git("", "rev-parse", "main")
 	e.git("", "checkout", "-q", "-b", fmt.Sprintf("contrib-%d", n))
-	head = e.commit(contributor, file, content, message)
+	head = e.commitAs(author, committer, file, content, message)
 	merge = e.run(e.work, forge, forge, "git", "commit-tree", head+"^{tree}", "-p", base, "-p", head,
 		"-m", fmt.Sprintf("Merge pull request %d", n))
 	e.git("", "checkout", "-q", "main")
@@ -219,7 +233,7 @@ func publishOutput(over map[string]string, code int) string {
 	for _, c := range []struct{ label, pass string }{
 		{"refs", "ok"}, {"pull refs", "0"}, {"contents", "0"}, {"messages", "0"},
 		{"tag messages", "0"}, {"tip tree", "0"}, {"path names", "0"}, {"ref names", "0"},
-		{"identities", "ok (1)"},
+		{"identity text", "0"}, {"identities", "ok (1)"},
 	} {
 		v, ok := over[c.label]
 		if !ok {
@@ -236,11 +250,19 @@ func publishOutput(over map[string]string, code int) string {
 }
 
 // TestPublishScan checks the scan of a remote that serves GitHub's
-// pull-request refs (OI-0009): their objects are scanned like everything
-// else, and only the ref check and the identity check leave them out,
-// while main, the tags, and any other ref are checked as before.
+// pull-request refs (OI-0009): their objects, identities included, are
+// matched against the pattern like everything else, and only the ref
+// check and the exact-set identity check leave them out, while main, the
+// tags, and any other ref are checked as before.
 func TestPublishScan(t *testing.T) {
-	const pullRefs = "2 (contents scanned; identities not checked)"
+	const pullRefs = "2 (scanned; identities not checked against the allowed set)"
+	// A planted author of a pull request's commit, and the identity that a
+	// maintainer's commit onto a pull request, such as a branch update,
+	// can carry.
+	const (
+		plantedAuthor     = "Planted-leak-1 Person <planted-leak-2@example.com>"
+		plantedMaintainer = "Example Maintainer <planted-leak-3@example.com>"
+	)
 	contribution := func(e *publishEnv) { e.pullRequest(1, "contrib.txt", "a contribution\n", "Add a contribution") }
 	for _, c := range []struct {
 		name    string
@@ -261,6 +283,22 @@ func TestPublishScan(t *testing.T) {
 		{"a match in a pull request's path name", func(e *publishEnv) {
 			e.pullRequest(1, "planted-leak-9012.txt", "a contribution\n", "Add a contribution")
 		}, maintainer, 1, map[string]string{"pull refs": pullRefs, "path names": "1"}},
+		{"a match in a pull request's author", func(e *publishEnv) {
+			e.pullRequestBy(1, plantedAuthor, contributor, "contrib.txt", "a contribution\n", "Add a contribution")
+		}, maintainer, 1, map[string]string{"pull refs": pullRefs, "identity text": "1"}},
+		{"a match in a pull request's committer", func(e *publishEnv) {
+			e.pullRequestBy(1, contributor, plantedMaintainer, "contrib.txt", "a contribution\n", "Add a contribution")
+		}, maintainer, 1, map[string]string{"pull refs": pullRefs, "identity text": "1"}},
+		{"a match in the tagger of a tag that only a pull ref reaches", func(e *publishEnv) {
+			head, _ := e.pullRequest(1, "contrib.txt", "a contribution\n", "Add a contribution")
+			e.tag(plantedMaintainer, "review", head)
+			e.push("review:refs/pull/2/head")
+		}, maintainer, 1, map[string]string{"pull refs": "3 (scanned; identities not checked against the allowed set)",
+			"identity text": "1"}},
+		{"an allowed identity that matches the pattern", func(e *publishEnv) {
+			e.commit(plantedAuthor, "docs/more.md", "more\n", "Add more notes")
+			e.push("main")
+		}, maintainer + "; " + plantedAuthor, 0, map[string]string{"identities": "ok (2)"}},
 		{"an outside identity on main", func(e *publishEnv) {
 			e.commit(contributor, "docs/more.md", "more\n", "Add more notes")
 			e.push("main")
@@ -306,7 +344,18 @@ func TestPublishScan(t *testing.T) {
 		}
 	})
 
-	// A command of the identity check that fails stops the scan with
+	t.Run("show lists the matching identities", func(t *testing.T) {
+		t.Parallel()
+		e := newPublishEnv(t)
+		e.pullRequestBy(1, plantedAuthor, contributor, "contrib.txt", "a contribution\n", "Add a contribution")
+		r := e.scan("", maintainer, "--show")
+		want := fmt.Sprintf("%-13s 1\n    %s\n%-13s ok (1)\n", "identity text", plantedAuthor, "identities")
+		if r.code != 1 || !strings.Contains(r.stdout, want) {
+			t.Fatalf("exit %d, want 1 and %q\nstdout:\n%s\nstderr:\n%s", r.code, want, r.stdout, r.stderr)
+		}
+	})
+
+	// A command of the identity checks that fails stops the scan with
 	// status 2 instead of letting it pass.
 	t.Run("failing commands", func(t *testing.T) {
 		t.Parallel()
@@ -321,6 +370,9 @@ func TestPublishScan(t *testing.T) {
 				"\tgit cat-file tag nonexistent >\"$d/tag\" || die \"git cat-file failed for $oid\"\n\tsed -n -e '/^$/q' -e '/^tagger /{'"), "git cat-file failed for"},
 			{"a failing identity log", e.scratch("log", "git log --no-use-mailmap --no-show-signature --exclude=",
 				"git log --no-such-option --exclude="), "git log failed"},
+			{"a failing identity text log", e.scratch("text-log", "git log --no-use-mailmap --no-show-signature --all --format='%an",
+				"git log --no-such-option --all --format='%an"), "git log failed"},
+			{"a failing identity text comm", e.scratch("text-comm", `comm -23 "$d/all-ids"`, `comm -23 /nonexistent`), "comm failed"},
 		} {
 			r := e.scan(f.script, maintainer)
 			if r.code != 2 || !strings.Contains(r.stderr, f.err) || strings.Contains(r.stdout, "publish-scan: pass") {

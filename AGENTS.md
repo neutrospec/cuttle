@@ -238,10 +238,11 @@ truth. On resume, reconcile the board with them before acting.
   the untracked `.env`, then run it on the remote after the push. Only the
   matches that [OI-0004](docs/OPEN_ISSUES.md) accepts may remain. The
   scan also accepts the `refs/pull/*` refs that GitHub serves for outside
-  pull requests ([OI-0009](docs/OPEN_ISSUES.md)): it scans their contents
-  and messages like everything else but leaves out the identities of
-  commits that only they reach, so the identities of `main` and the tags
-  must still be exactly `CUTTLE_PUBLISH_IDENTITIES`.
+  pull requests ([OI-0009](docs/OPEN_ISSUES.md)): it matches their
+  contents, messages, and identities against the patterns like everything
+  else, but leaves the identities of commits that only they reach out of
+  the exact-set check, so the identities of `main` and the tags must still
+  be exactly `CUTTLE_PUBLISH_IDENTITIES`.
 - GitHub releases of `neutrospec/cuttle` are drafts that only
   `windows-release.yml` creates, from a pushed tag or an approved
   dispatch. A draft is tested by the outside tester when

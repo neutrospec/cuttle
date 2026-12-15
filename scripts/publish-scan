@@ -20,22 +20,30 @@
 #   path names    every file and directory name in every commit, and in
 #                 every tree that a tag points to
 #   ref names     every ref name
+#   identity text every distinct author, committer, and tagger identity,
+#                 as "Name <email>", of every commit and tag object, except
+#                 the allowed identities
 #
 # Every count must be 0. It also checks that the distinct author, committer,
-# and tagger identities, as "Name <email>", of every commit and tag object
-# reachable from HEAD or from a ref outside refs/pull/* are exactly the
-# allowed set: none unexpected, and none allowed but absent.
+# and tagger identities of every commit and tag object reachable from HEAD
+# or from a ref outside refs/pull/* are exactly the allowed set: none
+# unexpected, and none allowed but absent.
 #
 # Pull-request refs are the refs/pull/N/head and refs/pull/N/merge that
 # GitHub serves for every pull request, open or closed (docs/OPEN_ISSUES.md,
 # OI-0009); their commits carry the contributor's and GitHub's identities.
 # The scan reports their number on its own line and scans their objects in
-# every check above, so a match in a pull request's files, messages, or
-# path names fails it. It leaves them out of two checks only: the ref
-# check, and the identity check, where commits and tag objects reachable
-# only from refs/pull/* count neither as unexpected nor toward the allowed
-# set. A commit that main or a tag also reaches counts as before, and any
-# other ref, such as refs/heads/other or refs/t3/*, fails the ref check.
+# every count above, so a match in a pull request's files, messages, path
+# names, or identities fails it. It leaves them out of two checks only: the
+# ref check, and the exact-set identity check, where commits and tag
+# objects reachable only from refs/pull/* count neither as unexpected nor
+# toward the allowed set. Their identities still go through the identity
+# text count, because no other count reads identity lines: a maintainer's
+# commit onto a pull request, such as a branch update or an accepted
+# suggestion, would otherwise put a local identity into a permanent ref
+# unseen. A commit that main or a tag also reaches counts as before, and
+# any other ref, such as refs/heads/other or refs/t3/*, fails the ref
+# check.
 #
 # Every check uses one regular expression engine, /usr/bin/grep -a -i -E in
 # the C locale, which also validates the pattern, so an escape such as \b or
@@ -164,12 +172,14 @@ blob() {
 }
 
 # Refs the remote serves: only HEAD, refs/heads/main, tags, and
-# pull-request refs, which get their own line.
+# pull-request refs, which get their own line. A ref name cannot contain
+# "^", so a line that ends in ^{} only repeats the ref before it, peeled.
 git ls-remote -- "$src" >"$d/ls-remote" || die "git ls-remote failed for $src"
 : >"$d/bad-refs"
 : >"$d/pull-refs"
 while read -r _ ref; do
 	case $ref in
+	*'^{}') ;;
 	HEAD | refs/heads/main | refs/tags/*) ;;
 	refs/pull/*) printf '%s\n' "$ref" >>"$d/pull-refs" ;;
 	*) printf '%s\n' "$ref" >>"$d/bad-refs" ;;
@@ -189,7 +199,7 @@ n=$(wc -l <"$d/pull-refs" | tr -d ' ')
 if [ "$n" -eq 0 ]; then
 	printf '%-13s 0\n' "pull refs"
 else
-	printf '%-13s %s (contents scanned; identities not checked)\n' "pull refs" "$n"
+	printf '%-13s %s (scanned; identities not checked against the allowed set)\n' "pull refs" "$n"
 	if [ "$show" -eq 1 ]; then
 		sed 's/^/    /' "$d/pull-refs"
 	fi
@@ -220,15 +230,19 @@ git log --no-use-mailmap --no-show-signature --all --format=%B >"$d/log" || die 
 match "$d/log" "$d/messages"
 report messages "$d/messages"
 
-# Every tag object: its name and message. A tag that points to a tree adds
-# that tree to the path names.
+# Every tag object: its name and message, and its tagger for the identity
+# text. A tag that points to a tree adds that tree to the path names.
 cp "$d/revs" "$d/roots"
 : >"$d/tag-text"
+: >"$d/all-ids-raw"
 while read -r oid type; do
 	[ "$type" = tag ] || continue
 	git cat-file tag "$oid" >"$d/tag" || die "git cat-file failed for $oid"
 	awk 'body { print; next } /^$/ { body = 1; next } /^tag / { print substr($0, 5) }' \
 		"$d/tag" >>"$d/tag-text" || die "awk failed"
+	sed -n -e '/^$/q' -e '/^tagger /{' -e 's/^tagger //' \
+		-e 's/ [0-9][0-9]* [-+][0-9][0-9][0-9][0-9]$//' -e p -e '}' \
+		"$d/tag" >>"$d/all-ids-raw" || die "sed failed"
 	if [ "$(sed -n -e '/^$/q' -e 's/^type //p' "$d/tag")" = tree ]; then
 		sed -n -e '/^$/q' -e 's/^object //p' "$d/tag" >>"$d/roots"
 	fi
@@ -264,6 +278,24 @@ git for-each-ref --format='%(refname)' >"$d/refnames" || die "git for-each-ref f
 match "$d/refnames" "$d/ref-names"
 report "ref names" "$d/ref-names"
 
+# The allowed identities, for both identity checks below.
+printf '%s\n' "$ids" | tr ';' '\n' |
+	sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' |
+	"$grep" -v '^$' | sort -u >"$d/ids-allowed" || true
+[ -s "$d/ids-allowed" ] || die "CUTTLE_PUBLISH_IDENTITIES lists no identity"
+
+# Identity text: the identities of every commit and tag object, pull-request
+# objects included, except the allowed ones, which are public. No other
+# count reads identity lines, and the exact-set check below leaves out the
+# objects that only refs/pull/* reach.
+git log --no-use-mailmap --no-show-signature --all --format='%an <%ae>%n%cn <%ce>' \
+	>>"$d/all-ids-raw" || die "git log failed"
+sort -u "$d/all-ids-raw" >"$d/all-ids" || die "sort failed"
+comm -23 "$d/all-ids" "$d/ids-allowed" >"$d/other-ids" || die "comm failed"
+: >"$d/identity-text"
+match "$d/other-ids" "$d/identity-text"
+report "identity text" "$d/identity-text"
+
 # Identities: author, committer, and tagger of the commits and tag objects
 # that HEAD or a ref outside refs/pull/* reaches, exactly the allowed set.
 # git rev-list --objects lists the tag objects of those refs, inner tags of
@@ -283,10 +315,6 @@ done <"$d/checked-tags"
 git log --no-use-mailmap --no-show-signature --exclude='refs/pull/*' --all \
 	--format='%an <%ae>%n%cn <%ce>' >>"$d/ids-raw" || die "git log failed"
 "$grep" -v '^$' "$d/ids-raw" | sort -u >"$d/ids-found" || true
-printf '%s\n' "$ids" | tr ';' '\n' |
-	sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' |
-	"$grep" -v '^$' | sort -u >"$d/ids-allowed" || true
-[ -s "$d/ids-allowed" ] || die "CUTTLE_PUBLISH_IDENTITIES lists no identity"
 comm -23 "$d/ids-found" "$d/ids-allowed" >"$d/ids-unexpected"
 comm -13 "$d/ids-found" "$d/ids-allowed" >"$d/ids-missing"
 nu=$(wc -l <"$d/ids-unexpected" | tr -d ' ')
