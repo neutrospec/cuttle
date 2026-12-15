@@ -104,6 +104,11 @@ type Filter struct {
 	// decision that no rule made, such as default; "" means all (design
 	// 0009 D9).
 	Rule string
+	// Forward is the name of a forward, which selects the rows of the
+	// connections it accepted; "" means all. It has no all, because a
+	// forward may be named all, and no value for the rows without a
+	// forward (design 0005 D9).
+	Forward string
 }
 
 // Check reports a value the filter does not accept.
@@ -124,6 +129,9 @@ func (f Filter) Check() error {
 	}
 	if r := f.Rule; r != "" && r != "all" && !filterRuleRe.MatchString(r) {
 		return fmt.Errorf("unknown rule %q; use all or a rule name", r)
+	}
+	if fw := f.Forward; fw != "" && !filterNameRe.MatchString(fw) {
+		return fmt.Errorf("unknown forward %q; use a forward's name", fw)
 	}
 	if f.From >= f.To {
 		return errors.New("empty window")
@@ -159,6 +167,10 @@ func (f Filter) where() (string, []any) {
 	if r := f.Rule; r != "" && r != "all" {
 		b.WriteString(" AND rule = ?")
 		args = append(args, r)
+	}
+	if f.Forward != "" {
+		b.WriteString(" AND forward = ?")
+		args = append(args, f.Forward)
 	}
 	return b.String(), args
 }
@@ -233,18 +245,20 @@ LIMIT ? OFFSET ?`
 	return out, rs.Err()
 }
 
-// Total sums the rows of one route, one interface, or one rule (design
-// 0005 D9, 0009 D9).
+// Total sums the rows of one route, one interface, one rule, or one
+// forward (design 0005 D9, 0009 D9).
 type Total struct {
 	// Action and Upstream are set for a route total; Interface for an
 	// interface total, "" for rows without an interface; Rule for a rule
-	// total.
-	Action, Upstream, Interface, Rule string
-	Hosts                             int64 // distinct hosts, * included
-	Requests                          int64
-	Failures                          int64
-	BytesUp                           int64
-	BytesDown                         int64
+	// total; Forward for a forward total.
+	Action, Upstream, Interface, Rule, Forward string
+	Hosts                                      int64 // distinct hosts, * included
+	// Requests counts connects and plain-HTTP requests: a forward's
+	// connections are connects.
+	Requests  int64
+	Failures  int64
+	BytesUp   int64
+	BytesDown int64
 }
 
 // Route returns a route total's label.
@@ -256,7 +270,7 @@ func (t Total) Bytes() int64 { return t.BytesUp + t.BytesDown }
 // RouteTotals sums the filter's rows per route, in the order direct,
 // upstreams by name, rd-gateway, block.
 func (s *Store) RouteTotals(ctx context.Context, f Filter) ([]Total, error) {
-	return s.totals(ctx, f, "action, upstream",
+	return s.totals(ctx, f, "", "action, upstream",
 		"CASE action WHEN 'direct' THEN 0 WHEN 'upstream' THEN 1 WHEN 'rd-gateway' THEN 2 ELSE 3 END, upstream",
 		func(t *Total) []any { return []any{&t.Action, &t.Upstream} })
 }
@@ -264,7 +278,7 @@ func (s *Store) RouteTotals(ctx context.Context, f Filter) ([]Total, error) {
 // InterfaceTotals sums the filter's rows per interface, ordered by name
 // with rows without an interface last.
 func (s *Store) InterfaceTotals(ctx context.Context, f Filter) ([]Total, error) {
-	return s.totals(ctx, f, "interface", "interface = '', interface",
+	return s.totals(ctx, f, "", "interface", "interface = '', interface",
 		func(t *Total) []any { return []any{&t.Interface} })
 }
 
@@ -272,58 +286,32 @@ func (s *Store) InterfaceTotals(ctx context.Context, f Filter) ([]Total, error) 
 // rule name (design 0009 D9). A rule renamed later keeps its old name in
 // the rows written before.
 func (s *Store) RuleTotals(ctx context.Context, f Filter) ([]Total, error) {
-	return s.totals(ctx, f, "rule", "rule", func(t *Total) []any { return []any{&t.Rule} })
+	return s.totals(ctx, f, "", "rule", "rule", func(t *Total) []any { return []any{&t.Rule} })
 }
 
-// maxHostTotals bounds the hosts of one HostTotals query.
-const maxHostTotals = 256
-
-// HostTotals sums the filter's rows of each host in hosts over every
-// route, for the target column of the admin's Forwards page: the
-// statistics have no forward key, so a forward's target host counts its
-// forwards and every CONNECT to it (design 0013 D13, D14). A host without
-// rows in the window is absent from the map. At most maxHostTotals hosts
-// are asked at once; the rest are ignored.
-func (s *Store) HostTotals(ctx context.Context, f Filter, hosts []string) (map[string]Total, error) {
-	if err := f.Check(); err != nil {
-		return nil, err
-	}
-	out := map[string]Total{}
-	if len(hosts) == 0 {
-		return out, nil
-	}
-	hosts = hosts[:min(len(hosts), maxHostTotals)]
-	where, args := f.where()
-	marks := strings.TrimSuffix(strings.Repeat("?, ", len(hosts)), ", ")
-	for _, h := range hosts {
-		args = append(args, h)
-	}
-	q := `SELECT host, sum(connects) + sum(http_requests), sum(failures), sum(bytes_up), sum(bytes_down)
-FROM host_hour WHERE ` + where + ` AND host IN (` + marks + `) GROUP BY host`
-	rs, err := s.reader.QueryContext(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rs.Close()
-	for rs.Next() {
-		var host string
-		t := Total{Hosts: 1}
-		if err := rs.Scan(&host, &t.Requests, &t.Failures, &t.BytesUp, &t.BytesDown); err != nil {
-			return nil, err
-		}
-		out[host] = t
-	}
-	return out, rs.Err()
+// ForwardTotals sums the filter's rows per forward that accepted their
+// connections, without the rows of no forward: by bytes in both
+// directions, then connections, then name, as the domain table orders
+// hosts (design 0005 D9). A forward renamed later keeps its old name in
+// the rows written before, and a host folded into * keeps its forward, so
+// a forward's totals stay exact.
+func (s *Store) ForwardTotals(ctx context.Context, f Filter) ([]Total, error) {
+	return s.totals(ctx, f, " AND forward <> ''", "forward",
+		"sum(bytes_up) + sum(bytes_down) DESC, sum(connects) + sum(http_requests) DESC, forward",
+		func(t *Total) []any { return []any{&t.Forward} })
 }
 
-func (s *Store) totals(ctx context.Context, f Filter, group, order string, keys func(*Total) []any) ([]Total, error) {
+// totals sums the filter's rows that also meet and, an SQL condition
+// that starts with AND, such as the one that leaves out the rows without
+// a forward, grouped by group and ordered by order.
+func (s *Store) totals(ctx context.Context, f Filter, and, group, order string, keys func(*Total) []any) ([]Total, error) {
 	if err := f.Check(); err != nil {
 		return nil, err
 	}
 	where, args := f.where()
 	q := `SELECT ` + group + `, count(DISTINCT host), sum(connects) + sum(http_requests), sum(failures),
   sum(bytes_up), sum(bytes_down)
-FROM host_hour WHERE ` + where + ` GROUP BY ` + group + ` ORDER BY ` + order
+FROM host_hour WHERE ` + where + and + ` GROUP BY ` + group + ` ORDER BY ` + order
 	rs, err := s.reader.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
@@ -340,9 +328,9 @@ FROM host_hour WHERE ` + where + ` GROUP BY ` + group + ` ORDER BY ` + order
 	return out, rs.Err()
 }
 
-// Domains, RouteTotals, InterfaceTotals, and RuleTotals query the written
-// rows over a read-only connection, so a dashboard query never waits for
-// a flush.
+// Domains, RouteTotals, InterfaceTotals, RuleTotals, and ForwardTotals
+// query the written rows over a read-only connection, so a dashboard
+// query never waits for a flush.
 func (s *Stats) Domains(ctx context.Context, f Filter, limit, offset int) ([]HostRow, error) {
 	return s.store.Domains(ctx, f, limit, offset)
 }
@@ -359,7 +347,6 @@ func (s *Stats) RuleTotals(ctx context.Context, f Filter) ([]Total, error) {
 	return s.store.RuleTotals(ctx, f)
 }
 
-// HostTotals is Store.HostTotals over the read-only connection.
-func (s *Stats) HostTotals(ctx context.Context, f Filter, hosts []string) (map[string]Total, error) {
-	return s.store.HostTotals(ctx, f, hosts)
+func (s *Stats) ForwardTotals(ctx context.Context, f Filter) ([]Total, error) {
+	return s.store.ForwardTotals(ctx, f)
 }

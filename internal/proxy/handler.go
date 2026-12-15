@@ -537,7 +537,10 @@ var failedOutcomes = map[string]bool{
 
 // StatsKey returns the exchange's statistics key (design 0005 D1). The
 // decision fields are set before the recorder sees the exchange, and the
-// interface before any byte is counted.
+// interface before any byte is counted. A forward's connection carries
+// the forward's name as the configuration in force at the accept named
+// it, whatever its route and outcome; CONNECT tunnels, plain HTTP, and
+// channels carry none (design 0013 D13).
 func (ex *exchange) StatsKey() stats.RowKey {
 	return stats.RowKey{
 		Host:      ex.d.Target.Host,
@@ -546,6 +549,7 @@ func (ex *exchange) StatsKey() stats.RowKey {
 		Rule:      ex.d.Rule,
 		Source:    ex.source.String(),
 		Interface: ex.ifaceName(),
+		Forward:   ex.forward,
 	}
 }
 

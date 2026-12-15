@@ -287,10 +287,10 @@ each attempt must wait, from 1 s doubling up to 300 s.
 
 The overview shows where traffic went over the last hour, 24 hours,
 7 days, 30 days, or a date range: bytes by route, the top hosts of each
-route, totals per interface, upstream and interface states, and a
-configuration summary. The domains table filters by route, rule, source,
-and interface, and the Live page lists open tunnels, forwards, and
-channels. "Route…" beside a host sends it direct, through an upstream, or
+route, totals per interface and per forward, upstream and interface
+states, and a configuration summary. The domains table filters by route,
+rule, source, interface, and forward, and the Live page lists open
+tunnels, forwards, and channels. "Route…" beside a host sends it direct, through an upstream, or
 to block, with a new rule or by adding it to an existing one.
 
 The settings pages edit rules, with Test a URL; upstreams with their live
@@ -305,8 +305,8 @@ review. The Advanced page edits the file as TOML text, written as typed,
 and restores the previous version. Every page works without JavaScript.
 
 cuttle records hourly statistics in `~/.local/state/cuttle/stats.db`:
-requests, failures, and bytes per host, route, rule, source, and
-interface, written every 10 s and at shutdown, and kept for
+requests, failures, and bytes per host, route, rule, source, interface,
+and forward, written every 10 s and at shutdown, and kept for
 `stats.retention_days`, 30 by default. The proxy never waits for the
 database. When it cannot be opened, `cuttle status` shows
 `stats  unavailable` with the reason, and the proxy serves without

@@ -249,9 +249,14 @@ func checkHandoffLines(t *testing.T, handed []map[string]string, ch map[string]s
 // gets 503 and a forward's connection is closed, both with outcome
 // unavailable. Without the rule the same CONNECT is decided as before,
 // 403 with rule remote-default; proven by mutation. Shutdown ends the
-// handed-over connections with outcome shutdown.
+// handed-over connections with outcome shutdown. The statistics (design
+// 0005 S12, 0013 D13): the forward's connections count under its name
+// with route rd-gateway, its failed one included, and the channels of
+// its session count with none.
 func TestRDGatewayHandoff(t *testing.T) {
-	g := newGatewayEnv(t, handoffConfig, envOptions{remote: []string{"10.8.0.2"}}, testenv.RDPSend(100000))
+	clock := newFakeClock()
+	st, _ := openStats(t, clock.Now, nil)
+	g := newGatewayEnv(t, handoffConfig, envOptions{remote: []string{"10.8.0.2"}, stats: st.Recorder()}, testenv.RDPSend(100000))
 	conn := 0
 	for _, pipelined := range []bool{false, true} {
 		o := g.opts("")
@@ -351,12 +356,45 @@ func TestRDGatewayHandoff(t *testing.T) {
 	}
 	c.Close()
 	fwdLines := g.waitLines(2, "forward", "rd-gateway")
-	checkHandoffLines(t, fwdLines, g.waitChannels(conn + 2)[conn+1], "127.0.0.1:")
+	fwdChannel := g.waitChannels(conn + 2)[conn+1]
+	checkHandoffLines(t, fwdLines, fwdChannel, "127.0.0.1:")
 	for _, d := range fwdLines {
 		checkDecision(t, d, map[string]string{"forward": "rdg", "target": "rdg.cuttle.test:443", "source": "local"})
 	}
 	waitFor(t, "forwards_active 0", func() bool { return g.gauge(stats.ForwardsActive) == 0 })
 	onlyDials(t, g.net, "10.20.0.5:3389")
+	// The forward's two connections are one row under its name, beside
+	// the row of the refused channel with the same route, rule, and
+	// source; the session's channels carry no forward. The channel's
+	// bytes down are those its line counted, since the client closed
+	// while the target still sent.
+	bucket := stats.Bucket(clock.Now())
+	fwdKey := stats.RowKey{Host: "rdg.cuttle.test", Action: "rd-gateway", Rule: "rdg", Source: "local", Forward: "rdg"}
+	_, chDown := lineBytes([]map[string]string{fwdChannel})
+	up, down := lineBytes(fwdLines)
+	local := func(rows []stats.Row) []rowCounts {
+		var out []rowCounts
+		for _, r := range countsOf(rows) {
+			if r.Source == "local" {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	want := []rowCounts{
+		{bucket, stats.RowKey{Host: "pc.cuttle.test", Action: "direct", Rule: "pcs", Source: "local"}, 1, 0, 0, int64(len(x224)), chDown},
+		{bucket, stats.RowKey{Host: "rdg.cuttle.test", Action: "rd-gateway", Rule: "rdg", Source: "local"}, 1, 0, 0, 0, 0},
+		{bucket, fwdKey, 2, 0, 0, up, down},
+	}
+	rows := flushRows(t, st)
+	if got := local(rows); !slices.Equal(got, want) {
+		t.Errorf("local rows:\n got %+v\nwant %+v", got, want)
+	}
+	for _, r := range rows {
+		if r.Forward != "" && r.RowKey != fwdKey {
+			t.Errorf("a row of another kind carries a forward: %+v", r)
+		}
+	}
 
 	// A broken certificate makes the RD Gateway unavailable: 503 for the
 	// CONNECT, a closed forward connection, and a warning.
@@ -380,6 +418,11 @@ func TestRDGatewayHandoff(t *testing.T) {
 		"error": "destination_unavailable"})
 	closedNoByte(t, g.dialForward("rdg", ""))
 	checkDecision(t, g.waitLines(3, "forward", "rd-gateway")[2], map[string]string{"outcome": "unavailable", "status": "503"})
+	// The failed connection counts under the forward's name.
+	want[2].connects, want[2].failures = 3, 1
+	if got := local(flushRows(t, st)); !slices.Equal(got, want) {
+		t.Errorf("local rows after the failure:\n got %+v\nwant %+v", got, want)
+	}
 	if !strings.Contains(g.logs.String(), `msg="rd gateway unavailable"`) {
 		t.Error("no unavailable warning")
 	}

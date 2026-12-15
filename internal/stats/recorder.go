@@ -16,11 +16,16 @@ const MaxPending = 20000
 // RowKey identifies a statistics row within its hour (design 0005 D1, D2).
 type RowKey struct {
 	Host      string // normalized name or IP literal, IPv6 without brackets
-	Action    string // direct, upstream, or block
+	Action    string // direct, upstream, block, or rd-gateway
 	Upstream  string // set when Action is upstream
 	Rule      string
 	Source    string // local or remote
 	Interface string // the decision-log interface value of design 0008 D15
+	// Forward is the name of the forward whose listener accepted the
+	// connection, as the configuration in force at the accept names it;
+	// empty for CONNECT tunnels, plain HTTP, and RD Gateway channels
+	// (design 0005 D1, 0013 D13).
+	Forward string
 }
 
 // Counts are a row's values.
@@ -174,8 +179,9 @@ func (r *Recorder) Complete(f Flow, connect, failed bool) {
 
 // addLocked adds c to the pending row of key k in bucket, folding the host
 // into FoldedHost when the hour already admitted max_hosts_per_hour other
-// hosts or when MaxPending keys are pending (design 0005 D4). The caller
-// holds mu.
+// hosts or when MaxPending keys are pending (design 0005 D4). A fold
+// replaces the host only, so the folded row keeps the rest of the key,
+// the forward included. The caller holds mu.
 func (r *Recorder) addLocked(bucket int64, k RowKey, c Counts) {
 	folded := false
 	if k.Host != FoldedHost {

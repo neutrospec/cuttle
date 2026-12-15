@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"html/template"
@@ -288,7 +289,12 @@ type overview struct {
 	MaxRouteBytes int64
 	Interfaces    []stats.Total
 	MaxIfBytes    int64
-	Counters      []counter
+	// Forwards are the totals per forward, after the interfaces (design
+	// 0005 D9); nil without forwards in the window or the running
+	// configuration.
+	Forwards    []fwdTotal
+	MaxFwdBytes int64
+	Counters    []counter
 	// Hero is the route sentence and bar; nil without traffic.
 	Hero *routeHero
 	// UpRows and IfRows are the compact states, Conf the configuration
@@ -301,9 +307,17 @@ type overview struct {
 	Ret string
 }
 
+// fwdTotal is one row of the overview's Forwards table: a forward's
+// totals over the window, its target in the running configuration, ""
+// for a name that it no longer has, and its link to the domain table.
+type fwdTotal struct {
+	stats.Total
+	Target, Href string
+}
+
 // getOverview answers the operator's questions directly: the domains sent
-// to each upstream, sent direct, and blocked, with totals per route and
-// per interface, live counters, upstream and interface states, and the
+// to each upstream, sent direct, and blocked, with totals per route, per
+// interface, and per forward, live counters, upstream and interface states, and the
 // configuration and statistics status (design 0005 D9).
 func (s *Server) getOverview(w http.ResponseWriter, r *http.Request, _ string, v session) {
 	st := s.backend.Status()
@@ -367,6 +381,45 @@ func (s *Server) fillOverview(ctx context.Context, sv *stats.Stats, d *overview)
 	for _, t := range d.Interfaces {
 		d.MaxIfBytes = max(d.MaxIfBytes, t.Bytes())
 	}
+	return s.fillForwards(ctx, sv, d)
+}
+
+// fillForwards fills the overview's Forwards table (design 0005 D9):
+// every forward with rows in the window and every forward of the running
+// configuration, the latter with zeros when it has none, by bytes, then
+// connections, then name. A name that the configuration no longer has
+// keeps its rows, as a renamed rule does.
+func (s *Server) fillForwards(ctx context.Context, sv *stats.Stats, d *overview) error {
+	totals, err := sv.ForwardTotals(ctx, stats.Filter{Window: d.Window.Window})
+	if err != nil {
+		return err
+	}
+	targets := map[string]string{}
+	if cfg := s.backend.Config(); cfg != nil {
+		for _, f := range cfg.Forwards {
+			targets[f.Name] = f.Target
+			if !slices.ContainsFunc(totals, func(t stats.Total) bool { return t.Forward == f.Name }) {
+				totals = append(totals, stats.Total{Forward: f.Name})
+			}
+		}
+	}
+	slices.SortStableFunc(totals, func(a, b stats.Total) int {
+		switch {
+		case a.Bytes() != b.Bytes():
+			return cmp.Compare(b.Bytes(), a.Bytes())
+		case a.Requests != b.Requests:
+			return cmp.Compare(b.Requests, a.Requests)
+		}
+		return strings.Compare(a.Forward, b.Forward)
+	})
+	for _, t := range totals {
+		q := url.Values{"forward": {t.Forward}}
+		for k, vs := range d.Window.Query {
+			q[k] = vs
+		}
+		d.Forwards = append(d.Forwards, fwdTotal{Total: t, Target: targets[t.Forward], Href: "/domains?" + q.Encode()})
+		d.MaxFwdBytes = max(d.MaxFwdBytes, t.Bytes())
+	}
 	return nil
 }
 
@@ -394,12 +447,17 @@ type domainsPage struct {
 	// RuleLinks links each rule name of the running configuration, and
 	// the decisions without a rule, to the page that configures it.
 	RuleLinks map[string]string
+	// Forward is the forward filter, and AllForwards the page without
+	// it; Forwards are the choices of its select, nil while it does not
+	// show (design 0005 D9).
+	Forward, AllForwards string
+	Forwards             []option
 	// Ret is the page that Route… returns to.
 	Ret string
 }
 
-// getDomains shows the host table filtered by route, source, interface,
-// and window, 500 rows a page (design 0005 D9).
+// getDomains shows the host table filtered by route, rule, source,
+// interface, forward, and window, 500 rows a page (design 0005 D9).
 func (s *Server) getDomains(w http.ResponseWriter, r *http.Request, _ string, v session) {
 	q := r.URL.Query()
 	f := stats.Filter{Route: q.Get("route"), Source: q.Get("source"), Interface: q.Get("interface")}
@@ -412,18 +470,19 @@ func (s *Server) getDomains(w http.ResponseWriter, r *http.Request, _ string, v 
 	st := s.backend.Status()
 	d := domainsPage{Stats: s.statsState(st), Ret: trafficRet(r)}
 	if rule := q.Get("rule"); rule != "" && rule != "all" {
-		all := url.Values{}
-		for k, vs := range r.URL.Query() {
-			if k != "rule" && k != "offset" {
-				all[k] = vs
-			}
-		}
-		f.Rule, d.Rule, d.AllRules = rule, rule, "/domains?"+all.Encode()
+		f.Rule, d.Rule, d.AllRules = rule, rule, "/domains?"+without(r.URL.Query(), "rule", "offset").Encode()
 		keep.Set("rule", rule)
+	}
+	// A forward has no "all", since a forward may be named all; empty
+	// selects every row.
+	if fw := q.Get("forward"); fw != "" {
+		f.Forward, d.Forward, d.AllForwards = fw, fw, "/domains?"+without(r.URL.Query(), "forward", "offset").Encode()
+		keep.Set("forward", fw)
 	}
 	d.Rules, d.RuleLinks = s.ruleOptions(f.Rule)
 	win, err := s.window(r, "/domains", keep)
 	d.Route, d.Source, d.Interface = s.filterOptions(f, s.rdRows(r.Context(), win, err))
+	d.Forwards = s.forwardOptions(r.Context(), win, err, f.Forward)
 	offset := 0
 	if o := q.Get("offset"); err == nil && o != "" {
 		if offset, err = strconv.Atoi(o); err != nil || offset < 0 || offset%stats.MaxDomainRows != 0 {
@@ -474,6 +533,59 @@ func (s *Server) getDomains(w http.ResponseWriter, r *http.Request, _ string, v 
 		}
 	}
 	s.render(w, http.StatusOK, "domains", page)
+}
+
+// without returns q without the keys drop.
+func without(q url.Values, drop ...string) url.Values {
+	out := url.Values{}
+	for k, vs := range q {
+		if !slices.Contains(drop, k) {
+			out[k] = vs
+		}
+	}
+	return out
+}
+
+// forwardOptions lists the choices of the domains page's forward filter
+// (design 0005 D9): "all traffic", the running configuration's forwards
+// in file order, the names that only the window's rows have, by name,
+// and a chosen name that neither has, as the rule select keeps a renamed
+// rule. It returns nil, so that the select does not show, when none of
+// them has a name.
+func (s *Server) forwardOptions(ctx context.Context, win windowView, werr error, chosen string) []option {
+	var names []string
+	if cfg := s.backend.Config(); cfg != nil {
+		for _, f := range cfg.Forwards {
+			names = append(names, f.Name)
+		}
+	}
+	if sv := s.backend.Stats(); sv != nil && werr == nil {
+		ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+		totals, err := sv.ForwardTotals(ctx, stats.Filter{Window: win.Window})
+		cancel()
+		if err != nil {
+			s.log.Warn("admin statistics query", "error", err.Error())
+		}
+		var only []string
+		for _, t := range totals {
+			if !slices.Contains(names, t.Forward) {
+				only = append(only, t.Forward)
+			}
+		}
+		slices.Sort(only)
+		names = append(names, only...)
+	}
+	if chosen != "" && !slices.Contains(names, chosen) {
+		names = append(names, chosen)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	opts := []option{{Value: "", Label: "all traffic", Selected: chosen == ""}}
+	for _, n := range names {
+		opts = append(opts, option{Value: n, Label: n, Selected: n == chosen})
+	}
+	return opts
 }
 
 // rdRows reports whether the domains page offers the route rd-gateway:

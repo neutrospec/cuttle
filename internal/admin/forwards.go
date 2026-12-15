@@ -16,10 +16,11 @@ import (
 
 // The Forwards page of design 0013 D14: each [[forward]] with its
 // listener's state, the route that the rules give its target for the
-// listener's class, its open connections, and its target host's last 24
-// hours; the editor, a dialog over the list with the script and a page
-// without it, with the route that the draft gets as its live check and
-// the advice of D15 under Target; and Delete… through the review.
+// listener's class, its open connections, and its own last 24 hours,
+// from the totals per forward (TASK-0065); the editor, a dialog over the
+// list with the script and a page without it, with the route that the
+// draft gets as its live check and the advice of D15 under Target; and
+// Delete… through the review.
 
 // Ops of the Forwards page.
 const (
@@ -102,10 +103,18 @@ func (s *Server) addForwardOps() {
 		Notices: func(d *draft) []reviewNotice {
 			// The review of a new forward, or of a changed target, repeats
 			// the advice of design 0013 D15 (D14).
-			if f := d.form; f.New || f.touched("dest") {
-				return []reviewNotice{{Kind: "info", Text: plain(fwdAdvice)}}
+			var out []reviewNotice
+			f := d.form
+			if f.New || f.touched("dest") {
+				out = append(out, reviewNotice{Kind: "info", Text: plain(fwdAdvice)})
 			}
-			return nil
+			// Statistics are keyed by forward name, as by rule name
+			// (design 0005 D9, 0013 D14).
+			if name := strings.TrimSpace(f.Value("name")); !f.New && name != "" && name != f.Target {
+				out = append(out, reviewNotice{Kind: "info", Text: []seg{{Text: "Statistics keep traffic by forward name, so forward "},
+					{Text: name, Code: true}, {Text: " shows no traffic until connections reach it under its new name."}}})
+			}
+			return out
 		},
 	})
 	s.addOp(&formOp{
@@ -131,6 +140,16 @@ func (s *Server) addForwardOps() {
 					}
 					text = "Open connections continue; " + formatNum(st.Active) + verb + " open now. Until the next start its listener stays open and closes each new connection."
 				}
+			}
+			// The forward's last 24 hours, as a rule's delete gives the
+			// rule's (design 0013 D14).
+			if t := s.dayForwards(context.Background()); t.ok {
+				tot := t.forwards[d.form.Target]
+				conns := formatNum(tot.Requests) + " connections"
+				if tot.Requests == 1 {
+					conns = "1 connection"
+				}
+				text = "This forward accepted " + conns + " (" + formatBytes(tot.Bytes()) + ") in the last 24 hours. " + text
 			}
 			return []reviewNotice{{Kind: "info", Text: plain(text)}}
 		},
@@ -220,7 +239,8 @@ type forwardsView struct {
 	// connections of every listener.
 	Count int
 	Open  int64
-	// Traffic is false without statistics; TrafficLine says so.
+	// Traffic is false without statistics; TrafficLine says so, or
+	// names the window.
 	Traffic     bool
 	TrafficLine string
 }
@@ -245,11 +265,16 @@ type forwardRow struct {
 	Route  *fwdRoute
 	// Active, Up, and Down are the open connections and their bytes.
 	Active, Up, Down int64
-	// TargetReq and TargetBytes are the target host's last 24 hours.
-	TargetReq, TargetBytes int64
-	Warnings               []string
-	TestHref               string
-	Delete                 *form
+	// Day is the last 24 hours of the forward's name, zeros for a name
+	// without rows (design 0013 D14); nil without statistics, and on a
+	// removed listener's row while an entry of the file has its name, so
+	// that one name's totals never show twice.
+	Day *stats.Total
+	// HostsHref opens the domain table filtered by the forward.
+	HostsHref string
+	Warnings  []string
+	TestHref  string
+	Delete    *form
 }
 
 func (s *Server) forwardsView(ctx context.Context, st confState) *forwardsView {
@@ -258,8 +283,9 @@ func (s *Server) forwardsView(ctx context.Context, st confState) *forwardsView {
 	warn := st.warnings(config.KindForward)
 	delOp := s.ops[opForwardDelete]
 	seen := map[string]bool{}
-	var hosts []string
+	inFile := map[string]bool{}
 	for _, f := range st.doc.Forwards {
+		inFile[f.Name] = true
 		row := forwardRow{Name: f.Name, Note: f.Note.V, Listen: f.Listen, Target: f.Target, Warnings: warn[f.Name],
 			Remote: listenClass(f.Listen) == policy.SourceRemote}
 		row.Route, _ = forwardRoute(st.cfg, f.Name)
@@ -275,9 +301,7 @@ func (s *Server) forwardsView(ctx context.Context, st confState) *forwardsView {
 		if !st.readOnly {
 			row.Delete = newFormFrom(delOp, forwardValues(f), f.Name, st.file.Digest, "/forwards")
 		}
-		if h := targetHost(f.Target); h != "" {
-			hosts = append(hosts, h)
-		}
+		row.HostsHref = domainsHref("forward", f.Name)
 		v.Rows = append(v.Rows, row)
 	}
 	running := map[string]bool{}
@@ -298,26 +322,46 @@ func (s *Server) forwardsView(ctx context.Context, st confState) *forwardsView {
 	for _, r := range v.Rows {
 		v.Open += r.Active
 	}
-	v.Traffic, v.TrafficLine = false, "Statistics unavailable"
-	if sv := s.backend.Stats(); sv != nil {
-		if w, err := stats.PresetWindow("24h", s.now()); err == nil {
-			qctx, cancel := context.WithTimeout(ctx, queryTimeout)
-			totals, err := sv.HostTotals(qctx, stats.Filter{Window: w}, hosts)
-			cancel()
-			if err != nil {
-				s.log.Warn("admin statistics query", "error", err.Error())
-				v.TrafficLine = "Statistics unavailable: the query failed"
-			} else {
-				v.Traffic = true
-				for i := range v.Rows {
-					if t, ok := totals[targetHost(v.Rows[i].Target)]; ok && !v.Rows[i].Removed {
-						v.Rows[i].TargetReq, v.Rows[i].TargetBytes = t.Requests, t.Bytes()
-					}
-				}
+	t := s.dayForwards(ctx)
+	v.Traffic, v.TrafficLine = t.ok, t.line()
+	if t.ok {
+		for i := range v.Rows {
+			r := &v.Rows[i]
+			if r.Removed && inFile[r.Name] {
+				continue
 			}
+			tot := t.forwards[r.Name]
+			tot.Forward = r.Name
+			r.Day = &tot
 		}
 	}
 	return v
+}
+
+// dayForwards returns the totals per forward of the last 24 hours in
+// t.forwards, by name (design 0013 D14); t.ok is false without
+// statistics or after a failed query, as for dayTraffic.
+func (s *Server) dayForwards(ctx context.Context) traffic {
+	sv := s.backend.Stats()
+	if sv == nil {
+		return traffic{}
+	}
+	w, err := stats.PresetWindow("24h", s.now())
+	if err != nil {
+		return traffic{}
+	}
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	totals, err := sv.ForwardTotals(ctx, stats.Filter{Window: w})
+	if err != nil {
+		s.log.Warn("admin statistics query", "error", err.Error())
+		return traffic{reason: ": the query failed"}
+	}
+	t := traffic{ok: true, forwards: make(map[string]stats.Total, len(totals))}
+	for _, f := range totals {
+		t.forwards[f.Forward] = f
+	}
+	return t
 }
 
 // fillForwardState fills a row's listener state and open connections
@@ -334,16 +378,6 @@ func (s *Server) fillForwardState(row *forwardRow, fs control.Forward, status co
 			row.Down += t.Down
 		}
 	}
-}
-
-// targetHost returns the host of a host:port target as the statistics
-// key it: the normalized name or address, without brackets.
-func targetHost(target string) string {
-	t, _, err := config.ParseTarget(target)
-	if err != nil {
-		return ""
-	}
-	return t.Host
 }
 
 // getForwards serves the Forwards page.

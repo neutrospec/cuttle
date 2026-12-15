@@ -514,3 +514,132 @@ func TestStatsHourAttribution(t *testing.T) {
 		}
 	}
 }
+
+// statsForwardConfig has a loopback forward rdp to the mock target
+// pc.cuttle.test:3389 under the direct rule pcs, a forward whose target
+// the block rule blocked decides, and a forward whose dial is refused.
+const statsForwardConfig = baseConfig + `
+[[forward]]
+name = "rdp"
+listen = "127.0.0.1:18443"
+target = "pc.cuttle.test:3389"
+
+[[forward]]
+name = "blocked"
+listen = "127.0.0.1:18444"
+target = "blocked.cuttle.test:443"
+
+[[forward]]
+name = "refused"
+listen = "127.0.0.1:18445"
+target = "refused.cuttle.test:3389"
+
+[[rule]]
+name = "pcs"
+hosts = ["pc.cuttle.test", "refused.cuttle.test"]
+action = "direct"
+`
+
+// TestStatsForwardRows checks S11 of design 0005 (D1, D4; 0013 D13): a
+// forward's connection has its own row with the forward's name, one
+// connect, and its exact bytes; a flush while it is open writes the
+// bytes so far under that key, and the completion adds the rest; a
+// CONNECT to the same target and a plain-HTTP request have rows without
+// a forward; the blocked forward counts one connect under its name and
+// the refused one a connect and a failure; after a reload that renames
+// the forward, its next connection counts under the new name and the
+// earlier row keeps the old one.
+func TestStatsForwardRows(t *testing.T) {
+	clock := newFakeClock()
+	clock.Advance(10*time.Hour + 20*time.Minute)
+	live := stats.NewLive()
+	st, _ := openStats(t, clock.Now, live)
+	e := newEnvWith(t, statsForwardConfig, envOptions{stats: st.Recorder(), live: live})
+	e.net.Map("pc.cuttle.test", "203.0.113.30")
+	e.net.Route("203.0.113.30:3389", echoServer(t))
+	e.net.Map("refused.cuttle.test", "203.0.113.40")
+	bucket := stats.Bucket(clock.Now())
+	key := func(host, action, rule, forward string) stats.RowKey {
+		return stats.RowKey{Host: host, Action: action, Rule: rule, Source: "local", Forward: forward}
+	}
+	rdp := key("pc.cuttle.test", "direct", "pcs", "rdp")
+	// echo sends n bytes through c, reads them back, and waits until the
+	// proxy has counted total bytes each way on its one open connection.
+	echo := func(c net.Conn, n int, total int64) {
+		t.Helper()
+		if _, err := c.Write(testenv.Pattern(n)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(c, make([]byte, n)); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, fmt.Sprintf("%d bytes counted each way", total), func() bool {
+			ts := e.p.Tunnels()
+			return len(ts) == 1 && ts[0].Up == total && ts[0].Down == total
+		})
+	}
+
+	// While the forward's connection is open, a flush writes its bytes so
+	// far under its key, without the connect.
+	c := e.dialForward("rdp", "")
+	echo(c, 1000, 1000)
+	if got, want := countsOf(flushRows(t, st)), []rowCounts{{bucket, rdp, 0, 0, 0, 1000, 1000}}; !slices.Equal(got, want) {
+		t.Fatalf("while open:\n got %+v\nwant %+v", got, want)
+	}
+	echo(c, 2000, 3000)
+	c.Close()
+	checkDecision(t, forwardDecision(t, e.waitDecisions(1), "rdp"), map[string]string{"outcome": "ok", "up": "3000", "down": "3000"})
+
+	// A CONNECT to the same target and a plain-HTTP request carry no
+	// forward.
+	tc := e.connectRaw("pc.cuttle.test:3389")
+	echo(tc, 500, 500)
+	tc.Close()
+	e.waitDecisions(2)
+	if res, _ := e.raw(plainGet("plain.cuttle.test", "/bytes?n=100")); res.StatusCode != 200 {
+		t.Fatalf("plain HTTP: %d", res.StatusCode)
+	}
+	// The blocked and the refused forward close their connections without
+	// a byte and count under their names.
+	closedNoByte(t, e.dialForward("blocked", ""))
+	closedNoByte(t, e.dialForward("refused", ""))
+	ds := e.waitDecisions(5)
+	checkDecision(t, forwardDecision(t, ds, "blocked"), map[string]string{"action": "block", "outcome": "blocked"})
+	checkDecision(t, forwardDecision(t, ds, "refused"), map[string]string{"action": "direct", "outcome": "refused"})
+
+	// A reload renames rdp; its listener's next connection counts under
+	// the new name, and the earlier row keeps the old one.
+	if err := e.p.Reload(mustParse(t, strings.Replace(statsForwardConfig, `name = "rdp"`, `name = "rdp-pc1"`, 1))); err != nil {
+		t.Fatal(err)
+	}
+	c = e.dialForward("rdp", "")
+	echo(c, 100, 100)
+	c.Close()
+	checkDecision(t, forwardDecision(t, e.waitDecisions(6), "rdp-pc1"), map[string]string{"outcome": "ok", "up": "100", "down": "100"})
+
+	want := []rowCounts{
+		{bucket, key("blocked.cuttle.test", "block", "blocked", "blocked"), 1, 0, 0, 0, 0},
+		{bucket, key("pc.cuttle.test", "direct", "pcs", ""), 1, 0, 0, 500, 500},
+		{bucket, rdp, 1, 0, 0, 3000, 3000},
+		{bucket, key("pc.cuttle.test", "direct", "pcs", "rdp-pc1"), 1, 0, 0, 100, 100},
+		{bucket, key("plain.cuttle.test", "direct", "default", ""), 0, 1, 0, 0, 100},
+		{bucket, key("refused.cuttle.test", "direct", "pcs", "refused"), 1, 0, 1, 0, 0},
+	}
+	if got := countsOf(flushRows(t, st)); !slices.Equal(got, want) {
+		t.Errorf("rows:\n got %+v\nwant %+v", got, want)
+	}
+
+	// The queries read the forwards back by name.
+	day := stats.Filter{Window: mustWindow(t, "24h", clock.Now())}
+	totals, err := st.ForwardTotals(context.Background(), day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, tot := range totals {
+		got = append(got, fmt.Sprintf("%s:%d/%d/%d", tot.Forward, tot.Requests, tot.Failures, tot.Bytes()))
+	}
+	if strings.Join(got, " ") != "rdp:1/0/6000 rdp-pc1:1/0/200 blocked:1/0/0 refused:1/1/0" {
+		t.Errorf("forward totals %v", got)
+	}
+}

@@ -1,8 +1,9 @@
 {{/* overview is the overview of design 0009 D3.1: the route sentence
    with the stacked bar and its legend, the top hosts of each route with
-   Route…, the bytes by interface, the upstream and interface states and
-   the configuration summary, then the live counters and the status. Its
-   Data is an overview. */}}
+   Route…, the bytes by interface, the connections and bytes of each
+   forward (TASK-0065), the upstream and interface states and the
+   configuration summary, then the live counters and the status. Its Data
+   is an overview. */}}
 {{define "content"}}{{with .Data}}
 <header class="page-head">
 <div><h1>Overview</h1>
@@ -41,6 +42,16 @@
 <thead><tr><th>Interface</th><th class="n">Hosts</th><th class="n">Requests</th><th class="n">Up</th><th class="n">Down</th><th class="barcol"><span class="sr">Share of bytes</span></th></tr></thead>
 <tbody>
 {{range .Interfaces}}<tr><td class="lead-cell">{{if .Interface}}<span class="name-code">{{.Interface}}</span>{{else}}<span class="muted">none</span>{{end}}</td><td class="n" data-label="Hosts">{{num .Hosts}}</td><td class="n" data-label="Requests">{{num .Requests}}</td><td class="n" data-label="Up">{{bytes .BytesUp}}</td><td class="n" data-label="Down">{{bytes .BytesDown}}</td><td class="barcol"><span class="bar"><i class="{{bar .Bytes $.Data.MaxIfBytes}}"></i></span></td></tr>
+{{end}}</tbody>
+</table></div>
+</section>
+{{end}}
+{{if .Forwards}}<section class="section" aria-labelledby="fwds-h">
+<div class="section-head"><h2 id="fwds-h">Forwards</h2><p>Connections each forward accepted, by its name. Their bytes also count in their routes above.</p></div>
+<div class="panel tablewrap"><table class="data resp">
+<thead><tr><th>Forward</th><th>Target</th><th class="n">Connections</th><th class="n">Failures</th><th class="n">Up</th><th class="n">Down</th><th class="barcol"><span class="sr">Share of bytes</span></th></tr></thead>
+<tbody>
+{{range .Forwards}}<tr><td class="lead-cell"><a class="name-code" href="{{.Href}}" aria-label="Hosts of forward {{.Forward}} in the domain table">{{.Forward}}</a></td>{{with .Target}}<td class="host" data-label="Target">{{.}}</td>{{else}}<td data-label="Target"><span class="muted">Not in the configuration</span></td>{{end}}<td class="n" data-label="Connections">{{num .Requests}}</td><td class="n" data-label="Failures">{{num .Failures}}</td><td class="n" data-label="Up">{{bytes .BytesUp}}</td><td class="n" data-label="Down">{{bytes .BytesDown}}</td><td class="barcol"><span class="bar"><i class="{{bar .Bytes $.Data.MaxFwdBytes}}"></i></span></td></tr>
 {{end}}</tbody>
 </table></div>
 </section>

@@ -165,13 +165,15 @@ func humanSeconds(sec float64) string {
 }
 
 // traffic is the 24-hour traffic of design 0009 D9: totals by rule and by
-// route. ok is false without statistics or after a failed query; the
-// pages then leave the traffic out and say why in one muted line.
+// route, or by forward (design 0013 D14). ok is false without statistics
+// or after a failed query; the pages then leave the traffic out and say
+// why in one muted line.
 type traffic struct {
-	ok     bool
-	reason string
-	rules  map[string]stats.Total
-	routes map[string]stats.Total
+	ok       bool
+	reason   string
+	rules    map[string]stats.Total
+	routes   map[string]stats.Total
+	forwards map[string]stats.Total
 }
 
 // line is the muted line about the traffic columns.

@@ -17,8 +17,8 @@ import (
 
 // SchemaVersion is the user_version of the schema this binary writes
 // (design 0005 D2). Version 2 adds the action rd-gateway (design 0013
-// D13).
-const SchemaVersion = 2
+// D13), and version 3 the column forward (TASK-0065).
+const SchemaVersion = 3
 
 // ErrNewerSchema means the database has a newer schema than this binary
 // knows; it is left untouched.
@@ -30,8 +30,11 @@ const (
 	vacuumPages = 1000
 )
 
-// tableSQL is the host_hour table of the current schema under name.
-const tableSQL = `CREATE TABLE %s (
+// tableV2SQL is the host_hour table of schema version 2 under a name,
+// which the step from version 1 creates. It stays as version 2 had it,
+// whatever later versions change, so that each user_version names
+// exactly one table (design 0005 D2).
+const tableV2SQL = `CREATE TABLE %s (
   bucket        INTEGER NOT NULL,
   host          TEXT    NOT NULL,
   action        TEXT    NOT NULL CHECK (action IN ('direct', 'upstream', 'block', 'rd-gateway')),
@@ -49,16 +52,43 @@ const tableSQL = `CREATE TABLE %s (
   PRIMARY KEY (bucket, host, action, upstream, rule, source, interface)
 ) STRICT, WITHOUT ROWID`
 
-var createTable = fmt.Sprintf(tableSQL, "host_hour")
+// tableV3SQL is the host_hour table of schema version 3 under a name,
+// which the step from version 2 creates and a new database gets: the
+// version 2 table with the column forward as the last column of the
+// primary key (TASK-0065). A later version adds a step with a table of
+// its own and leaves this one as it is.
+const tableV3SQL = `CREATE TABLE %s (
+  bucket        INTEGER NOT NULL,
+  host          TEXT    NOT NULL,
+  action        TEXT    NOT NULL CHECK (action IN ('direct', 'upstream', 'block', 'rd-gateway')),
+  upstream      TEXT    NOT NULL DEFAULT '',
+  rule          TEXT    NOT NULL,
+  source        TEXT    NOT NULL CHECK (source IN ('local', 'remote')),
+  interface     TEXT    NOT NULL DEFAULT '',
+  forward       TEXT    NOT NULL DEFAULT '',
+  connects      INTEGER NOT NULL DEFAULT 0,
+  http_requests INTEGER NOT NULL DEFAULT 0,
+  failures      INTEGER NOT NULL DEFAULT 0,
+  bytes_up      INTEGER NOT NULL DEFAULT 0,
+  bytes_down    INTEGER NOT NULL DEFAULT 0,
+  first_seen    INTEGER NOT NULL,
+  last_seen     INTEGER NOT NULL,
+  PRIMARY KEY (bucket, host, action, upstream, rule, source, interface, forward)
+) STRICT, WITHOUT ROWID`
+
+// createTable is the host_hour table of the current schema, the table of
+// the last migration step.
+var createTable = fmt.Sprintf(tableV3SQL, "host_hour")
 
 // migrations[i] takes the schema from version i+1 to i+2; each runs in
 // the transaction of migrate, which then sets user_version (design 0005
-// D2).
+// D2). SQLite cannot change a CHECK constraint or a primary key in place,
+// so each step rebuilds the table with every row: it creates the table of
+// its own target version under another name, copies the rows, drops the
+// old table, and renames the new one.
 var migrations = []string{
-	// 1 to 2: the action rd-gateway (design 0013 D13). SQLite cannot
-	// change a CHECK constraint in place, so the table is rebuilt with
-	// every row.
-	fmt.Sprintf(tableSQL, "host_hour_v2") + `;
+	// 1 to 2: the action rd-gateway (design 0013 D13).
+	fmt.Sprintf(tableV2SQL, "host_hour_v2") + `;
 INSERT INTO host_hour_v2 (bucket, host, action, upstream, rule, source, interface,
   connects, http_requests, failures, bytes_up, bytes_down, first_seen, last_seen)
 SELECT bucket, host, action, upstream, rule, source, interface,
@@ -66,10 +96,25 @@ SELECT bucket, host, action, upstream, rule, source, interface,
 FROM host_hour;
 DROP TABLE host_hour;
 ALTER TABLE host_hour_v2 RENAME TO host_hour`,
+	// 2 to 3: the column forward, empty for every earlier row (TASK-0065).
+	fmt.Sprintf(tableV3SQL, "host_hour_v3") + `;
+INSERT INTO host_hour_v3 (bucket, host, action, upstream, rule, source, interface, forward,
+  connects, http_requests, failures, bytes_up, bytes_down, first_seen, last_seen)
+SELECT bucket, host, action, upstream, rule, source, interface, '',
+  connects, http_requests, failures, bytes_up, bytes_down, first_seen, last_seen
+FROM host_hour;
+DROP TABLE host_hour;
+ALTER TABLE host_hour_v3 RENAME TO host_hour`,
 }
 
-const upsert = `INSERT INTO host_hour VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (bucket, host, action, upstream, rule, source, interface)
+// rowKeyColumns are the columns of a row's key in primary-key order. Every
+// statement that names the key names all of them: the upsert's conflict
+// target, the key tuple of the retention batches, and the order of Rows
+// (design 0005 D2).
+const rowKeyColumns = "bucket, host, action, upstream, rule, source, interface, forward"
+
+const upsert = `INSERT INTO host_hour VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (` + rowKeyColumns + `)
 DO UPDATE SET
   connects      = connects      + excluded.connects,
   http_requests = http_requests + excluded.http_requests,
@@ -80,9 +125,9 @@ DO UPDATE SET
   last_seen     = max(last_seen,  excluded.last_seen)`
 
 var pruneRows = fmt.Sprintf(`DELETE FROM host_hour
-WHERE (bucket, host, action, upstream, rule, source, interface) IN (
-  SELECT bucket, host, action, upstream, rule, source, interface
-  FROM host_hour WHERE bucket < ? LIMIT %d)`, pruneBatch)
+WHERE (%[1]s) IN (
+  SELECT %[1]s
+  FROM host_hour WHERE bucket < ? LIMIT %[2]d)`, rowKeyColumns, pruneBatch)
 
 // Store is the SQLite statistics database (design 0005 D2). It holds a
 // single writer connection and a pool of read-only connections for the
@@ -299,7 +344,7 @@ func (s *Store) Write(ctx context.Context, rows []Row) error {
 	}
 	defer stmt.Close()
 	for _, r := range rows {
-		if _, err := stmt.ExecContext(ctx, r.Bucket, r.Host, r.Action, r.Upstream, r.Rule, r.Source, r.Interface,
+		if _, err := stmt.ExecContext(ctx, r.Bucket, r.Host, r.Action, r.Upstream, r.Rule, r.Source, r.Interface, r.Forward,
 			r.Connects, r.HTTPRequests, r.Failures, r.BytesUp, r.BytesDown, r.FirstSeen, r.LastSeen); err != nil {
 			return err
 		}
@@ -332,9 +377,9 @@ func (s *Store) Prune(ctx context.Context, cutoff int64) (int64, error) {
 
 // Rows returns every row in key order.
 func (s *Store) Rows(ctx context.Context) ([]Row, error) {
-	rs, err := s.db.QueryContext(ctx, `SELECT bucket, host, action, upstream, rule, source, interface,
+	rs, err := s.db.QueryContext(ctx, `SELECT `+rowKeyColumns+`,
   connects, http_requests, failures, bytes_up, bytes_down, first_seen, last_seen
-FROM host_hour ORDER BY bucket, host, action, upstream, rule, source, interface`)
+FROM host_hour ORDER BY `+rowKeyColumns)
 	if err != nil {
 		return nil, err
 	}
@@ -342,7 +387,7 @@ FROM host_hour ORDER BY bucket, host, action, upstream, rule, source, interface`
 	var out []Row
 	for rs.Next() {
 		var r Row
-		if err := rs.Scan(&r.Bucket, &r.Host, &r.Action, &r.Upstream, &r.Rule, &r.Source, &r.Interface,
+		if err := rs.Scan(&r.Bucket, &r.Host, &r.Action, &r.Upstream, &r.Rule, &r.Source, &r.Interface, &r.Forward,
 			&r.Connects, &r.HTTPRequests, &r.Failures, &r.BytesUp, &r.BytesDown, &r.FirstSeen, &r.LastSeen); err != nil {
 			return nil, err
 		}

@@ -872,11 +872,16 @@ and never a user name, domain, workstation, or client machine name.
   legend.
 - Forwards count as connections to their target host, such as
   `rdg.internal.example` on the edge, under the route the rules gave
-  them. The statistics have no key per forward.
+  them, and under their own name. The Forwards page shows each forward's
+  last 24 hours, the overview totals each forward over its window, and
+  the domains page filters by forward. A renamed forward starts again
+  at zero under its new name; its earlier rows keep the old one.
 - **Downgrading.** The first start of a release with the RD Gateway's
   route `rd-gateway` moves the statistics database to schema version 2,
-  keeping every row. An earlier release, such as 0.4.0, then refuses
-  that database and runs without statistics. To downgrade, stop cuttle,
+  and the first start of a release with statistics per forward moves it
+  to schema version 3, each keeping every row. An earlier release, such
+  as 0.4.0 for version 2 or 0.5.1 for version 3, then refuses that
+  database and runs without statistics. To downgrade, stop cuttle,
   remove `stats.db` and its `-wal` and `-shm` files, which
   `cuttle paths` names, and accept the loss of the statistics.
 

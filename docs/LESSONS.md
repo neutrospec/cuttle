@@ -818,3 +818,18 @@ removes entries. Append new entries at the end, oldest first.
   sleeps, give the deadline many intervals of margin and assert the
   smallest count that proves the behavior, plus bounds that hold by
   construction, such as an elapsed time of at least the deadline.
+
+### 2026-12-15 — implementer — two single quotes in a Go doc comment
+
+- Task: TASK-0065, writing doc comments about SQL that name the empty
+  string, in `internal/stats/query.go` and `internal/stats/migrate_test.go`.
+- Attempts: 2 failures of the same kind.
+- What failed: a doc comment with `''`, such as "the default ''" or
+  "AND forward <> ''", came back from `gofmt -w` as a right double
+  quotation mark (U+201D): since Go 1.19, gofmt formats doc comments and
+  turns a pair of single quotes into that typographic quote. The build
+  and tests pass, so only reading the diff showed it.
+- What to do instead: never write `''` in a Go comment that precedes a
+  declaration; say "an empty default" or "the rows without a forward"
+  instead. After `gofmt`, run `grep -rn "”\|“" --include='*.go' .` and
+  reword any match.

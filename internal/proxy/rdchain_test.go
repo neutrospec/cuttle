@@ -2,8 +2,10 @@ package proxy
 
 import (
 	"bytes"
+	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -50,8 +52,17 @@ action = "upstream:gateway"
 // Acceptance criteria).
 func newRDChain(t *testing.T, edgeCfg, gwCfg string, mode testenv.RDPMode) (*env, *gwEnv) {
 	t.Helper()
-	edge := newEnvWith(t, edgeCfg, envOptions{})
-	ge := edge.peer(gwCfg, envOptions{remote: []string{"10.8.0.2"}})
+	return newRDChainWith(t, edgeCfg, gwCfg, mode, envOptions{}, envOptions{})
+}
+
+// newRDChainWith is newRDChain with the options of each instance, such
+// as their statistics recorders; the gateway's remote client is always
+// 10.8.0.2.
+func newRDChainWith(t *testing.T, edgeCfg, gwCfg string, mode testenv.RDPMode, edgeOpt, gwOpt envOptions) (*env, *gwEnv) {
+	t.Helper()
+	edge := newEnvWith(t, edgeCfg, edgeOpt)
+	gwOpt.remote = []string{"10.8.0.2"}
+	ge := edge.peer(gwCfg, gwOpt)
 	g := &gwEnv{env: ge, target: testenv.NewRDPTarget(t, mode)}
 	ge.net.Map("pc.cuttle.test", "10.20.0.5")
 	ge.net.Route("10.20.0.5:3389", netip.MustParseAddrPort(g.target.Addr))
@@ -84,9 +95,16 @@ func checkNTLMSteps(t *testing.T, which string, steps []tsgu.AuthStep, head stri
 // NTLM completes on each forwarded connection, the X.224 bytes arrive,
 // and target bytes return; the edge logs two forward lines with the
 // client's loopback address, and the gateway two rd-gateway lines and one
-// channel line with the same session and the edge's address.
+// channel line with the same session and the edge's address. The
+// statistics (design 0005 S12, 0013 D13): the edge's row of the forward's
+// connections carries the forward's name, and the gateway's rows, the
+// tunnels of route rd-gateway and the channel, carry none.
 func TestRDGatewayChain(t *testing.T) {
-	edge, g := newRDChain(t, edgeRDConfig, handoffConfig, testenv.RDPSend(100000))
+	clock := newFakeClock()
+	edgeSt, _ := openStats(t, clock.Now, nil)
+	gwSt, _ := openStats(t, clock.Now, nil)
+	edge, g := newRDChainWith(t, edgeRDConfig, handoffConfig, testenv.RDPSend(100000),
+		envOptions{stats: edgeSt.Recorder()}, envOptions{stats: gwSt.Recorder()})
 	c := g.session(t, chainOpts(edge, g))
 	checkNTLMSteps(t, "OUT", c.OutSteps, c.OutHead)
 	checkNTLMSteps(t, "IN", c.InSteps, c.InHead)
@@ -104,7 +122,8 @@ func TestRDGatewayChain(t *testing.T) {
 	}
 	c.Close()
 
-	for _, d := range edge.waitLines(2, "forward", "upstream") {
+	edgeLines := edge.waitLines(2, "forward", "upstream")
+	for _, d := range edgeLines {
 		checkDecision(t, d, map[string]string{"forward": "rdg", "source": "local", "target": "rdg.cuttle.test:443", "rule": "restricted",
 			"upstream": "gateway", "outcome": "ok", "status": "200"})
 		if !strings.HasPrefix(d["client"], "127.0.0.1:") || d["up"] == "0" || d["down"] == "0" {
@@ -112,8 +131,25 @@ func TestRDGatewayChain(t *testing.T) {
 		}
 	}
 	ch := g.waitChannels(1)[0]
-	checkHandoffLines(t, g.waitLines(2, "connect", "rd-gateway"), ch, "10.8.0.2:")
+	gwLines := g.waitLines(2, "connect", "rd-gateway")
+	checkHandoffLines(t, gwLines, ch, "10.8.0.2:")
 	checkDecision(t, ch, map[string]string{"source": "remote", "up": "19", "down": "100000"})
+
+	bucket := stats.Bucket(clock.Now())
+	up, down := lineBytes(edgeLines)
+	want := []rowCounts{{bucket, stats.RowKey{Host: "rdg.cuttle.test", Action: "upstream", Upstream: "gateway", Rule: "restricted",
+		Source: "local", Forward: "rdg"}, 2, 0, 0, up, down}}
+	if got := countsOf(flushRows(t, edgeSt)); !slices.Equal(got, want) {
+		t.Errorf("edge rows:\n got %+v\nwant %+v", got, want)
+	}
+	up, down = lineBytes(gwLines)
+	want = []rowCounts{
+		{bucket, stats.RowKey{Host: "pc.cuttle.test", Action: "direct", Rule: "pcs", Source: "remote"}, 1, 0, 0, 19, 100000},
+		{bucket, stats.RowKey{Host: "rdg.cuttle.test", Action: "rd-gateway", Rule: "rdg", Source: "remote"}, 2, 0, 0, up, down},
+	}
+	if got := countsOf(flushRows(t, gwSt)); !slices.Equal(got, want) {
+		t.Errorf("gateway rows:\n got %+v\nwant %+v", got, want)
+	}
 	// The edge dialed only the gateway, and the gateway only the target.
 	onlyDials(t, edge.net, "10.8.0.6:3128")
 	onlyDials(t, g.net, "10.20.0.5:3389")
@@ -219,4 +255,15 @@ func TestRDGatewayChainRefusal(t *testing.T) {
 	if !strings.HasPrefix(timedOut[0]["client"], "127.0.0.1:") {
 		t.Errorf("timeout line %v", timedOut[0])
 	}
+}
+
+// lineBytes sums the up and down fields of decision lines.
+func lineBytes(ds []map[string]string) (up, down int64) {
+	for _, d := range ds {
+		var u, dn int64
+		fmt.Sscan(d["up"], &u)
+		fmt.Sscan(d["down"], &dn)
+		up, down = up+u, down+dn
+	}
+	return up, down
 }

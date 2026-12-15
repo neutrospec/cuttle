@@ -66,7 +66,9 @@ func TestStatsWindows(t *testing.T) {
 	}
 }
 
-// TestStatsFilterCheck checks the filter values the queries accept.
+// TestStatsFilterCheck checks the filter values the queries accept: a
+// forward's name, which may be all, or "" for every row, and nothing else
+// for the forward (design 0005 D9, S13).
 func TestStatsFilterCheck(t *testing.T) {
 	w, _ := PresetWindow("24h", time.Unix(7200, 0))
 	for _, f := range []Filter{
@@ -74,6 +76,7 @@ func TestStatsFilterCheck(t *testing.T) {
 		{Window: w, Route: "upstream:gateway", Source: "remote", Interface: "eth-a"},
 		{Window: w, Route: "block", Interface: "none"}, {Window: w, Route: "upstream", Interface: "other"},
 		{Window: w, Rule: "all"}, {Window: w, Rule: "restricted"}, {Window: w, Rule: "default"}, {Window: w, Rule: "lab.v2_x-1"},
+		{Window: w, Forward: ""}, {Window: w, Forward: "all"}, {Window: w, Forward: "rdp-pc1"}, {Window: w, Forward: strings.Repeat("a", 32)},
 	} {
 		if err := f.Check(); err != nil {
 			t.Errorf("%+v: %v", f, err)
@@ -86,6 +89,12 @@ func TestStatsFilterCheck(t *testing.T) {
 	} {
 		if err := f.Check(); err == nil {
 			t.Errorf("%+v accepted", f)
+		}
+	}
+	for _, fw := range []string{"RDP", "-x", "a b", "a:b", strings.Repeat("a", 33)} {
+		err := Filter{Window: w, Forward: fw}.Check()
+		if want := fmt.Sprintf("unknown forward %q; use a forward's name", fw); err == nil || err.Error() != want {
+			t.Errorf("forward %q: %v, want %s", fw, err, want)
 		}
 	}
 }
@@ -306,42 +315,108 @@ func TestStatsRDGatewayRoute(t *testing.T) {
 	}
 }
 
-// TestStatsHostTotals checks the target column of the admin's Forwards
-// page (design 0013 D14): the totals of the asked hosts over every route
-// and source, a host without rows absent, and the window applied.
-func TestStatsHostTotals(t *testing.T) {
+// TestStatsForwardQueries checks S13 of design 0005 (D4, D9): with
+// max_hosts_per_hour = 1, forwards' connections to further hosts fold
+// into * with the forward's name, and ForwardTotals and the forward
+// filter of Domains still count them; ForwardTotals returns one total
+// per forward, ordered by bytes, then connections, then name, over the
+// filter's window, and none for the rows without a forward.
+func TestStatsForwardQueries(t *testing.T) {
+	ctx := context.Background()
 	clock := newClock(time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC))
-	st, err := Open(context.Background(), Options{Path: filepath.Join(t.TempDir(), "stats.db"), RetentionDays: 30,
-		MaxHostsPerHour: 1000, Clock: clock.Now, Interval: -1})
+	live := NewLive()
+	st, err := Open(ctx, Options{Path: filepath.Join(t.TempDir(), "stats.db"), RetentionDays: 30,
+		MaxHostsPerHour: 1, Live: live, Clock: clock.Now, Interval: -1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close(context.Background())
-	for _, k := range []RowKey{
-		{Host: "rdg.internal.example", Action: "upstream", Upstream: "gateway", Rule: "restricted", Source: "local"},
-		{Host: "rdg.internal.example", Action: "upstream", Upstream: "gateway", Rule: "restricted", Source: "remote"},
-		{Host: "rdg.internal.example", Action: "block", Rule: "ads", Source: "local"},
-		{Host: "other.example", Action: "direct", Rule: "default", Source: "local"},
+	defer st.Close(ctx)
+	rec := func(host, forward string, n int, up, down int64, failed bool, connect bool) {
+		k := RowKey{Host: host, Action: "upstream", Upstream: "gateway", Rule: "restricted", Source: "local", Forward: forward}
+		for i := range n {
+			st.Recorder().Complete(&flow{key: k, up: up, down: down}, connect, failed && i == 0)
+		}
+	}
+	// Two hours ago, inside 24h and outside 1h.
+	clock.Set(clock.Now().Add(-2 * time.Hour))
+	rec("pc1.internal.example", "rdp-pc1", 1, 1000, 1000, false, true)
+	if err := st.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	clock.Set(clock.Now().Add(2 * time.Hour))
+	// The current hour admits one host, pc1; the rest fold into *.
+	rec("pc1.internal.example", "rdp-pc1", 3, 10, 90, true, true)
+	rec("build.internal.example", "ssh-build", 1, 100, 200, false, true)
+	rec("rdg.internal.example", "rdg", 2, 500, 500, false, true)
+	rec("rdg.internal.example", "rdg-lan", 1, 50, 250, false, true)
+	rec("rdg.internal.example", "", 5, 1000, 1000, false, true)
+	rec("pc1.internal.example", "", 1, 1, 1, false, false)
+	if err := st.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := live.Get(StatsFoldedTotal); n != 9 {
+		t.Errorf("stats_folded_total %d, want 9", n)
+	}
+	rows, _ := st.Rows(ctx)
+	folded := map[string]int64{}
+	for _, r := range rows {
+		if r.Host == FoldedHost {
+			folded[r.Forward] = r.Connects
+		}
+	}
+	if fmt.Sprint(folded) != fmt.Sprint(map[string]int64{"": 5, "rdg": 2, "rdg-lan": 1, "ssh-build": 1}) {
+		t.Errorf("folded rows by forward %v", folded)
+	}
+
+	totals := func(preset string, f Filter) []Total {
+		t.Helper()
+		w, _ := PresetWindow(preset, clock.Now())
+		f.Window = w
+		got, err := st.ForwardTotals(ctx, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	hour := []Total{
+		{Forward: "rdg", Hosts: 1, Requests: 2, BytesUp: 1000, BytesDown: 1000},
+		{Forward: "rdp-pc1", Hosts: 1, Requests: 3, Failures: 1, BytesUp: 30, BytesDown: 270},
+		{Forward: "rdg-lan", Hosts: 1, Requests: 1, BytesUp: 50, BytesDown: 250},
+		{Forward: "ssh-build", Hosts: 1, Requests: 1, BytesUp: 100, BytesDown: 200},
+	}
+	if got := totals("1h", Filter{}); fmt.Sprint(got) != fmt.Sprint(hour) {
+		t.Errorf("1h forward totals:\n got %+v\nwant %+v", got, hour)
+	}
+	day := append([]Total{{Forward: "rdp-pc1", Hosts: 1, Requests: 4, Failures: 1, BytesUp: 1030, BytesDown: 1270}}, hour[0], hour[2], hour[3])
+	if got := totals("24h", Filter{}); fmt.Sprint(got) != fmt.Sprint(day) {
+		t.Errorf("24h forward totals:\n got %+v\nwant %+v", got, day)
+	}
+	if got := totals("24h", Filter{Forward: "ssh-build"}); fmt.Sprint(got) != fmt.Sprint(hour[3:]) {
+		t.Errorf("totals of ssh-build: %+v", got)
+	}
+	if got := totals("24h", Filter{Route: "direct"}); len(got) != 0 {
+		t.Errorf("totals of another route: %+v", got)
+	}
+
+	// The forward filter of the domain table: the folded host keeps its
+	// forward's connections.
+	w, _ := PresetWindow("24h", clock.Now())
+	for fw, want := range map[string]string{
+		"ssh-build": "*:1:300", "rdg": "*:2:2000", "rdp-pc1": "pc1.internal.example:4:2300", "none": "",
 	} {
-		st.Recorder().Complete(&flow{key: k, up: 10, down: 20}, true, false)
+		hosts, err := st.Domains(ctx, Filter{Window: w, Forward: fw}, 10, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, h := range hosts {
+			got = append(got, fmt.Sprintf("%s:%d:%d", h.Host, h.Requests, h.Bytes()))
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("hosts of forward %s: %v, want %s", fw, got, want)
+		}
 	}
-	if err := st.Flush(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	day, _ := PresetWindow("24h", clock.Now())
-	got, err := st.HostTotals(context.Background(), Filter{Window: day}, []string{"rdg.internal.example", "build.internal.example"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 || got["rdg.internal.example"] != (Total{Hosts: 1, Requests: 3, BytesUp: 30, BytesDown: 60}) {
-		t.Errorf("host totals %+v", got)
-	}
-	if got, err := st.HostTotals(context.Background(), Filter{Window: day}, nil); err != nil || len(got) != 0 {
-		t.Errorf("no hosts: %+v %v", got, err)
-	}
-	clock.Set(clock.Now().Add(48 * time.Hour))
-	day, _ = PresetWindow("24h", clock.Now())
-	if got, err := st.HostTotals(context.Background(), Filter{Window: day}, []string{"rdg.internal.example"}); err != nil || len(got) != 0 {
-		t.Errorf("outside the window: %+v %v", got, err)
+	if _, err := st.ForwardTotals(ctx, Filter{Window: w, Forward: "RDP"}); err == nil {
+		t.Error("an invalid forward filter was accepted")
 	}
 }

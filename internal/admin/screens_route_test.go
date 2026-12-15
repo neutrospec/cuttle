@@ -17,8 +17,10 @@ import (
 // or console errors; the overview of a window whose requests all failed
 // (OI-0006 AD-R1); Route a host in four activations with the script,
 // with "Where" showing only the chosen route's rules; /live not
-// refreshing while the dialog is open; and Route a host as pages without
-// the script.
+// refreshing while the dialog is open; Route a host as pages without
+// the script; and the overview's Forwards table and the domains page's
+// Forward select (A14 of design 0005, TASK-0065), with and without the
+// script, whose form filters by forward.
 //
 // It starts a browser, so T0 and T1 skip it; scripts/admin-check runs it
 // with CUTTLE_ADMIN_CHROME=1, and CUTTLE_ADMIN_CHROME_OUT names a
@@ -222,5 +224,62 @@ func TestAdminScreensRoute(t *testing.T) {
 		}
 		s.check("overview-no-bytes"+sfx, "Overview")
 	}
+
+	// Statistics per forward: the overview's Forwards table and the
+	// domains page filtered by a forward, with and without the script.
+	s.f.withForwards()
+	forwardPages := func(sfx string) {
+		t.Helper()
+		s.p.Navigate(s.base + "/")
+		var names []string
+		s.eval(`[...document.querySelectorAll('section[aria-labelledby="fwds-h"] tbody tr a.name-code')].map((a) => a.textContent)`, &names)
+		if strings.Join(names, " ") != "rdg old rdg-lan ssh-build trap" {
+			t.Errorf("overview forwards%s: %q", sfx, names)
+		}
+		s.eval(`document.getElementById("fwds-h").scrollIntoView()`, nil)
+		s.check("overview-forwards"+sfx, "Overview")
+		s.p.Navigate(s.base + "/domains?forward=rdg")
+		if got := s.text("#f-forward option:checked"); got != "rdg" {
+			t.Errorf("forward filter%s: %q", sfx, got)
+		}
+		if got := s.text(".page-head"); !strings.Contains(got, "Accepted by forward rdg only. Show all traffic") {
+			t.Errorf("forward filter%s: %q", sfx, got)
+		}
+		s.check("domains-forward"+sfx, "Domains")
+	}
+	for _, scheme := range []string{"light", "dark"} {
+		s.p.ColorScheme(scheme)
+		for _, w := range []struct {
+			px     int
+			mobile bool
+		}{{1280, false}, {390, true}} {
+			s.p.Viewport(w.px, 900, w.mobile)
+			forwardPages(fmt.Sprintf("-%d-%s", w.px, scheme))
+		}
+	}
+	s.chrome.Call(s.p.Session, "Emulation.setScriptExecutionDisabled", map[string]any{"value": true}, nil)
+	for _, v := range []struct {
+		px     int
+		mobile bool
+		scheme string
+	}{{1280, false, "light"}, {390, true, "dark"}} {
+		s.p.ColorScheme(v.scheme)
+		s.p.Viewport(v.px, 900, v.mobile)
+		forwardPages(fmt.Sprintf("-noscript-%d-%s", v.px, v.scheme))
+	}
+	s.p.ColorScheme("light")
+	s.p.Viewport(1280, 900, false)
+	s.p.Navigate(s.base + "/domains?window=7d")
+	s.eval(`(() => { document.getElementById("f-forward").value = "rdg-lan"; return true })()`, nil)
+	s.click(`.filters button[type="submit"]`)
+	s.p.WaitLoad()
+	var search string
+	s.eval(`location.search`, &search)
+	if st := s.state(); st.Path != "/domains" || !strings.Contains(search, "forward=rdg-lan") || !strings.Contains(search, "window=7d") ||
+		!strings.Contains(s.text(".page-head"), "Accepted by forward rdg-lan only.") {
+		t.Errorf("the Forward select without the script: %+v %q", st, search)
+	}
+	s.clean("forwards without the script")
+	s.chrome.Call(s.p.Session, "Emulation.setScriptExecutionDisabled", map[string]any{"value": false}, nil)
 	s.chrome.Close()
 }

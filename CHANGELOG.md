@@ -4,6 +4,38 @@ Notable changes to cuttle. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Statistics per forward: cuttle records each forward's connections
+  under the forward's name as well as under its target host, so that
+  two forwards to one target keep their own numbers
+  ([design 0005 D9](docs/design/0005-statistics-and-admin.md#d9-dashboard)).
+  The overview gains a Forwards table with each forward's connections,
+  failures, and bytes over its window, the domains page a Forward
+  filter, and the Forwards page a menu item that opens the forward's
+  hosts. A renamed forward starts again at zero under its new name, and
+  its rename review says so; a delete's review gives the forward's last
+  24 hours.
+
+### Changed
+
+- The Forwards page's "Last 24 hours" shows each forward's own
+  connections, bytes, and failures in place of its target host's
+  totals, which also counted every `CONNECT` to that host
+  ([design 0013 D14](docs/design/0013-rd-gateway-relay.md#d14-admin-ui)).
+
+### Upgrading
+
+- The statistics database moves to schema version 3 at the first start,
+  keeping every row, so that it can record each forward's connections
+  under the forward's name. Rows from before the upgrade have no
+  forward, so a forward's totals start at the upgrade. 0.5.1 and
+  earlier then refuse the database and run without statistics; to
+  downgrade, stop cuttle, remove `stats.db` and its `-wal` and `-shm`
+  files, and accept the loss of the statistics.
+
 ## [0.5.1] - 2026-12-02
 
 A fix for Remote Desktop through the RD Gateway with Windows App on
@@ -574,6 +606,7 @@ The first release.
   user-level service under `brew services`, with paths that follow the
   XDG Base Directory specification.
 
+[Unreleased]: https://github.com/neutrospec/cuttle/compare/v0.5.1...HEAD
 [0.5.1]: https://github.com/neutrospec/cuttle/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/neutrospec/cuttle/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/neutrospec/cuttle/compare/v0.3.0...v0.4.0

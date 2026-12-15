@@ -215,6 +215,16 @@ Changes to the [0005 D9][d5-9] overview, delivered in M4.4:
   in the status table, as `cuttle status` prints them; and the counters
   of forwards and of the RD Gateway among the live counters where the
   instance has them.
+- With statistics per forward (TASK-0065, [0005 D9][d5-9]): after the
+  totals per interface, a **Forwards** table gives each forward's
+  connections, failures, bytes in each direction, a bar of its share,
+  and its target, for every forward with rows in the window and every
+  forward of the running configuration, the latter with zeros. A name
+  that the configuration no longer has keeps its rows, and its target
+  reads "Not in the configuration". Each name links to the domain table
+  filtered by that forward over the same window, and the section's line
+  says that the forwards' bytes also count in their routes above. The
+  section is absent while neither list has a name.
 
 States: statistics unavailable replaces the sentence, bar, and host
 tables with the reason and "The proxy serves without statistics"; a
@@ -240,6 +250,16 @@ bytes, the first sentence says "no traffic went out" (OI-0006 AD-R1).
   well, under "Active connections": each kind as an outlined badge, a
   forward's name linking to Forwards, and a session's id to the RD
   Gateway's sessions ([0013 D14][d13-14]).
+- `/domains` gains a `forward` filter (TASK-0065, [0005 D9][d5-9]): a
+  forward's name, or empty for every row, without `all`, because a
+  forward may be named `all`. Its select, "Forward", shows while the
+  running configuration has a forward, the window has rows of one, or
+  the request names one, and offers "all traffic", the configured
+  forwards in file order, the names that only the window's rows have,
+  and a requested name that neither has. When it is set, the page says
+  "Accepted by forward `<name>` only." with a link that drops it, as for
+  a rule. The Forwards page's "Hosts in the last 24 hours" and the
+  overview's Forwards table link here.
 
 #### D3.3 Rules
 
@@ -599,7 +619,8 @@ to.
 [Design 0013 D14][d13-14] specifies both pages, which TASK-0054 built
 after the user approved their prototype: the Forwards list with each
 listener's state, the route that the rules give its target for the
-listener's class, the open connections, and the target's last 24 hours;
+listener's class, the open connections, and the forward's own last 24
+hours, by its name (TASK-0065; before it, the target host's);
 the forward editor, a dialog over the list as the upstream editor is,
 with the route that the draft gets as its live check and the advice of
 0013 D15 under Target; and the RD Gateway page with its status,
@@ -1094,11 +1115,16 @@ Both inputs are at most 256 KiB, so the cost is bounded.
 | Requests and bytes per rule, last 24 hours | New `stats.RuleTotals(ctx, f)`: `host_hour` grouped by `rule` |
 | Requests and bytes per upstream and interface | `RouteTotals` and `InterfaceTotals` |
 | Top hosts of a rule | `Domains` with the new `Filter.Rule` |
+| Connections, failures, and bytes per forward, last 24 hours or the overview's window | `stats.ForwardTotals(ctx, f)`: `host_hour` grouped by `forward` (TASK-0065, [0005 D9][d5-9]) |
+| Hosts of a forward | `Domains` with `Filter.Forward` |
 
 Configuration pages use the 24-hour preset and link to `/domains` with
 the matching filter. Statistics are keyed by rule name, so a renamed rule
 shows no traffic until it is used under its new name; the rename review
-says so. Without statistics the hints are left out (D3.13).
+says so. Forwards keep traffic by name as rules do: a renamed forward
+shows no traffic until connections reach it under its new name, its
+rename review says so, and its delete review gives its last 24 hours.
+Without statistics the hints are left out (D3.13).
 
 ### D10. JavaScript
 

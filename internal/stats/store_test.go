@@ -57,7 +57,7 @@ func blockKey(host string) RowKey {
 	return RowKey{Host: host, Action: "block", Rule: "blocked", Source: "local"}
 }
 
-func pragma(t *testing.T, db *sql.DB, name string) string {
+func pragma(t testing.TB, db *sql.DB, name string) string {
 	t.Helper()
 	var v string
 	if err := db.QueryRow("PRAGMA " + name).Scan(&v); err != nil {
@@ -77,7 +77,7 @@ func TestStoreSchema(t *testing.T) {
 	}
 	defer s.Close()
 	for name, want := range map[string]string{
-		"journal_mode": "wal", "auto_vacuum": "2", "user_version": "2", "synchronous": "1", "busy_timeout": "5000",
+		"journal_mode": "wal", "auto_vacuum": "2", "user_version": "3", "synchronous": "1", "busy_timeout": "5000",
 	} {
 		if got := pragma(t, s.db, name); got != want {
 			t.Errorf("PRAGMA %s = %s, want %s", name, got, want)
@@ -87,9 +87,12 @@ func TestStoreSchema(t *testing.T) {
 	if err := s.db.QueryRow("SELECT sql FROM sqlite_schema WHERE name = 'host_hour'").Scan(&sqlText); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(sqlText, "STRICT, WITHOUT ROWID") || !strings.Contains(sqlText, "interface     TEXT    NOT NULL DEFAULT ''") {
+	if !strings.Contains(sqlText, "STRICT, WITHOUT ROWID") || !strings.Contains(sqlText, "interface     TEXT    NOT NULL DEFAULT ''") ||
+		!strings.Contains(sqlText, "forward       TEXT    NOT NULL DEFAULT ''") {
 		t.Errorf("schema:\n%s", sqlText)
 	}
+	// A new database has the table of the last migration step.
+	checkV3(t, s.db)
 	row := Row{Bucket: 3600, RowKey: blockKey("a.example"), Counts: Counts{Connects: 1, FirstSeen: 3601, LastSeen: 3601}}
 	if err := s.Write(ctx, []Row{row}); err != nil {
 		t.Fatal(err)
@@ -192,7 +195,7 @@ func TestStoreRefuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{"CREATE TABLE host_hour (x INTEGER)", "INSERT INTO host_hour VALUES (42)", "PRAGMA user_version = 3"} {
+	for _, q := range []string{"CREATE TABLE host_hour (x INTEGER)", "INSERT INTO host_hour VALUES (42)", "PRAGMA user_version = 4"} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
 		}

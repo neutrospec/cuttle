@@ -19,14 +19,13 @@ corrected in the same change (its header lists what changed).
 on Windows cuttle as on macOS; they add no platform seam (D16).
 
 **Amended** — TASK-0065 (2026-12-15; the user approved the updated
-[prototype](0013-prototype.html) on 2026-12-15; awaits its
-implementation) gives the statistics a forward key: D13 Statistics
-replaces "the statistics have no forward key", D14 shows each forward's
-own traffic on the Forwards page and adds a Forwards table to the
-overview and a forward filter to the domains page, and
+[prototype](0013-prototype.html) on 2026-12-15; implemented by the
+same task) gives the statistics a forward key: D13 Statistics replaces
+"the statistics have no forward key", D14 shows each forward's own
+traffic on the Forwards page and adds a Forwards table to the overview
+and a forward filter to the domains page, and
 [0005](0005-statistics-and-admin.md) holds the schema step and criteria
-S8–S14 and A11–A14. Until the task lands, the landed behavior is the
-one this record described before.
+S8–S14 and A11–A14.
 
 ## Context
 

@@ -9,15 +9,18 @@ import (
 )
 
 // TestAdminScreensRDGateway is the browser check of the pages of design
-// 0013 D14 (RU4): the Forwards page, its editor dialog with the live
-// check and the route it shows, the review with D15's advice, the RD
+// 0013 D14 (RU4): the Forwards page with each forward's last 24 hours in
+// one line on a phone and its menu's link to the forward's hosts (A14 of
+// design 0005, TASK-0065), its editor dialog with the live check and the
+// route it shows, the review with D15's advice, the RD
 // Gateway page with its sessions, certificate, client setup, settings,
 // renewal dialog, and its off state, the overview, live, and rules pages
 // of a gateway instance with the route rd-gateway, and Test a URL as a
 // channel, each at 1280 and 390 px in light and dark appearance without
 // sideways scrolling or console errors; and without the script, the
 // pages work as links and forms: both clients' setup steps show, Renew
-// opens its confirmation page, and the forward editor is a page.
+// opens its confirmation page, the Forwards page shows, and the forward
+// editor is a page.
 //
 // It starts a browser, so T0 and T1 skip it; scripts/admin-check runs it
 // with CUTTLE_ADMIN_CHROME=1, and CUTTLE_ADMIN_CHROME_OUT names a
@@ -40,6 +43,16 @@ func TestAdminScreensRDGateway(t *testing.T) {
 			s.p.Viewport(w.px, 900, w.mobile)
 			sfx := fmt.Sprintf("-%d-%s", w.px, scheme)
 			s.p.Navigate(s.base + "/forwards")
+			// The forward's own last 24 hours, in one line on a phone.
+			var day struct {
+				Text  string `json:"text"`
+				Lines int    `json:"lines"`
+			}
+			s.eval(`(() => { const r = document.querySelector('.ent:has(a[href="/forwards/rdg"]) .r-traffic');
+				return {text: r.textContent, lines: new Set([...r.children].map((d) => Math.round(d.getBoundingClientRect().top))).size}; })()`, &day)
+			if !strings.Contains(day.Text, "1,014 conn") || !strings.Contains(day.Text, "2 failed") || (w.mobile && day.Lines != 1) {
+				t.Errorf("rdg's last 24 hours%s: %+v", sfx, day)
+			}
 			s.check("forwards"+sfx, "Forwards")
 			// The editor in its dialog: the live check shows the route
 			// that the draft gets under Target.
@@ -70,6 +83,9 @@ func TestAdminScreensRDGateway(t *testing.T) {
 			s.p.Navigate(s.base + "/forwards")
 			// The row menu.
 			s.click(`.ent:has(a[href="/forwards/rdg"]) details.r-menu > summary`)
+			if got := s.text(`.ent:has(a[href="/forwards/rdg"]) .menu a[href="/domains?forward=rdg&window=24h"]`); got != "Hosts in the last 24 hours" {
+				t.Errorf("rdg's menu%s: %q", sfx, got)
+			}
 			s.check("forwards-menu"+sfx, "Forwards")
 		}
 	}
@@ -241,6 +257,16 @@ func TestAdminScreensRDGateway(t *testing.T) {
 	}
 	s.p.Navigate(s.base + "/forwards")
 	s.f.withForwards()
+	for _, scheme := range []string{"light", "dark"} {
+		s.p.ColorScheme(scheme)
+		for _, w := range widths {
+			s.p.Viewport(w.px, 900, w.mobile)
+			s.p.Navigate(s.base + "/forwards")
+			s.check(fmt.Sprintf("forwards-noscript-%d-%s", w.px, scheme), "Forwards")
+		}
+	}
+	s.p.ColorScheme("light")
+	s.p.Viewport(1280, 900, false)
 	s.p.Navigate(s.base + "/forwards")
 	s.click(`a.e-name[href="/forwards/rdg"]`)
 	s.p.WaitLoad()

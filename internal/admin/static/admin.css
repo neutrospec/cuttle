@@ -1027,7 +1027,10 @@ td.rules a { text-decoration-color: var(--line-strong); }
 .ent.removed { background: var(--surface-2); }
 .ent.removed .e-name, .ent.removed code { color: var(--ink-2); text-decoration: line-through; text-decoration-color: var(--line-strong); }
 .open-n { font-weight: 500; }
-.toolbar .meta abbr { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+/* A forward's last 24 hours: connections, bytes, and failures when it has
+   any (TASK-0065). */
+.fwd .r-traffic div:nth-child(2) { color: var(--muted); }
+.fwd .r-traffic div.r-fail { color: var(--warn); }
 .fwd-advice { margin-top: 12px; }
 
 /* The target hint of the forward editor (design 0013 D15). */
