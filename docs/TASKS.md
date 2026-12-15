@@ -64,8 +64,8 @@ A closed task becomes one line under Closed:
 ### TASK-0068 — Remote scan with outside pull requests
 
 - Milestone: none (OI-0009)
-- Status: review
-- Iteration: 1/3
+- Status: implement
+- Iteration: 2/3
 - Workers: infra, `t3/publish-scan-pull-refs` from `141f748`; a fresh
   reviewer
 - Base: `141f748`
@@ -74,9 +74,17 @@ A closed task becomes one line under Closed:
   and `sh scripts/gate t1` exit 0; `TestPublishScan` (13 subtests)
   runs in both; mutation proofs of the pull refs' content scan, the
   identity exclusion, the tag walk, and the ref pattern
-- Findings: none yet; OI-0004 rule 5 needs the amended scan text at
-  landing, and X-R4 in OI-0006 is settled by the change
-- Next action: reviewer — review `362b2df`
+- Findings: the review returned `362b2df`: BL-R1 (medium, privacy) —
+  the identities of objects only `refs/pull/*` reach are in no check,
+  so a maintainer's commit on an outside pull request could publish a
+  private identity and still pass; the orchestrator confirmed that
+  matching those identities, less the allowed ones, against the
+  patterns fits the user's decision. BL-R2 (minor): `.env.example`
+  still describes the identities as the exact set. BL-R3 (minor,
+  pre-existing): commit header fields such as `mergetag` are in no
+  count, recorded in OI-0009. OI-0004 rule 5 needs the amended scan
+  text at landing, and X-R4 in OI-0006 is settled by the change
+- Next action: infra — fix BL-R1 and BL-R2 on the same branch
 
 ### TASK-0067 — Publish v0.6.0
 

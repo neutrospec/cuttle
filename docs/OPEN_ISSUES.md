@@ -169,6 +169,13 @@ Move resolved items to Closed with their resolving commit or evidence.
   set. Pull request #1 was closed the same day with a comment that
   0.6.0 ships the same feature and how to drop a database its branch
   wrote.
+- BL-R3 (from the TASK-0068 review, minor, pre-existing, design): the
+  scan counts no commit header field other than author and committer,
+  on `main` as on pull refs; a `mergetag` header, which `git merge` of
+  a signed tag writes with the tag's name, tagger, and message, passed
+  a probe with planted values in it. The release flow merges no signed
+  tags. Match the raw commit headers, less the allowed identity lines,
+  against the patterns.
 - Next action: infra — TASK-0068 changes `scripts/publish-scan` and
   AGENTS.md "Checkout and landing" to the decision.
 
