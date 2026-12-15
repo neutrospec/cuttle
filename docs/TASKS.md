@@ -41,6 +41,25 @@ A closed task becomes one line under Closed:
 
 ## Active
 
+### TASK-0070 — Windows releases published before the outside tester's check
+
+- Milestone: M5 (the close criterion)
+- Status: implement
+- Iteration: 1/3
+- Workers: designer, branch from `main`
+- Base: `07f0812` (`Close TASK-0069`)
+- Candidate: none
+- Evidence: none yet; docs only, `gates: none`
+- Findings: none
+- Context: on 2026-12-15 the user had the five Windows drafts, 0.3.0
+  to 0.6.0, published without waiting for the outside tester's Part A
+  ("테스트 없이 그냥 공개해. github 에.", "publish them on GitHub
+  without the test"); the tester still runs Part A, on published zips.
+  The guides, AGENTS.md, the roadmap, and designs 0011 (D13, D15, H19)
+  and 0006 still say a release waits for Part A
+- Next action: designer — record the decision in design 0011 and
+  bring the guides, the roadmap, AGENTS.md, and design 0006 in line
+
 ### TASK-0067 — Publish v0.6.0
 
 - Milestone: none (TASK-0065 and TASK-0066)
