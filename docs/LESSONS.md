@@ -868,3 +868,18 @@ removes entries. Append new entries at the end, oldest first.
   `https://go.dev/dl/?mode=json&include=all` lists for that file, unpack
   it there, and run the check with its `go/bin` first on `PATH`. Nothing
   is installed system-wide.
+
+### 2026-12-15 — reviewer — shell quirks in probe harnesses
+
+- Task: TASK-0068 re-check, building probe repositories for
+  `scripts/publish-scan` from the Bash tool and from `sh` scripts.
+- Attempts: probes had to be rebuilt after each quirk.
+- What failed: in the Bash tool's zsh, `"$C:refs/heads/main"` applies the
+  `:r` modifier to `$C` and pushes `<oid>efs/heads/main` (`src refspec
+  … does not match`). In a harness run by macOS `sh` (bash in POSIX
+  mode), `VAR=x shellfunc` leaves `VAR` set after the call, so later
+  probes ran with the wrong allowed set.
+- What to do instead: write `"${C}:refs/heads/main"`, or put the commands
+  in an `sh` script file. Set per-call variables in a subshell, such as
+  `(VAR=x; export VAR; shellfunc)`, or reset them on purpose after the
+  call.

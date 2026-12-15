@@ -151,7 +151,8 @@ Move resolved items to Closed with their resolving commit or evidence.
 - Affected milestone: none; every later push to `origin`.
 - Iterations used: none.
 - Responsible step: user decision, then infra.
-- Status: open.
+- Status: open for BL-R3 and BM-R1; the scan itself is settled in
+  TASK-0068.
 - Blocking reason: an outside contributor opened pull request #1 on
   `neutrospec/cuttle` on 2026-12-15. GitHub now serves
   `refs/pull/1/head` and `refs/pull/1/merge`, and keeps such refs after
@@ -169,15 +170,32 @@ Move resolved items to Closed with their resolving commit or evidence.
   set. Pull request #1 was closed the same day with a comment that
   0.6.0 ships the same feature and how to drop a database its branch
   wrote.
-- BL-R3 (from the TASK-0068 review, minor, pre-existing, design): the
+- BM-R1 (from the TASK-0068 re-check, minor, design; with BL-R3): the
+  counts of messages and identities read `git log --format` output,
+  which Git converts out of the encoding a commit's `encoding` header
+  names; a crafted pull-only commit with `encoding IBM037` hid a
+  planted author and message (`identity text 0`, `messages 0`, exit
+  0), and `git fsck --strict` accepts it; on `main` it fails safe as an
+  unexpected identity. No ordinary commit produces such an encoding.
+  Read raw commit and tag objects with `git cat-file --batch` and match
+  their headers, less the allowed identity lines, and their messages
+  as stored; that also settles BL-R3.
+- BL-R3 (from the TASK-0068 review, minor, pre-existing, design; X-R3
+  again): the
   scan counts no commit header field other than author and committer,
   on `main` as on pull refs; a `mergetag` header, which `git merge` of
   a signed tag writes with the tag's name, tagger, and message, passed
   a probe with planted values in it. The release flow merges no signed
   tags. Match the raw commit headers, less the allowed identity lines,
   against the patterns.
-- Next action: infra — TASK-0068 changes `scripts/publish-scan` and
-  AGENTS.md "Checkout and landing" to the decision.
+- Settled in TASK-0068 (landed `c7d7493` and `d2c14dc`): the scan
+  accepts `refs/pull/*`, reports them on their own line, scans
+  everything they reach, matches every identity outside the allowed
+  set against the patterns (`identity text`), and keeps the exact-set
+  check for what `HEAD` and the other refs reach; OI-0004 rule 5,
+  AGENTS.md, `.env.example`, and 0006 D8 say so.
+- Next action: design — settle BM-R1 and BL-R3 by reading raw objects,
+  with the next change to `scripts/publish-scan`.
 
 ### OI-0006 — Design follow-ups from the TASK-0001 final review
 
@@ -506,7 +524,8 @@ Move resolved items to Closed with their resolving commit or evidence.
     form of non-ASCII text in the pattern. X-R3 (minor): the tagger and
     message in a commit's `mergetag` header are not scanned. X-R4 (minor):
     once a pull request exists, GitHub serves `refs/pull/*` and the refs
-    check fails; decide whether to allow and scan them. X-R5
+    check fails; decide whether to allow and scan them. X-R4 is settled
+    in TASK-0068 (OI-0009); X-R3 came back as BL-R3 there. X-R5
     (implementer, nit): `buildVersion` ignores `info.Main.Version`, so
     `go install …/cmd/cuttle@<tag>` reports `dev`.
   - Y-R1–Y-R5 (from the TASK-0017 final re-check; binding requirements for
@@ -1539,19 +1558,28 @@ Move resolved items to Closed with their resolving commit or evidence.
      lands on `main` only by squash.
   5. Before and after each push, run `scripts/publish-scan <remote-url>`
      from the main checkout's root. It checks that the remote serves only
-     `HEAD`, `refs/heads/main`, and tags, makes a fresh mirror clone in a
-     temporary directory that it removes on exit, and counts the matches
+     `HEAD`, `refs/heads/main`, tags, and the `refs/pull/*` refs that
+     GitHub serves for pull requests, which it reports on their own line
+     (OI-0009, TASK-0068), makes a fresh mirror clone of everything the
+     remote serves, pull-request refs included, in a temporary directory
+     that it removes on exit, and counts the matches
      of `CUTTLE_PUBLISH_SCAN_PATTERNS` in every blob of the clone (the
      files of every commit, symbolic link targets, binary files, and blobs
      that only a tag points to); the commit messages without the author
      and committer lines; the name and message of every tag object, inner
      tags of nested tags included; the tip tree; every file and directory
-     name, also in trees that a tag points to; and the ref names. Every
+     name, also in trees that a tag points to; the ref names; and the
+     distinct author, committer, and tagger identities of every commit
+     and tag object, pull-request objects included, other than the
+     allowed ones (`identity text`). Every
      check uses `/usr/bin/grep -a -i -E` in the C locale, so the pattern
      means the same everywhere; UTF-16 text and compressed content are
      not decoded. Every count must be 0. It also checks that the distinct
-     author, committer, and tagger identities are exactly
-     `CUTTLE_PUBLISH_IDENTITIES`. It ignores `GIT_DIR` and the other
+     author, committer, and tagger identities of the commits and tag
+     objects that `HEAD` or a ref outside `refs/pull/*` reaches are
+     exactly `CUTTLE_PUBLISH_IDENTITIES`; objects that only `refs/pull/*`
+     reach are left out of this exact-set check but not out of any
+     count. It ignores `GIT_DIR` and the other
      variables that would point git at another repository. Both values are
      local, so they live in the untracked root `.env` (see
      [`.env.example`](../.env.example)), and the script reads only those

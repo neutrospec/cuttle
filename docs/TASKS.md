@@ -64,36 +64,6 @@ A closed task becomes one line under Closed:
   move the pin to go1.27.5, and add the pin step to the release
   preparation
 
-### TASK-0068 — Remote scan with outside pull requests
-
-- Milestone: none (OI-0009)
-- Status: review
-- Iteration: 2/3
-- Workers: infra, `t3/publish-scan-pull-refs` from `141f748`; a fresh
-  reviewer
-- Base: `141f748`
-- Candidate: `2b4b906`, tree `4fe8ccf` (iteration 2, on `362b2df`)
-- Evidence: the infra report on tree `e460b01`: `sh scripts/gate t0`
-  and `sh scripts/gate t1` exit 0; `TestPublishScan` (13 subtests)
-  runs in both; mutation proofs of the pull refs' content scan, the
-  identity exclusion, the tag walk, and the ref pattern
-- Findings: the review returned `362b2df`: BL-R1 (medium, privacy) —
-  the identities of objects only `refs/pull/*` reach are in no check,
-  so a maintainer's commit on an outside pull request could publish a
-  private identity and still pass; the orchestrator confirmed that
-  matching those identities, less the allowed ones, against the
-  patterns fits the user's decision. BL-R2 (minor): `.env.example`
-  still describes the identities as the exact set. BL-R3 (minor,
-  pre-existing): commit header fields such as `mergetag` are in no
-  count, recorded in OI-0009. OI-0004 rule 5 needs the amended scan
-  text at landing, and X-R4 in OI-0006 is settled by the change
-- Fixes: `identity text` matches the identities outside the allowed
-  set, pull-only ones included, against the patterns (BL-R1);
-  `.env.example` reworded (BL-R2); peeled `^{}` lines no longer count
-  twice; `sh scripts/gate t0` and `t1` exit 0 on `4fe8ccf`;
-  `TestPublishScan` has 18 subtests; mutations E–H killed
-- Next action: reviewer — re-check the iteration 2 fixes
-
 ### TASK-0067 — Publish v0.6.0
 
 - Milestone: none (TASK-0065 and TASK-0066)
@@ -351,6 +321,15 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0068 — Remote scan with outside pull requests — landed `c7d7493`
+  and `d2c14dc` (cherry-picked from `362b2df` and `2b4b906`), gates: T0
+  T1 @ `4fe8ccf`, the re-checked tree; the landed tree differs from it
+  only in `docs/TASKS.md` and `docs/OPEN_ISSUES.md`; iteration 2 of 3:
+  the review returned iteration 1 for BL-R1 (pull-only identities in
+  no check) and BL-R2, and the re-check approved the fixes after
+  probing tags, nested tags, mailmaps, encodings, and peeled refs and
+  rerunning T1 and the mutations; OI-0004 rule 5 amended at landing
+  (BM-R2); settled X-R4; follow-ups BM-R1 and BL-R3 in OI-0009
 - TASK-0066 — Settle the TASK-0065 review findings — landed `e5b9181`
   (cherry-picked from `70b573a`), gates: T0 T1 T2 @ `fecfc55`, the
   reviewed tree; the landed tree differs from it only in
