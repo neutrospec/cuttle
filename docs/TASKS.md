@@ -44,262 +44,24 @@ A closed task becomes one line under Closed:
 ### TASK-0070 — Windows releases published before the outside tester's check
 
 - Milestone: M5 (the close criterion)
-- Status: implement
+- Status: review
 - Iteration: 1/3
-- Workers: designer, branch from `main`
-- Base: `07f0812` (`Close TASK-0069`)
-- Candidate: none
-- Evidence: none yet; docs only, `gates: none`
-- Findings: none
+- Workers: designer, branch `t3/windows-release-timing`; reviewer
+- Base: `c56f2c9` (`Open TASK-0070`)
+- Candidate: `4ab69aa`, tree `c5ce38a`
+- Evidence: docs only, `gates: none @ c5ce38a`; `git diff --check`
+  exits 0, and the producer's link check finds 0 broken among 434
+  relative links and anchors in the changed files. The release
+  procedure in designs 0011 and 0006 is renumbered: publish is step 4,
+  the published check step 5, the tester step 6
+- Findings: none yet
 - Context: on 2026-12-15 the user had the five Windows drafts, 0.3.0
   to 0.6.0, published without waiting for the outside tester's Part A
   ("테스트 없이 그냥 공개해. github 에.", "publish them on GitHub
   without the test"); the tester still runs Part A, on published zips.
   The guides, AGENTS.md, the roadmap, and designs 0011 (D13, D15, H19)
   and 0006 still say a release waits for Part A
-- Next action: designer — record the decision in design 0011 and
-  bring the guides, the roadmap, AGENTS.md, and design 0006 in line
-
-### TASK-0067 — Publish v0.6.0
-
-- Milestone: none (TASK-0065 and TASK-0066)
-- Status: test
-- Iteration: 1/3
-- Workers: orchestrator; the user
-- Base: `b51f88b` (`Prepare the 0.6.0 changelog`), tree `d6b89f7`: the
-  reviewed `[Unreleased]` entries of TASK-0065 and TASK-0066 stamped
-  `0.6.0` with a summary
-- Candidate: `b51f88b`, tagged `v0.6.0` (annotated, `cuttle 0.6.0`)
-- Evidence: `go run ./tools/release notes 0.6.0` exits 0;
-  `sh scripts/gate t0` passes on tree `d6b89f7`, with the Windows
-  cross-checks; the pre-push scan of `main` and the tags in a scratch
-  bare repository shows only the two matches OI-0004 accepts
-- Pushed: `main` (`f3ac665`) and `v0.6.0` with the user's approval;
-  the remote scan shows contents 1 and messages 1, the two OI-0004
-  matches, and `refs 2 unexpected` and `identities 3 unexpected` from
-  an outside pull request (OI-0009); `windows-test` run 49458839143
-  passed; `windows-release` run 49458838987 made draft release
-  482655011
-- Assets: `scripts/release-asset-check v0.6.0` passes with Go 1.27.4
-  first on `PATH` (the official archive, checksum checked, in a scratch
-  directory, because the local Go is 1.27.5): both binaries verified
-  at the tag with go1.27.4, the text scan and both binary scans clean,
-  both zips reproduced identically, and both attestations verified.
-  Kept `SHA256SUMS`:
-  `cc39cd10f3c52d6878f3b67c0e8c368ffbe8e00b8fe1413fdb0a98bf2689439c  cuttle-0.6.0-windows-amd64.zip`
-  and
-  `0765b40877762142d71b72fdd689cdce42962cf359a43b8bbe5709bf19b97ca6  cuttle-0.6.0-windows-arm64.zip`
-- Tap: `bump-cuttle-0.6.0` (`6f0bbc3`, only `url` and `sha256`, the
-  bottle block dropped) passed the tap push check and was pushed with
-  the user's approval; pull request #6 passed `audit` and `test-bot` on
-  `macos-15` and `macos-26` with both bottle artifacts; `publish.yml`
-  run 49461741972, dispatched with the user's approval, published the
-  release `cuttle-0.6.0` with the `arm64_sequoia` and `arm64_tahoe`
-  bottles, whose sums match the formula and whose attestations verify;
-  the tap's `main` ends with `f22ba64` (`cuttle v0.6.0`, the tree of
-  `6f0bbc3`) and `411dfe8` (`cuttle: add 0.6.0 bottle.`), the branch is
-  gone, and the pull request is closed with a comment naming those
-  commits
-- Findings: none
-- Machines: with the user's approval both instances took 0.6.0 from
-  the `arm64_tahoe` bottle, after their files and statistics databases
-  were kept beside them as `*.pre-060`; `cuttle check` passed on both,
-  both services restarted, and each statistics database moved to
-  version 3 with every row kept and no warning; through the edge, the
-  proxy setup and the forward setup both reached the gateway instance's
-  RD Gateway (`401` to `RDG_OUT_DATA`)
-- Install check: `install-check.yml` run 49462386127, dispatched with
-  the user's approval, passed on `macos-15`, `macos-26`, and `xcode-27`
-  at the first attempt
-- Next action: user — the outside tester's Part A on the 0.6.0 Windows
-  draft, with the earlier drafts
-
-### TASK-0060 — Publish v0.5.1
-
-- Milestone: M6 (design 0013), the TASK-0059 fix
-- Status: test
-- Iteration: 1/3
-- Workers: orchestrator; the user
-- Base: `b193e3d` (`Prepare the 0.5.1 changelog`), tree `0b3c094`: the
-  reviewed TASK-0059 `[Unreleased]` entry stamped `0.5.1` with a one-line
-  summary
-- Candidate: `b193e3d`, tagged `v0.5.1` and pushed with `main` (`1b00b91`)
-  with the user's approval, after the pre-push scan showed only the two
-  matches OI-0004 accepts; draft release for `v0.5.1` from
-  `windows-release` run 46856766004
-- Evidence: `go run ./tools/release notes 0.5.1` exits 0;
-  `sh scripts/gate t0` passes on tree `0b3c094`, with the Windows
-  cross-checks; the remote scan after the push showed only the two
-  OI-0004 matches; `windows-test` run 46856762520 passed;
-  `scripts/release-asset-check v0.5.1` passes: both binaries verified at
-  the tag with go1.27.4, the text scan and both binary scans clean, both
-  zips reproduced identically, and both attestations verified. Kept
-  `SHA256SUMS`:
-  `d93cbcebcbeb5f4caf24f9bd8e927ddba0c806693991aef405b90dd4ea125097  cuttle-0.5.1-windows-amd64.zip`
-  and
-  `82547e01b1dd8b03f99a47603b93586d1750d0ad3fbf9ca01f7e6b85122c7dcd  cuttle-0.5.1-windows-arm64.zip`
-- Tap: `bump-cuttle-0.5.1` (`f20d545`, only `url` and `sha256`) passed the
-  tap push check and was pushed with the user's approval; pull request
-  #5 passed `audit` and `test-bot` on `macos-26` and on `macos-15` (rerun
-  with the user's approval after the first attempt got no runner in
-  15 min); `publish.yml` run 46861900706, dispatched with the user's
-  approval, published the release `cuttle-0.5.1` with the `arm64_sequoia`
-  and `arm64_tahoe` bottles, whose sums match the formula and whose
-  attestations verify; the tap's `main` ends with `e638d78` (`cuttle
-  v0.5.1`, the tree of `f20d545`) and `920aa7c` (`cuttle: add 0.5.1
-  bottle.`), the branch is gone, and the pull request is closed with a
-  comment naming those commits; `install-check.yml` run 46864649268
-  passed on `macos-15`, `macos-26`, and `xcode-27` (rerun twice with the
-  user's approval after two attempts got no runner in 15 min)
-- Machines: with the user's approval both instances took 0.5.1 from the
-  bottle, after their files and statistics databases were kept beside
-  them as `*.pre-051`; `cuttle check` passed on both, both services
-  restarted, the edge's `rdg` rule points at the gateway instance again,
-  and a gateway request through the edge's forward reached the gateway
-  instance's RD Gateway (`401`). The sandbox instance of the TASK-0059
-  candidate is stopped and its directory, with its copy of the gateway
-  key, deleted
-- Findings: none
-- Next action: user — RD3 on 0.5.1 (the second PC and the idle check)
-  and RD2; then the outside tester's Part A on the 0.5.1 Windows draft
-
-### TASK-0058 — Publish v0.5.0
-
-- Milestone: M6 (design 0013)
-- Status: test
-- Iteration: 1/3
-- Workers: orchestrator; the user and the outside tester
-- Base: `1c05411`, tagged `v0.5.0` and pushed with `main` after the
-  pre-push scan showed only the two matches OI-0004 accepts
-- Candidate: draft release 465576113 for `v0.5.0` from `windows-release`
-  run 46765680875 (build, smoke on both runners, attest, and release
-  passed)
-- Evidence: the remote scan after the push showed only the two OI-0004
-  matches; `windows-test` run 46765677001 passed on both runners;
-  `scripts/release-asset-check v0.5.0` passes: both binaries verified at
-  the tag with go1.27.4, the text scan and both binary scans clean, both
-  zips reproduced identically, and both attestations verified. Kept
-  `SHA256SUMS`:
-  `c7336597562f50fc0422cfdb5fedffd060e32ea1f55d1de4b54b21cc72006a65  cuttle-0.5.0-windows-amd64.zip`
-  and
-  `827c7efb2ffe2d1525b78914e3df2712f234921645529d5cdfa698995dea2265  cuttle-0.5.0-windows-arm64.zip`
-- Tap: pull request #4 (`bump-cuttle-0.5.0`, `70763f7`) passed the tap
-  push check, `audit`, and `test-bot` on `macos-15` (rerun after the
-  first attempt got no runner in 15 min) and `macos-26`; `publish.yml`
-  run 46772067272 published the release `cuttle-0.5.0` with the
-  `arm64_sequoia` and `arm64_tahoe` bottles, whose sums match the formula
-  and whose attestations verify; the tap's `main` ends with `2f7c0b0`
-  (`cuttle v0.5.0`, the tree of `70763f7`) and `a2d6d69` (`cuttle: add
-  0.5.0 bottle.`), the branch is gone, and the pull request is closed
-  with a comment naming those commits; `install-check.yml` run
-  46772490781 passed on `macos-15`, `macos-26` (rerun after the first
-  attempt got no runner in 15 min), and `xcode-27`
-- Machines: on 2026-12-02 the gateway and the edge took 0.5.0 from the
-  bottle with the user's approval, after their files and statistics
-  databases were kept beside them as `*.pre-050`; `cuttle check` passed on
-  both existing files, both services restarted, the statistics databases
-  moved to schema version 2 with their rows, and a request from the edge
-  through its restricted rule reached the gateway (`action=upstream
-  outcome=ok`)
-- Findings: none
-- Next action: user — device checks RD2 and RD3 on the deployment;
-  then the outside tester's Part A on the 0.5.0 Windows draft
-
-### TASK-0048 — Publish v0.4.0
-
-- Milestone: none (design 0012)
-- Status: blocked (waiting for the outside tester's Part A on the
-  0.4.0 draft, 0011 D15)
-- Iteration: 1/3
-- Workers: orchestrator; the user and the outside tester
-- Base: `8c6cfbe`, tagged `v0.4.0` and pushed with `main` after the
-  pre-push and remote scans showed only the two matches OI-0004 accepts
-- Candidate: draft release 464098858 for `v0.4.0` from `windows-release`
-  run 46541985325 (build, smoke on both runners, attest, and release
-  passed)
-- Evidence: `scripts/release-asset-check v0.4.0` passes: both binaries
-  verified at the tag with go1.27.4, the text scan and both binary scans
-  clean, both zips reproduced identically, and both attestations
-  verified. Kept `SHA256SUMS`:
-  `c5a7fac76f77b8263aabe4cb0bd4ef5f2459071a0d903a229211bc9728242163`
-  for `cuttle-0.4.0-windows-amd64.zip` and
-  `fdd7ca984c18720cc476e14f1c5a2ff3970930300475a75bfe87e97025d9a2e8`
-  for `cuttle-0.4.0-windows-arm64.zip`. The `windows-test` run
-  46541985224 on `main` failed only `TestWatchProcessWindows` on the
-  Arm64 runner (an exited PID could still be opened); `internal/sysx`
-  is unchanged since 0.3.0, whose run passed (AY-R1)
-- Tap: the bump branch `bump-cuttle-0.4.0` (`cuttle v0.4.0`, url and
-  tarball sha256 only) passed the tap push check and opened PR #3;
-  audit and test-bot (macOS 15 and 26) passed on `32f7d7f`; `publish.yml`
-  run 46547065345 published the release `cuttle-0.4.0` with the
-  arm64_tahoe and arm64_sequoia bottles and moved tap main to `3eb8e3e`
-  and `036c0cf`; both bottles match the formula's sums and verify
-  against the tap's `publish.yml` attestation on GitHub-hosted runners;
-  PR #3 is closed with a comment; `install-check.yml` run 46547504538
-  passed on all three jobs
-- Findings: none
-- Machines: both Macs run 0.4.0 from the tap, each with its old file
-  kept as `config.toml.pre-040`. The edge's file is unchanged. The
-  gateway's egress upstream gained its own list of the office Ethernet
-  and Wi-Fi with `bind_private` and `failover_private`, and its PAC-direct
-  rule gained `failover_private`; `cuttle check` reports no warning.
-  After the restart a request from the edge to a name behind the egress
-  proxy left the gateway through the office Ethernet first
-  (`interface=<ethernet>`, `outcome=ok`), now that the Ethernet path is
-  back
-- Next action: user — send both Windows drafts (0.3.0 and 0.4.0), their
-  kept `SHA256SUMS`, and the guide at each tag to the outside tester
-  for Part A
-
-### TASK-0043 — Publish v0.3.0
-
-- Milestone: M5 (first Windows release, with design 0010's keys)
-- Status: blocked (waiting for the outside tester's Part A, 0011 D15)
-- Iteration: 1/3
-- Workers: orchestrator; the user and the outside tester
-- Base: `0c5e7a2`, tagged `v0.3.0` and pushed with `main` after the
-  pre-push and remote scans showed only the two matches OI-0004 accepts
-- Candidate: draft release 462001108 for `v0.3.0` from `windows-release`
-  run 46212931499 (build, smoke on both runners, attest, and release
-  passed)
-- Evidence: `scripts/release-asset-check v0.3.0` passes: both binaries
-  verified at the tag with go1.27.4, the text scan and both binary scans
-  find nothing, both zips reproduce byte for byte, and both attestations
-  verify. The downloaded `SHA256SUMS` equals the one the check printed.
-  Kept `SHA256SUMS`:
-  `2d7b570238b775cb63ecf67f218bc2315353552bd4681957709c3d79a7abc8af  cuttle-0.3.0-windows-amd64.zip`
-  and
-  `d69bc0ead180d46e951d9c4daf1b6333da45c755a32bd26ddef903f1280ba0bf  cuttle-0.3.0-windows-arm64.zip`
-- Tap: pull request #2 (`bump-cuttle-0.3.0`, `ad2d392`) passed the tap
-  push check, `audit`, and `test-bot` on `macos-15` and `macos-26`;
-  `publish.yml` run 46218911632 published the release `cuttle-0.3.0` with
-  the `arm64_sequoia` and `arm64_tahoe` bottles, whose attestations
-  verify; the tap's `main` ends with `2c24530` (`cuttle v0.3.0`, the
-  tree of `ad2d392`) and `74b5af7` (`cuttle: add 0.3.0 bottle.`), the
-  branch is gone, and the pull request is closed with a comment naming
-  those commits; `install-check.yml` run 46219096677 passed on
-  `macos-15`, `macos-26`, and `xcode-27`, pouring the expected bottles
-  with attestations verified
-- Machines: the gateway and the edge run 0.3.0 from the bottle after
-  `cuttle check` passed on their existing files; each then got its new
-  file (kept beside it as `config.toml.pre-030`), passed `cuttle check`,
-  and was reloaded. The gateway's PAC-direct rule now has
-  `resolved_cidrs`, `allow_remote_private`, and `bind_private`, with the
-  third-party suffixes in a rule of their own before it (0010 D13); the
-  edge's restricted rule has `resolved_cidrs`
-- G5 so far: from the edge, a PAC-direct private address that only the
-  gateway's default route covers loaded through the chain (302 and 200),
-  and the gateway logged `source=remote`, the PAC-direct rule, the rule's
-  first interface, and `resolved`; a name outside every list and prefix
-  took the edge's own route (`rule=default`). PAC-direct names whose
-  addresses no route of the gateway reaches today timed out on both of
-  the rule's interfaces, which a bound probe on the gateway confirms. The
-  user's check through the browser loaded a name of the network that the
-  gateway sends to its egress proxy; the PAC-direct name case waits for a
-  name the gateway can reach. Results are in the compatibility matrix
-- Findings: none
-- Next action: user — send the zip for the tester's machine, the kept
-  `SHA256SUMS`, and the guide at the tag to the outside tester for Part A
+- Next action: reviewer — review `4ab69aa` against the decision
 
 ## Closed
 
@@ -317,6 +79,42 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0067 — Publish v0.6.0 — landed: `main` (`f3ac665`) and `v0.6.0`
+  (`b51f88b`), tap `f22ba64` and `411dfe8`, gates: none @ `d6b89f7`; Windows
+  draft release 482655011 published on 2026-12-15 with the user's approval,
+  without the outside tester's Part A (the user's decision; TASK-0070
+  records it); `scripts/release-asset-check --published` then passed with
+  the kept `SHA256SUMS`: immutable, both zips reproduced identically, both
+  attestations verified
+- TASK-0060 — Publish v0.5.1 — landed: `main` (`1b00b91`) and `v0.5.1`
+  (`b193e3d`), tap from `bump-cuttle-0.5.1`, gates: none @ `0b3c094`;
+  Windows draft release 466109019 published on 2026-12-15 with the user's
+  approval, without the outside tester's Part A (the user's decision;
+  TASK-0070 records it); `scripts/release-asset-check --published` then
+  passed with the kept `SHA256SUMS`: immutable, both zips reproduced
+  identically, both attestations verified; RD2 stays open under M6 (ROADMAP)
+- TASK-0058 — Publish v0.5.0 — landed: `main` and `v0.5.0` (`1c05411`), tap
+  from pull request #4, gates: none @ `1f8c584`; Windows draft release
+  465576113 published on 2026-12-15 with the user's approval, without the
+  outside tester's Part A (the user's decision; TASK-0070 records it);
+  `scripts/release-asset-check --published` then passed with the kept
+  `SHA256SUMS`: immutable, both zips reproduced identically, both
+  attestations verified
+- TASK-0048 — Publish v0.4.0 — landed: `main` and `v0.4.0` (`8c6cfbe`), tap
+  from `bump-cuttle-0.4.0`, gates: none @ `a191045`; Windows draft release
+  464098858 published on 2026-12-15 with the user's approval, without the
+  outside tester's Part A (the user's decision; TASK-0070 records it);
+  `scripts/release-asset-check --published` then passed with the kept
+  `SHA256SUMS`: immutable, both zips reproduced identically, both
+  attestations verified
+- TASK-0043 — Publish v0.3.0 — landed: `main` and `v0.3.0` (`0c5e7a2`), tap
+  from pull request #2, gates: none @ `1989959`; Windows draft release
+  462001108 published on 2026-12-15 with the user's approval, without the
+  outside tester's Part A (the user's decision; TASK-0070 records it);
+  `scripts/release-asset-check --published` then passed with the kept
+  `SHA256SUMS`: immutable, both zips reproduced identically, both
+  attestations verified; Part A, which closes M5, now runs on a published
+  release (0011 D15)
 - TASK-0069 — Release toolchain that survives a local Go update —
   landed `26735ba` (cherry-picked from `d8d5445`) and `8cc8b83` (the
   review's BN-R2 and BN-R3, docs only), gates: T0 T1 @ `a3e251c`, run
