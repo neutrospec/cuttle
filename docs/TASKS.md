@@ -52,15 +52,34 @@ tracked in the [roadmap](ROADMAP.md).
 - Workers: orchestrator
 - Base: `4d360d5` (`Close TASK-0071`), with the reviewed `[Unreleased]`
   entry stamped `0.7.0`
-- Candidate: the commit that adds this entry, to be tagged `v0.7.0`
-- Evidence: none yet
+- Candidate: `1b36a2c`, tree `bc35018`, tagged `v0.7.0` (annotated,
+  `cuttle 0.7.0`)
+- Evidence: `go run ./tools/release notes 0.7.0` exits 0;
+  `sh scripts/gate t0` passes on tree `bc35018`, with the Windows
+  cross-checks; the pre-push scan shows only the two matches OI-0004
+  accepts
+- Pushed: `main` (`1b36a2c`) and `v0.7.0`; the remote scan shows the
+  same two matches and nothing else; `windows-test` run 51196578097
+  and `windows-release` run 51196577312 passed
+- Assets: `scripts/release-asset-check v0.7.0` passes on draft release
+  493718176 with go1.27.5; both zips reproduced identically and both
+  attestations verified; the draft was then published as Latest, and
+  the published check passes with the kept `SHA256SUMS`:
+  `378f1fb18b8e7eed9403a43acabd6c648aba88b02abf8d63f89ba1ca79e6368f  cuttle-0.7.0-windows-amd64.zip`
+  and
+  `083d04fba546aa0dae5dbede470439eb70e1827b4c156d523d9dbeac9b382252  cuttle-0.7.0-windows-arm64.zip`
+- Tap: `bump-cuttle-0.7.0` (`07c9208`, only `url` and `sha256`, the
+  bottle block dropped) passed the tap push check and is pull request
+  #7; `test-bot` passed on `macos-26`; on `macos-15` GitHub had no
+  runner and cancelled the job, which was run again
 - Findings: none
 - Approval: on 2026-12-23 the user approved the whole release at once:
   the push of `main` and `v0.7.0`, the tap branch and pull request,
   `publish.yml` and `install-check.yml`, closing the pull request, the
   publication of the Windows draft after its asset check, and the
   upgrade of both machines; a failed check stops the release
-- Next action: orchestrator — T0, the tag, and the pre-push scan
+- Next action: orchestrator — dispatch `publish.yml` once `test-bot`
+  passes on `macos-15`
 
 ## Closed
 
