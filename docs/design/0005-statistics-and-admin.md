@@ -10,6 +10,11 @@ forward (D4), the forward filter, the totals per forward, and their
 places on the overview and the domains page (D9), and criteria S8–S14
 and A11–A14.
 
+**Amended** — TASK-0071 (2026-12-23; the updated
+[prototype](0013-prototype.html) awaits the user's approval, and nothing
+is built before it) gives the Forwards page the presets of D9 for its
+traffic column ([0013 D14][d13-window]), with criteria A15–A18.
+
 ## Context
 
 The operator wants a dashboard of traffic over a chosen period: which
@@ -382,7 +387,10 @@ rate; after the rebuild of a migration, cuttle truncates it (D2).
 Windows are `1h`, `24h` (default), `7d`, and `30d`, or `from` and `to` as
 local calendar dates, inclusive, within the retention period. A preset
 covers whole hourly buckets, including the current one; the page shows the
-exact range.
+exact range. The overview and the domains page take both forms. The
+Forwards page takes the presets only, for its traffic column, and shows
+the window's start ([0013 D14][d13-window]); every other page has no
+window.
 
 | Method | Path | Access | Purpose |
 | --- | --- | --- | --- |
@@ -402,7 +410,7 @@ exact range.
 | `GET` | `/interfaces`, `/interfaces/new`, `/interfaces/{name}` | Session | Interface definitions and the detected table; the definition editor, with the `?device=` prefill of Define… ([0009 D3.6](0009-web-configuration.md#d36-interfaces)) |
 | `GET` | `/proxy`, `/remote`, `/general` | Session | Settings forms ([0009 D3.7](0009-web-configuration.md#d37-proxy-remote-clients-general)) |
 | `GET` | `/account` | Session | Password change and sessions ([0009 D3.9](0009-web-configuration.md#d39-account)) |
-| `GET` | `/forwards`, `/forwards/new`, `/forwards/{name}` | Session | Forwards with their listeners' state, routes, open connections, and last 24 hours, and the forward editor ([0013 D14][d13-14]) |
+| `GET` | `/forwards`, `/forwards/new`, `/forwards/{name}` | Session | Forwards with their listeners' state, routes, open connections, and traffic over the preset `window`, and the forward editor, which returns to that window ([0013 D14][d13-14]) |
 | `GET` | `/rd-gateway` | Session | The RD Gateway's status, sessions, certificate, client setup, and settings ([0013 D14][d13-14]) |
 | `GET` | `/rd-gateway/certificate.pem` | Session | The RD Gateway's certificate as `cuttle rd-gateway export` writes it, saved as `cuttle-rd-gateway.crt` |
 | `GET` | `/rd-gateway/renew` | Session | The renewal's confirmation, for a browser without the script |
@@ -577,8 +585,12 @@ timeouts.
 | A10 | Headless Chrome with a throwaway profile and `--use-mock-keychain` logs in at `http://127.0.0.1:<port>/` and renders the overview. No window opens. | T2 at M2 close: `scripts/admin-check` runs `TestAdminChrome`, [0007 D7][d7-7] |
 | A11 | With rows of three forwards, one of them no longer in the running configuration, and a configured forward without rows: the overview's Forwards table lists the four with their connections, failures, bytes, and targets, "Not in the configuration" for the old name and zeros for the idle one, in the D9 order, and each name links to `/domains` with `forward=<name>` and the window. Without forwards and forward rows, and without statistics, the section is absent. | `TestAdminForwardTraffic` |
 | A12 | `/domains?forward=<name>` lists only that forward's hosts, says "Accepted by forward `<name>` only.", and links to the page without the filter; the select offers the configured forwards and a name that only the window's rows have; `forward=RDP`, `forward=-x`, and a name of 33 characters get `400` with the reason; without forwards, forward rows, and a requested name the select is absent. | `TestAdminForwardTraffic` |
-| A13 | The Forwards page shows each forward's own connections, bytes, and failures of the last 24 hours, so that two forwards to one target show their own numbers; a removed listener's row shows its name's totals while no entry of the file has that name; the row menu links to the forward's hosts; the toolbar says "Traffic: last 24 hours", or why it is unavailable. A rename's review says that statistics keep traffic by forward name, and a delete's review gives the forward's last 24 hours. | `TestAdminForwards` (amended) |
+| A13 | The Forwards page, without a window chosen, shows each forward's own connections, bytes, and failures of the last 24 hours, so that two forwards to one target show their own numbers; a removed listener's row shows its name's totals while no entry of the file has that name; the row menu links to the forward's hosts; the toolbar says "Traffic: last 24 hours" with the window's start (A15), or why it is unavailable. A rename's review says that statistics keep traffic by forward name, and a delete's review gives the forward's last 24 hours. | `TestAdminForwards` (amended) |
 | A14 | The overview with its Forwards table, the domains page with the Forward select, and the Forwards page pass the admin browser checks at 1280 and 390 px in light and dark appearance, with and without the script. With interfaces and forwards configured, the domains page keeps the From and To dates on one row ([OI-0006][oi] BJ-R2). | T2 `scripts/admin-check`: `TestAdminScreensRoute`, `TestAdminScreensRDGateway` (amended) |
+| A15 | With rows of one forward in the current hour, 3 hours, 3 days, and 20 days ago, `/forwards?window=` `1h`, `24h`, `7d`, and `30d` each show the totals of exactly the rows inside the window, and `/forwards` those of `24h`. The column header, the row label, the toolbar line with the window's start, and the row menu's item read as the table of [0013 D14][d13-window] says for each preset; only the preset in force has `aria-current`, and the presets link to `/forwards?window=<preset>`. The menu item links to `/domains?forward=<name>&window=<preset>`, and the rows of that page add up to the forward's figures. Under `30d`, two forwards to one target keep their own numbers, and a removed listener's row follows A13. | `TestAdminForwardsWindow` |
+| A16 | `/forwards?window=2h` gets `400` with `unknown window "2h"; use 1h, 24h, 7d, or 30d`, and lists the forwards with their listeners' state and open connections, without figures, hosts items, the traffic line, or a marked preset. `window=` shows the default. `/forwards?from=2026-11-01&to=2026-11-02` gets `200` with the 24-hour totals. Without forwards the page has no control; without statistics it says "Statistics unavailable" and has none; after a failed query it says "Statistics unavailable: the query failed" and keeps it. `/rules?window=7d` and `/upstreams?window=7d` still say "Traffic: last 24 hours". | `TestAdminForwardsWindow` |
+| A17 | From `/forwards?window=7d`: the links to the editor carry `window=7d`; adding, editing, and deleting a forward through review and apply each redirect to `/forwards?window=7d`; a draft refused with `422`, and a review refused with `409` for a changed file, keep that `return`; and the editor page's Cancel, breadcrumb, and Discard keep the window. From `/forwards` and `/forwards?window=24h`, the editor links have no query and the redirect goes to `/forwards`. `/forwards/<name>?window=2h` gets `200` and returns to `/forwards`. The navigation links to `/forwards` from every window. The delete's review gives the last 24 hours under `window=1h` and `window=30d`. | `TestAdminForwardsWindowReturn` |
+| A18 | In Chrome at 1280, 900, and 390 px, in light and dark appearance, choosing each preset changes the header or row label, the figures, and the menu item without sideways scrolling or console errors; at 390 px the traffic line of a forward with a five-digit connection count and failures is one line under `30d`, and no figure breaks inside. A forward edited through the dialog under `7d` returns to `7d`. Without the script the presets work as links. | T2 `scripts/admin-check`: `TestAdminScreensRDGateway` (amended) |
 
 TASK-0065 runs T0 and T1 for S8–S13 and A11–A13; T2
 `scripts/admin-check` for A14, because the overview gains a section and
@@ -590,6 +602,11 @@ mutation proof is added.
 
 TASK-0066 runs T0 and T1 for S15–S17 and P4 of 0006, with mutation
 proofs of S15 and P4, and T2 `scripts/admin-check` for the amended A14.
+
+TASK-0071 runs T0 and T1 for A15–A17 and the amended A13, and T2
+`scripts/admin-check` for A18. It changes no security or privacy
+behavior, so it needs no mutation proof, and it makes no performance
+claim: the page runs the overview's query over the same windows.
 
 ## Assumptions
 
@@ -666,6 +683,7 @@ TASK-0065, statistics per forward:
 [d13-12]: 0013-rd-gateway-relay.md#d12-configuration-validation-and-reload
 [d13-13]: 0013-rd-gateway-relay.md#d13-observability
 [d13-14]: 0013-rd-gateway-relay.md#d14-admin-ui
+[d13-window]: 0013-rd-gateway-relay.md#traffic-window-of-the-forwards-page
 [d13-ac]: 0013-rd-gateway-relay.md#acceptance-criteria
 [d13-changes]: 0013-rd-gateway-relay.md#changes-to-other-records
 [oi]: ../OPEN_ISSUES.md

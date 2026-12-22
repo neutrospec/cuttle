@@ -27,6 +27,13 @@ and a forward filter to the domains page, and
 [0005](0005-statistics-and-admin.md) holds the schema step and criteria
 S8–S14 and A11–A14.
 
+**Amended** — TASK-0071 (2026-12-23; the user asked for the window; the
+updated [prototype](0013-prototype.html) awaits the user's approval, and
+nothing is built before it) lets the traffic column of the Forwards page
+follow a window chosen on the page: D14
+[Traffic window of the Forwards page](#traffic-window-of-the-forwards-page),
+with criteria A15–A18 in [0005](0005-statistics-and-admin.md).
+
 ## Context
 
 Terms are defined in the [glossary](../GLOSSARY.md); this record adds
@@ -1068,9 +1075,10 @@ Gateway at least had the gateway name as its own host.
   runs with statistics `unavailable` until the database is removed, as
   for the step to version 2 above.
 
-The Forwards page shows each forward's own last 24 hours, the overview
-its totals over the window, and the domains page filters by forward
-(D14, [0005 D9][d5-9]).
+The Forwards page shows each forward's own traffic over the window
+chosen there, 24 hours by default, the overview its totals over the
+overview's window, and the domains page filters by forward (D14,
+[0005 D9][d5-9]).
 
 **`cuttle status`** ([0006 D4][d6-4]) gains:
 
@@ -1177,7 +1185,10 @@ behavior, this section holds, as for [0009][d9-2]'s prototype.
 TASK-0065 updates the edge instance's Forwards, Overview, and Domains
 screens in the same file for statistics per forward, and adds the
 forward `rdp-pc1`, a Remote Desktop port straight to a PC; the other
-screens are as approved.
+screens are as approved. TASK-0071 updates only the edge instance's
+Forwards screen, with the traffic window; the Domains screen that its
+row menu opens is as approved before and draws 24 hours for every
+window.
 
 - **Navigation** ([0009 D2][d9-2]): two Configuration pages after
   Interfaces, "Forwards" (`/forwards`) and "RD Gateway"
@@ -1202,24 +1213,25 @@ screens are as approved.
     listener's class, as Test a URL computes it, and the rule;
   - the open connections and their bytes, from the status's tunnels of
     kind `forward`;
-  - "Last 24 hours": the forward's own connections and bytes, and its
-    failures when it has any, from the totals per forward (D13,
-    TASK-0065), so that two forwards to one target show their own
-    numbers. The toolbar says "Traffic: last 24 hours", as the Rules and
-    Upstreams pages do, or why statistics are unavailable. Every row
-    shows the totals of its name, zeros for a name without rows; a
-    removed listener's row shows them only while no entry of the file
-    has that name, so that one name's totals never show twice.
+  - the traffic over the window chosen on the page, "Last 24 hours" by
+    default ([below](#traffic-window-of-the-forwards-page), TASK-0071):
+    the forward's own connections and bytes, and its failures when it
+    has any, from the totals per forward (D13, TASK-0065), so that two
+    forwards to one target show their own numbers. Every row shows the
+    totals of its name, zeros for a name without rows; a removed
+    listener's row shows them only while no entry of the file has that
+    name, so that one name's totals never show twice.
 
   The row menu has Edit, "Test the target", "Hosts in the last 24
-  hours" while statistics are on, which opens the domain table filtered
-  by the forward, and Delete…. As for rules, the review of a rename
-  says "Statistics keep traffic by forward name, so forward `<new>`
-  shows no traffic until connections reach it under its new name.", and
-  the review of a delete starts with a sentence such as "This forward
-  accepted 14 connections (2.0 GiB) in the last 24 hours." The phone
-  layout shows the figures in one line, as it shows a rule's. A line under
-  the list repeats D15's advice. The editor, a dialog over the list, has
+  hours", or in the window chosen, while statistics are on, which opens
+  the domain table filtered by the forward over the same window, and
+  Delete…. As for rules, the review of a rename says "Statistics keep
+  traffic by forward name, so forward `<new>` shows no traffic until
+  connections reach it under its new name.", and the review of a delete
+  starts with a sentence such as "This forward accepted 14 connections
+  (2.0 GiB) in the last 24 hours.", whatever the window. The phone layout
+  shows the figures in one line, as it shows a rule's. A line under the
+  list repeats D15's advice. The editor, a dialog over the list, has
   Name, Listen (Restart), Target, and Note. Under its title it says
   "Each connection to this address goes to the target, routed by the
   rules as a CONNECT to it. Clients must trust the target, not cuttle."
@@ -1376,6 +1388,97 @@ another; none changes a contract of another record:
   in the file; it serves until a reload removes it."
 - **Read-only state.** The running configuration's model holds its
   forwards and `[rd_gateway]`, with the target ports in force as a list.
+
+#### Traffic window of the Forwards page
+
+TASK-0071, for issue #2, which asks for a forward's usage beyond 24
+hours: a forward used once a week, for example, usually shows zeros over
+the last 24. The window changes the traffic column and the menu item
+that opens its hosts; the listeners, routes, and open connections are as
+of now.
+
+- **Control.** The presets control of the overview and the domains
+  page, `1h`, `24h`, `7d`, and `30d`, with the same template and styles.
+  It stands at the end of the toolbar, directly above the column it
+  sets. On those two pages the window governs the whole page, so the
+  control is in the page's head; in this head it would claim the
+  listener states too. The presets are links, so they work without the
+  script. Without forwards the page has no toolbar and no control.
+- **Wording.** The window's name shows in four places:
+
+  | `window` | Column header and row label | Toolbar line, before the control | Row menu |
+  | --- | --- | --- | --- |
+  | `1h` | Last hour | Traffic: last hour, since 2026-12-01 10:00 | Hosts in the last hour |
+  | `24h` | Last 24 hours | Traffic: last 24 hours, since 2026-11-30 11:00 | Hosts in the last 24 hours |
+  | `7d` | Last 7 days | Traffic: last 7 days, since 2026-11-24 11:00 | Hosts in the last 7 days |
+  | `30d` | Last 30 days | Traffic: last 30 days, since 2026-11-01 11:00 | Hosts in the last 30 days |
+
+  The toolbar line gives the window's start in local time, as the
+  overview writes it. A preset covers whole hours, the current one
+  included ([0005 D9][d5-9]), so at 10:05 "Last hour" starts at 10:00;
+  without the start its low numbers would mislead. The names have one
+  source with the overview's sentence ("In the last 7 days, …"). As on
+  the overview, a preset longer than `stats.retention_days` counts what
+  retention kept.
+- **Parameter.** `GET /forwards?window=<preset>`. Missing or empty
+  means `24h`. Any other value gets `400` with `unknown window "2h"; use
+  1h, 24h, 7d, or 30d` as the page's first banner, as on the overview.
+  The list still shows, without traffic: the column header reads
+  "Traffic", no preset is marked, and the traffic line and the hosts
+  items are absent. The page reads no date range: `from` and `to` are
+  ignored like any parameter it does not know. The user asked for the
+  presets, and the row menu leads to the domains page, which has the
+  date fields and keeps the forward filter.
+- **Statistics unavailable.** Without statistics the toolbar line says
+  "Statistics unavailable" and the control is absent. After a failed
+  query it says "Statistics unavailable: the query failed" and the
+  control stays, so that the operator can choose a shorter window.
+- **Links out.** "Hosts in the …" opens
+  `/domains?forward=<name>&window=<preset>`, the default window
+  included, so that the domain table covers the hours the row counted.
+- **Edits keep the window.** The window lives in the page's address
+  only, without a cookie, session value, or browser storage. A window
+  other than the default travels through an edit: "Add forward", a
+  forward's name, and Edit link to `/forwards/new?window=7d` or
+  `/forwards/<name>?window=7d`, and the forms of the editor and of
+  Delete… have the `return` value `/forwards?window=7d`, which the
+  pipeline of [0009 D7][d9-7] already accepts and carries through a
+  check, a refused draft, the review, a conflict, and the apply. The
+  editor page's Cancel, "Back to forwards", and breadcrumb lead to the
+  form's `return`, and its Discard reloads the editor with the window.
+  With the default window these addresses have no query, as before. The
+  editor shows no traffic, so it treats any other value of `window` as
+  absent instead of refusing it.
+- **Links in open the default.** The navigation, the overview's
+  configuration summary, Live, the restart and reload banners, and the
+  RD Gateway page link to `/forwards`. They lead to configuration, not
+  to a traffic figure, and the navigation carries no window to the
+  overview or the domains page either.
+- **The delete's review stays at 24 hours.** Its sentence answers
+  whether the forward is in use now, just before the operator removes
+  it, and a rule's delete asks the same over the same 24 hours. The
+  window is a choice of view: under `1h` the sentence would understate
+  a forward used this morning, and one edit's review would read
+  differently depending on the page it started from.
+- **Rows do not depend on the window.** The page lists the file's
+  entries and the running listeners. A name that only the window's rows
+  have, such as a forward renamed last week, is in the overview's
+  Forwards table over the same window.
+- **Layout.** Below 1100 px, where the column header is hidden, the
+  figures carry the row label, and the line breaks only between
+  figures. On a phone the line spans the row's full width, so that
+  "Last 30 days: 27,102 conn 51.3 GiB 38 failed" fits in one line at
+  390 px. The toolbar line and the control wrap as one group.
+- **Other pages.** Rules, Upstreams, and Interfaces, and the rule
+  editor, keep the 24-hour preset of [0009 D9][d9-9]; the user asked for
+  the window on the Forwards page only.
+
+For the implementer: the totals come from the existing
+`stats.ForwardTotals` with the window of `stats.PresetWindow`, one query
+per load under the page's query timeout, as for the overview. The
+overview's `window` function also reads `from` and `to`, so the page
+needs its preset part alone. The delete's review keeps its own 24-hour
+query. Schema, configuration keys, and control API do not change.
 
 ### D15. Security and privacy
 
@@ -1966,6 +2069,9 @@ T2 `scripts/admin-check`, and T3 for the migration's time). They amend
 `TestRDGatewayChain` and `TestRDGatewayHandoff` (S12) and
 `TestAdminForwards` (A13); RU1–RU5 otherwise stand.
 
+Traffic window of the Forwards page (TASK-0071, D14): the criteria are
+[0005 A15–A18][d5-ac], T0, T1, and T2 `scripts/admin-check`.
+
 With the user:
 
 | ID | Criterion | Check |
@@ -2234,6 +2340,23 @@ change that lands it; 0005 and this record are amended with the design:
   decision of 0011, so by itself it does not call for the outside
   tester under 0011 D15.
 
+TASK-0071, the traffic window of the Forwards page, applied by the
+implementer in the change that lands it; 0005 and this record are
+amended with the design:
+
+- **0009:** D3.2 (the Forwards page's link to the domains page names and
+  carries the window), D3.14 (the forward's own traffic over the page's
+  window, 24 hours by default), and D9 (the `ForwardTotals` row, and the
+  Forwards page as the exception to the 24-hour preset of the
+  configuration pages, its delete review excepted).
+- **RD_GATEWAY:** the Statistics section and the page list of "The admin
+  UI": the Forwards page shows each forward's traffic over the last
+  hour, 24 hours, 7 days, or 30 days.
+- **CHANGELOG** `[Unreleased]`, under Added: the Forwards page's window,
+  with the row menu's hosts link and the return after an edit.
+- **README, GLOSSARY, and WINDOWS_CHECKLIST:** unchanged. No
+  `_windows.go` file, `internal/sysx`, or decision of 0011 changes.
+
 ## Follow-ups
 
 Out of scope; the orchestrator decides whether to record them in
@@ -2392,6 +2515,12 @@ Revised on 2026-12-02:
   same. The two-connection form stays for clients that do not ask for
   the upgrade (D5, WS1–WS9).
 
+Given on 2026-12-23, for TASK-0071:
+
+- The traffic column of the Forwards page follows a window chosen on
+  the page: the presets `1h`, `24h`, `7d`, and `30d`, with `24h` by
+  default (D14).
+
 ## Consequences
 
 - Remote Desktop reaches the user's Windows PCs through the chain with
@@ -2500,6 +2629,22 @@ Revised on 2026-12-02:
 - **Logging the client's user name.** It is personal data that the
   decision log never holds; the client address and the session id are
   enough to follow a session (D15).
+
+TASK-0071, the traffic window of the Forwards page:
+
+- **The control in the page's head**, where the overview and the domains
+  page have it. It would sit beside "Add forward" and read as the window
+  of the whole page, listener states included.
+- **A date range as well.** It needs two date fields and their errors on
+  a configuration page, for a question that the domains page answers
+  with the forward filter kept.
+- **Remembering the window** in the session or the browser. A page would
+  then show different numbers at one address, and no other page
+  remembers its window.
+- **Leaving the page at 24 hours** and pointing to the overview, whose
+  Forwards table follows the window. It answers the question in another
+  place than the one where the operator looks at a forward; the user
+  chose the window on the page.
 
 [kb5135557]: https://support.microsoft.com/en-us/help/5135557
 [rfc6455-41]: https://www.rfc-editor.org/rfc/rfc6455#section-4.1

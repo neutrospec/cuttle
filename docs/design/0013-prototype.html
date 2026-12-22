@@ -1067,8 +1067,11 @@ td.rules a { text-decoration-color: var(--line-strong); }
 .ent.removed { background: var(--surface-2); }
 .ent.removed .e-name, .ent.removed code { color: var(--ink-2); text-decoration: line-through; text-decoration-color: var(--line-strong); }
 .open-n { font-weight: 500; }
-/* A forward's last 24 hours: connections, bytes, and failures when it has
-   any (TASK-0065). */
+/* The traffic window: its line and the presets stay together, at the end
+   of the toolbar, above the column they set (TASK-0071). */
+.toolbar .t-window { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-left: auto; }
+/* A forward's traffic in the window: connections, bytes, and failures when
+   it has any (TASK-0065). */
 .fwd .r-traffic div:nth-child(2) { color: var(--muted); }
 .fwd .r-traffic div.r-fail { color: var(--warn); }
 .toolbar .meta abbr { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
@@ -1140,11 +1143,18 @@ dialog.confirm { width: min(560px, calc(100% - 32px)); }
 
 @media (max-width: 1099px) {
   .ent.fwd, .ent-head.fwd { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr) 32px; }
+  /* Without the column's header the figures carry the window's label, and
+     the line breaks between figures, never inside one (TASK-0071). */
+  .fwd .ph-lab { display: inline; }
+  .ent.fwd .r-traffic { flex-wrap: wrap; gap: 2px 12px; }
+  .ent.fwd .r-traffic div { white-space: nowrap; }
   .cert-grid { grid-template-columns: minmax(0, 1fr); }
   .cert-grid > div + div { border-left: 0; border-top: 1px solid var(--line); padding-top: 12px; }
 }
 @media (max-width: 759px) {
   .ent.fwd, .ent-head.fwd { grid-template-columns: minmax(0, 1fr) 32px; }
+  .ent.fwd .r-traffic { grid-column: 1 / 3; }
+  .toolbar .t-window { margin-left: 0; }
   .rd-status { padding: 16px; }
   .codebox pre.code { padding-right: 12px; padding-top: 40px; }
 }
@@ -1200,8 +1210,9 @@ dialog.confirm { width: min(560px, calc(100% - 32px)); }
 </svg>
 
 <div class="proto" role="region" aria-label="Prototype controls">
-  <strong>Prototype of design 0013 D14, updated by TASK-0065.</strong>
+  <strong>Prototype of design 0013 D14, updated by TASK-0071.</strong>
   <span>Not part of the product. Names and addresses are placeholders.</span>
+  <span class="proto-new"><b>TASK-0071</b>, the traffic window of the Forwards page, on the edge instance: <a href="?inst=edge#forwards?window=1h">1h</a> · <a href="?inst=edge#forwards">24h, the default</a> · <a href="?inst=edge#forwards?window=7d">7d</a> · <a href="?inst=edge#forwards?window=30d">30d</a>. The Domains screen that a row menu opens is as approved before and always draws 24h.</span>
   <span class="proto-new"><b>TASK-0065</b>, statistics per forward, on the edge instance: <a href="?inst=edge#forwards">Forwards</a> · <a href="?inst=edge#overview">Overview</a> · <a href="?inst=edge#domains?forward=rdp-pc1">Domains by forward</a></span>
   <label>Instance
     <select id="proto-inst">
@@ -1346,6 +1357,37 @@ const FWD24 = {
 };
 const fwdNames = () => (protoState === "empty" ? [] : Object.keys(FWD24[inst]));
 const fwd24 = (name) => (protoState === "empty" ? null : FWD24[inst][name]) || [0, 0, 0, 0];
+// The windows of the Forwards page (TASK-0071): each preset's label and the
+// whole hour it starts at, for a "now" of 2026-12-01 10:14; and the edge's
+// totals over each preset, with the figures in the order of FWD24.
+const FWD_WINDOWS = {
+  "1h": ["Last hour", "2026-12-01 10:00"],
+  "24h": ["Last 24 hours", "2026-11-30 11:00"],
+  "7d": ["Last 7 days", "2026-11-24 11:00"],
+  "30d": ["Last 30 days", "2026-11-01 11:00"],
+};
+const FWD_TOTALS = {
+  "1h": {
+    "rdp-pc1": [1, 0, 2202010, 141557760],
+    rdg: [46, 0, 2097152, 88080384],
+    "rdg-lan": [9, 0, 314573, 16777216],
+  },
+  "24h": FWD24.edge,
+  "7d": {
+    "rdp-pc1": [71, 3, 513802240, 10522669056],
+    rdg: [6388, 9, 284164096, 12563865600],
+    "rdg-lan": [1204, 2, 39845888, 2254857830],
+    "ssh-build": [212, 0, 5872026, 67108864],
+  },
+  "30d": {
+    "rdp-pc1": [296, 11, 2097152000, 43486543872],
+    rdg: [27102, 38, 1205862400, 53902049280],
+    "rdg-lan": [5021, 6, 167772160, 9556302234],
+    "rdg-lab": [12, 0, 393216, 18874368],
+    "ssh-build": [874, 1, 24117248, 281018368],
+  },
+};
+const fwdTotal = (name, win) => (inst === "edge" && protoState !== "empty" && FWD_TOTALS[win][name]) || [0, 0, 0, 0];
 const CERT_OK = {
   sha256: "3f9a1c07b2e44d8f6a10c3e9d27b5f8814ac06e3b9d1f2a47c58e0b6d3a91f27",
   names: ["rdg.internal.example"], notBefore: "2026-11-30", notAfter: "2029-03-04", days: 824, created: "2026-12-01 at 00:00",
@@ -2074,15 +2116,21 @@ function routeCell(m, f) {
   const where = d.index && d.rule !== "remote-direct" ? `rule <a class="name-code" href="#rule/${encodeURIComponent(d.rule)}">${esc(d.rule)}</a> (#${d.index})` : `<span class="name-code">${esc(d.rule)}</span>`;
   return { d, html: `${routeBadge(d.action)}<span class="via">${where}, for ${cls} clients</span>${d.action === "block" ? `<span class="wrn">Every connection is closed.</span>` : ""}` };
 }
-function screenForwards() {
+// The window comes from the page's address, as in the product, 24h without
+// one. The product answers another value with 400, which is not drawn here.
+function screenForwards(query) {
   const m = M();
+  const asked = new URLSearchParams(query || "").get("window");
+  const win = Object.hasOwn(FWD_WINDOWS, asked) ? asked : "24h";
+  const [wLabel, wSince] = FWD_WINDOWS[win];
+  const wText = wLabel.toLowerCase();
   const rows = forwardRows(m);
   const add = readOnly() ? "" : `<button class="btn primary" type="button" data-add-forward>${icon("plus")}Add forward</button>`;
   const head = pageHead("Forwards", `TCP ports on ${thisMachine()} whose every connection goes to a fixed target, routed by the rules as a <code>CONNECT</code> to it.`, add);
   if (!rows.length) return head + `<div class="empty"><h3>No forwards</h3><p>Add one to pass a TCP port, such as an RD Gateway's, through the chain.</p>${add}</div>`;
   const open = rows.reduce((s, r) => s + (r.status ? r.status.active : 0), 0);
-  return head + `<div class="toolbar"><span class="meta">${plural(m.forwards.length, "forward")}, ${plural(open, "open connection")}</span><span class="meta">Traffic: last 24 hours</span></div>
-    <div class="panel"><div class="ent-head fwd" aria-hidden="true"><span>Forward</span><span>Listener</span><span>Target and route</span><span>Open now</span><span>Last 24 hours</span><span></span></div>
+  return head + `<div class="toolbar"><span class="meta">${plural(m.forwards.length, "forward")}, ${plural(open, "open connection")}</span><div class="t-window"><span class="meta">Traffic: ${wText}, since ${wSince}</span><nav class="seg sm" aria-label="Window">${Object.keys(FWD_WINDOWS).map((w) => `<a href="#forwards?window=${w}"${w === win ? ' aria-current="true"' : ""}>${w}</a>`).join("")}</nav></div></div>
+    <div class="panel"><div class="ent-head fwd" aria-hidden="true"><span>Forward</span><span>Listener</span><span>Target and route</span><span>Open now</span><span>${wLabel}</span><span></span></div>
     <ul class="ents" aria-label="Forwards">${rows.map((row, i) => {
       const f = row.f, s = row.status, cls = classOf(f.listen);
       const rc = routeCell(m, f);
@@ -2093,17 +2141,17 @@ function screenForwards() {
       else st = `<span class="state bound">Bound since ${s.since}</span>`;
       // A removed listener's row shows its name's totals only while no
       // entry of the file has that name.
-      const t24 = row.removed && m.forwards.some((x) => x.name === f.name) ? null : fwd24(f.name);
+      const t = row.removed && m.forwards.some((x) => x.name === f.name) ? null : fwdTotal(f.name, win);
       return `<li class="ent fwd${row.removed ? " removed" : ""}">
         <div class="e-col">${row.removed ? `<span class="e-name">${esc(f.name)}</span>` : `<a class="e-name" href="#" data-edit-forward="${esc(f.name)}">${esc(f.name)}</a>`}${f.note && !row.removed ? `<span class="e-note">${esc(f.note)}</span>` : ""}</div>
         <div class="e-col"><span class="lst"><code>${esc(f.listen)}</code></span>${st}<span class="hint">${cls === "local" ? `Clients on ${thisMachine()}` : "Remote clients that proxy.remote.sources allows"}</span></div>
         <div class="e-col"><code>${esc(f.target)}</code>${row.removed ? "" : rc.html}</div>
         <div class="e-col e-use">${s && s.active ? `<span class="open-n">${plural(s.active, "connection")}</span><span class="hint">${fmtBytes(s.up)} up, ${fmtBytes(s.down)} down</span>` : `<span class="muted">None open</span>`}</div>
-        <div class="r-traffic">${t24 ? `<div><span class="ph-lab">Last 24 hours: </span><b>${fmtNum(t24[0])}</b> conn</div><div>${fmtBytes(t24[2] + t24[3])}</div>${t24[1] ? `<div class="r-fail">${fmtNum(t24[1])} failed</div>` : ""}` : ""}</div>
+        <div class="r-traffic">${t ? `<div><span class="ph-lab">${wLabel}: </span><b>${fmtNum(t[0])}</b> conn</div><div>${fmtBytes(t[2] + t[3])}</div>${t[1] ? `<div class="r-fail">${fmtNum(t[1])} failed</div>` : ""}` : ""}</div>
         ${row.removed ? `<span class="r-menu"></span>` : `<details class="r-menu menu-details"><summary class="btn quiet icon-btn" aria-label="Actions for forward ${esc(f.name)}">${icon("more")}</summary><div class="menu" role="menu">
           <button type="button" role="menuitem" data-edit-forward="${esc(f.name)}">${icon("edit")}${readOnly() ? "View" : "Edit"}</button>
           <a role="menuitem" href="#rules" data-test-forward="${esc(f.name)}">${icon("search")}Test the target</a>
-          <a role="menuitem" href="#domains?forward=${encodeURIComponent(f.name)}">${icon("domains")}Hosts in the last 24 hours</a>
+          <a role="menuitem" href="#domains?forward=${encodeURIComponent(f.name)}&window=${win}">${icon("domains")}Hosts in the ${wText}</a>
           ${readOnly() ? "" : `<hr><button type="button" role="menuitem" class="danger" data-del-forward="${esc(f.name)}">${icon("trash")}Delete…</button>`}</div></details>`}
       </li>`;
     }).join("")}</ul></div>
@@ -2447,7 +2495,7 @@ function route() {
   else if (path === "rules") { if (query === "channel") testState = { input: "pc1.internal.example:3389", source: "remote", channel: true }; html = screenRules(); after = afterRules; }
   else if (parts[0] === "rule") { html = screenRuleEdit(parts.slice(1).join("/")); after = () => afterRuleEdit(parts.slice(1).join("/")); navId = "rules"; }
   else if (path === "rule-new") { html = screenRuleEdit(null, query); after = () => afterRuleEdit(null); navId = "rules"; }
-  else if (path === "forwards") { html = screenForwards(); after = afterForwards; }
+  else if (path === "forwards") { html = screenForwards(query); after = afterForwards; }
   else if (parts[0] === "rd-gateway") { html = screenRD(parts[1]); after = () => afterRD(parts[1]); }
   else if (path === "upstreams") html = screenPlaceholder("Upstreams", "Proxies that carry the requests of <code>upstream:&lt;name&gt;</code> routes.", "The upstreams page of design 0009 D3.5. A forward's or a channel's upstream route uses it as a CONNECT does.");
   else if (path === "interfaces") html = screenPlaceholder("Interfaces", "Interface definitions and the interfaces detected on this Mac.", "Forwards and channels follow the interface plans of their routes, as tunnels do.");
