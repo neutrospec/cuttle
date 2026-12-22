@@ -41,8 +41,28 @@ A closed task becomes one line under Closed:
 
 ## Active
 
-None. The outside tester's Part A (M5) and the `mstsc` check RD2
-(M6) are tracked in the [roadmap](ROADMAP.md).
+The outside tester's Part A (M5) and the `mstsc` check RD2 (M6) are
+tracked in the [roadmap](ROADMAP.md).
+
+### TASK-0071 — Forwards page traffic over a chosen window
+
+- Milestone: none (issue #2)
+- Status: design
+- Iteration: 1/3
+- Workers: designer, branch from `main`; then implementer
+- Base: `8046d31` (`Close TASK-0070`) with this entry
+- Candidate: none
+- Evidence: none yet
+- Findings: none
+- Context: issue #2 asks to see forward usage on the overview or for
+  more than 24 hours on the Forwards page. 0.6.0's overview Forwards
+  table already follows the window; the reply, approved by the user,
+  points there and asks for the version. On 2026-12-23 the user also
+  chose to let the Forwards page's "Last 24 hours" column follow a
+  window chosen on the page, presets 1h, 24h, 7d, and 30d, with a
+  prototype approved before it is built
+- Next action: designer — amend design 0013 D14 and update the edge
+  Forwards screen of `docs/design/0013-prototype.html`
 
 ## Closed
 
