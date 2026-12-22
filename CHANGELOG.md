@@ -4,6 +4,18 @@ Notable changes to cuttle. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- The Forwards page shows each forward's traffic over the last hour, 24
+  hours, 7 days, or 30 days, chosen above the list, with 24 hours by
+  default as before
+  ([design 0013 D14](docs/design/0013-rd-gateway-relay.md#traffic-window-of-the-forwards-page)).
+  The row menu opens the forward's hosts over the same window, and
+  adding, editing, or deleting a forward returns to it. A delete's
+  review still gives the last 24 hours.
+
 ## [0.6.0] - 2026-12-15
 
 Statistics per forward: traffic through a forward, such as Remote

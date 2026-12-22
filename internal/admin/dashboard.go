@@ -172,28 +172,34 @@ func (s *Server) retentionDays() int {
 }
 
 // window reads the window of a request: from and to as local dates, or
-// window as a preset, 24h by default (design 0005 D9). The view holds the
-// preset links even when the request's window is invalid.
+// window as a preset (design 0005 D9). The view holds the preset links
+// even when the request's window is invalid.
 func (s *Server) window(r *http.Request, path string, keep url.Values) (windowView, error) {
-	now := s.now()
 	q := r.URL.Query()
-	var w stats.Window
-	var err error
 	from, to := q.Get("from"), q.Get("to")
-	switch {
-	case from != "" || to != "":
-		if from == "" || to == "" {
-			err = fmt.Errorf("a date range needs both from and to")
-			break
-		}
-		w, err = stats.DateWindow(from, to, now, s.loc, s.retentionDays())
-	default:
-		preset := q.Get("window")
-		if preset == "" {
-			preset = stats.DefaultPreset
-		}
-		w, err = stats.PresetWindow(preset, now)
+	if from == "" && to == "" {
+		return s.presetWindow(q.Get("window"), path, keep)
 	}
+	if from == "" || to == "" {
+		return s.windowView(stats.Window{}, fmt.Errorf("a date range needs both from and to"), path, keep)
+	}
+	w, err := stats.DateWindow(from, to, s.now(), s.loc, s.retentionDays())
+	return s.windowView(w, err, path, keep)
+}
+
+// presetWindow is window for a preset alone, 24h when it is empty; the
+// Forwards page takes no date range (design 0013 D14).
+func (s *Server) presetWindow(preset, path string, keep url.Values) (windowView, error) {
+	if preset == "" {
+		preset = stats.DefaultPreset
+	}
+	w, err := stats.PresetWindow(preset, s.now())
+	return s.windowView(w, err, path, keep)
+}
+
+// windowView describes w, or the refused window that err is about, with
+// the presets as links to path that keep the values keep.
+func (s *Server) windowView(w stats.Window, err error, path string, keep url.Values) (windowView, error) {
 	v := windowView{Query: url.Values{}}
 	for _, p := range stats.Presets {
 		lq := url.Values{}

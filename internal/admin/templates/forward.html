@@ -1,12 +1,13 @@
 {{/* forward is the forward editor of design 0013 D14 as a page, without
    the script; with it, the Forwards page loads the forward-editor block
-   into its dialog. Its Data is a formPage with the forward.save form and
-   a forwardEditView. */}}
+   into its dialog. Its links back lead to the form's return path, the
+   list with the window that the edit started from (TASK-0071). Its Data
+   is a formPage with the forward.save form and a forwardEditView. */}}
 {{define "content"}}{{$f := .Data.Form}}{{with .Data.View}}{{if .Missing}}
-<header class="page-head"><div><p class="crumbs"><a href="/forwards">Forwards</a> /</p><h1>Forward not found</h1>
+<header class="page-head"><div><p class="crumbs"><a href="{{.Back}}">Forwards</a> /</p><h1>Forward not found</h1>
 <p class="lead">There is no forward named <code>{{.Missing}}</code>. It may have been renamed or deleted.</p></div></header>
-<a class="btn" href="/forwards">Back to forwards</a>
-{{else}}<header class="page-head"><div><p class="crumbs"><a href="/forwards">Forwards</a> /</p>
+<a class="btn" href="{{.Back}}">Back to forwards</a>
+{{else}}<header class="page-head"><div><p class="crumbs"><a href="{{.Back}}">Forwards</a> /</p>
 <h1>{{if .New}}Add forward{{else}}Edit forward <span class="name-code">{{$f.Target}}</span>{{end}}</h1>
 <p class="lead">Each connection to this address goes to the target, routed by the rules as a CONNECT to it. Clients must trust the target, not cuttle.</p></div></header>
 <div class="panel up-page">{{template "forward-editor" $}}</div>
@@ -16,7 +17,7 @@
    the route that the draft gets now and the advice of design 0013 D15,
    and Note. */}}
 {{define "forward-editor"}}{{$f := .Data.Form}}{{with .Data.View}}<div class="up-editor" data-block="forward-editor">
-<form id="forward-form" method="post" action="/config/draft" class="upstream-form forward-form" novalidate{{if not .ReadOnly}} data-fwd-live{{end}}{{if and (not .ReadOnly) (not .Fragment)}} data-guard="{{if .New}}Unsaved new forward{{else}}Unsaved changes to forward {{$f.Target}}{{end}}" data-guard-discard="{{if .New}}/forwards/new{{else}}/forwards/{{$f.Target}}{{end}}"{{end}}>
+<form id="forward-form" method="post" action="/config/draft" class="upstream-form forward-form" novalidate{{if not .ReadOnly}} data-fwd-live{{end}}{{if and (not .ReadOnly) (not .Fragment)}} data-guard="{{if .New}}Unsaved new forward{{else}}Unsaved changes to forward {{$f.Target}}{{end}}" data-guard-discard="{{.Discard}}"{{end}}>
 {{if not .ReadOnly}}<button type="submit" class="sr default-btn" name="intent" value="review" data-fragment="review" data-alt="forward-issues" tabindex="-1" aria-hidden="true">Review changes</button>
 {{end}}<input type="hidden" name="csrf" value="{{$.Token}}">
 {{range $f.Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
@@ -37,7 +38,7 @@
 {{end}}</fieldset>
 </div>
 <div class="dlg-foot">{{if not .ReadOnly}}<button class="btn primary" type="submit" name="intent" value="review" data-primary data-fragment="review" data-alt="forward-issues">Review changes</button>
-{{end}}<a class="btn" href="/forwards" data-close>{{if .ReadOnly}}Back to forwards{{else}}Cancel{{end}}</a>
+{{end}}<a class="btn" href="{{.Back}}" data-close>{{if .ReadOnly}}Back to forwards{{else}}Cancel{{end}}</a>
 <span class="spacer"></span>
 {{if .Delete}}<button class="btn danger" type="submit" form="forward-delete" name="intent" value="review" data-fragment="review">{{template "icon" "trash"}}Delete forward</button>
 {{end}}</div>

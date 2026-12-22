@@ -258,8 +258,10 @@ bytes, the first sentence says "no traffic went out" (OI-0006 AD-R1).
   forwards in file order, the names that only the window's rows have,
   and a requested name that neither has. When it is set, the page says
   "Accepted by forward `<name>` only." with a link that drops it, as for
-  a rule. The Forwards page's "Hosts in the last 24 hours" and the
-  overview's Forwards table link here.
+  a rule. The overview's Forwards table links here over its window, and
+  so does the row menu of the Forwards page, whose item names the window
+  chosen on that page, such as "Hosts in the last 7 days" (TASK-0071,
+  [0013 D14][d13-window]).
 
 #### D3.3 Rules
 
@@ -619,13 +621,14 @@ to.
 [Design 0013 D14][d13-14] specifies both pages, which TASK-0054 built
 after the user approved their prototype: the Forwards list with each
 listener's state, the route that the rules give its target for the
-listener's class, the open connections, and the forward's own last 24
-hours, by its name (TASK-0065; before it, the target host's);
-the forward editor, a dialog over the list as the upstream editor is,
-with the route that the draft gets as its live check and the advice of
-0013 D15 under Target; and the RD Gateway page with its status,
-sessions, certificate, client setup, and settings. The decisions that
-the build made where D14 left them open are listed there.
+listener's class, the open connections, and the forward's own traffic,
+by its name (TASK-0065; before it, the target host's), over the window
+chosen on the page, 24 hours by default (TASK-0071,
+[0013 D14][d13-window]); the forward editor, a dialog over the list as
+the upstream editor is, with the route that the draft gets as its live
+check and the advice of 0013 D15 under Target; and the RD Gateway page
+with its status, sessions, certificate, client setup, and settings. The
+decisions that the build made where D14 left them open are listed there.
 
 ### D4. Field catalogue
 
@@ -1115,16 +1118,19 @@ Both inputs are at most 256 KiB, so the cost is bounded.
 | Requests and bytes per rule, last 24 hours | New `stats.RuleTotals(ctx, f)`: `host_hour` grouped by `rule` |
 | Requests and bytes per upstream and interface | `RouteTotals` and `InterfaceTotals` |
 | Top hosts of a rule | `Domains` with the new `Filter.Rule` |
-| Connections, failures, and bytes per forward, last 24 hours or the overview's window | `stats.ForwardTotals(ctx, f)`: `host_hour` grouped by `forward` (TASK-0065, [0005 D9][d5-9]) |
+| Connections, failures, and bytes per forward, over the window of the Forwards page or the overview, or the last 24 hours in a delete's review | `stats.ForwardTotals(ctx, f)`: `host_hour` grouped by `forward` (TASK-0065, [0005 D9][d5-9]) |
 | Hosts of a forward | `Domains` with `Filter.Forward` |
 
 Configuration pages use the 24-hour preset and link to `/domains` with
-the matching filter. Statistics are keyed by rule name, so a renamed rule
-shows no traffic until it is used under its new name; the rename review
-says so. Forwards keep traffic by name as rules do: a renamed forward
-shows no traffic until connections reach it under its new name, its
-rename review says so, and its delete review gives its last 24 hours.
-Without statistics the hints are left out (D3.13).
+the matching filter. The Forwards page is the exception: its traffic and
+its link follow the preset chosen on the page, 24 hours by default
+(TASK-0071, [0013 D14][d13-window]). Statistics are keyed by rule name,
+so a renamed rule shows no traffic until it is used under its new name;
+the rename review says so. Forwards keep traffic by name as rules do: a
+renamed forward shows no traffic until connections reach it under its
+new name, its rename review says so, and its delete review gives its
+last 24 hours, whatever window the page shows. Without statistics the
+hints are left out (D3.13).
 
 ### D10. JavaScript
 
@@ -1494,6 +1500,7 @@ producer of that stage, so each record matches the code it describes.
 [d12-14]: 0012-private-route-failover-and-rechecks.md#d14-windows
 [d13-12]: 0013-rd-gateway-relay.md#d12-configuration-validation-and-reload
 [d13-14]: 0013-rd-gateway-relay.md#d14-admin-ui
+[d13-window]: 0013-rd-gateway-relay.md#traffic-window-of-the-forwards-page
 [rm-m4]: ../ROADMAP.md#m4--full-configuration-in-the-web-admin
 [d2-6]: 0002-proxy-core-and-routing.md#d6-responses-generated-by-cuttle
 [d3-1]: 0003-upstream-chaining-and-exposure.md#d1-upstreams-and-disclosure-modes

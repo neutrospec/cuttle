@@ -1030,8 +1030,11 @@ td.rules a { text-decoration-color: var(--line-strong); }
 .ent.removed { background: var(--surface-2); }
 .ent.removed .e-name, .ent.removed code { color: var(--ink-2); text-decoration: line-through; text-decoration-color: var(--line-strong); }
 .open-n { font-weight: 500; }
-/* A forward's last 24 hours: connections, bytes, and failures when it has
-   any (TASK-0065). */
+/* The traffic window: its line and the presets stay together, at the end
+   of the toolbar, above the column they set (TASK-0071). */
+.toolbar .t-window { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-left: auto; }
+/* A forward's traffic in the window: connections, bytes, and failures when
+   it has any (TASK-0065). */
 .fwd .r-traffic div:nth-child(2) { color: var(--muted); }
 .fwd .r-traffic div.r-fail { color: var(--warn); }
 .fwd-advice { margin-top: 12px; }
@@ -1115,6 +1118,11 @@ dialog.confirm { width: min(560px, calc(100% - 32px)); }
   .ent.fwd, .ent-head.fwd { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr) 32px; }
   .ent.fwd .e-use, .ent.fwd .r-traffic { grid-column: 1 / 4; }
   .ent-head.fwd span:nth-child(4), .ent-head.fwd span:nth-child(5) { display: none; }
+  /* Without the column's header the figures carry the window's label, and
+     the line breaks between figures, never inside one (TASK-0071). */
+  .fwd .ph-lab { display: inline; }
+  .ent.fwd .r-traffic { flex-wrap: wrap; gap: 2px 12px; }
+  .ent.fwd .r-traffic div { white-space: nowrap; }
   .cert-grid { grid-template-columns: minmax(0, 1fr); }
   .cert-grid > div + div { border-left: 0; border-top: 1px solid var(--line); padding-top: 12px; }
 }
@@ -1122,6 +1130,8 @@ dialog.confirm { width: min(560px, calc(100% - 32px)); }
   .ent.fwd, .ent-head.fwd { grid-template-columns: minmax(0, 1fr) 32px; }
   .ent.fwd > * { grid-column: 1; }
   .ent.fwd .r-menu { grid-column: 2; grid-row: 1; }
+  .ent.fwd .e-use, .ent.fwd .r-traffic { grid-column: 1 / 3; }
+  .toolbar .t-window { margin-left: 0; }
   .rd-status { padding: 16px; }
   .codebox pre.code { padding-right: 12px; padding-top: 40px; }
 }

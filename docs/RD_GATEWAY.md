@@ -350,8 +350,9 @@ allow_remote_private = true
 The admin UI has a page for each part, under Configuration:
 
 - **Forwards** (`/forwards`) lists the forwards with each listener's
-  state, the route that the rules give the target, and the open
-  connections, and adds, edits, and deletes them.
+  state, the route that the rules give the target, the open
+  connections, and the traffic over the last hour, 24 hours, 7 days, or
+  30 days, and adds, edits, and deletes them.
 - **RD Gateway** (`/rd-gateway`) shows the RD Gateway's state, how it is
   reached, its open sessions, and the certificate with its fingerprint
   and expiry. "Download certificate" gives the same file as
@@ -873,9 +874,11 @@ and never a user name, domain, workstation, or client machine name.
 - Forwards count as connections to their target host, such as
   `rdg.internal.example` on the edge, under the route the rules gave
   them, and under their own name. The Forwards page shows each forward's
-  last 24 hours, the overview totals each forward over its window, and
-  the domains page filters by forward. A renamed forward starts again
-  at zero under its new name; its earlier rows keep the old one.
+  traffic over the last hour, 24 hours, 7 days, or 30 days, chosen above
+  the list, with 24 hours by default; the overview totals each forward
+  over its window; and the domains page filters by forward. A renamed
+  forward starts again at zero under its new name; its earlier rows keep
+  the old one.
 - **Downgrading.** The first start of a release with the RD Gateway's
   route `rd-gateway` moves the statistics database to schema version 2,
   and the first start of a release with statistics per forward moves it

@@ -11,16 +11,16 @@ import (
 // TestAdminScreensRDGateway is the browser check of the pages of design
 // 0013 D14 (RU4): the Forwards page with each forward's last 24 hours in
 // one line on a phone and its menu's link to the forward's hosts (A14 of
-// design 0005, TASK-0065), its editor dialog with the live check and the
-// route it shows, the review with D15's advice, the RD
-// Gateway page with its sessions, certificate, client setup, settings,
-// renewal dialog, and its off state, the overview, live, and rules pages
-// of a gateway instance with the route rd-gateway, and Test a URL as a
-// channel, each at 1280 and 390 px in light and dark appearance without
-// sideways scrolling or console errors; and without the script, the
-// pages work as links and forms: both clients' setup steps show, Renew
-// opens its confirmation page, the Forwards page shows, and the forward
-// editor is a page.
+// design 0005, TASK-0065), and at 900 px as well its traffic window (A18,
+// TASK-0071), its editor dialog with the live check and the route it
+// shows, the review with D15's advice, the RD Gateway page with its
+// sessions, certificate, client setup, settings, renewal dialog, and its
+// off state, the overview, live, and rules pages of a gateway instance
+// with the route rd-gateway, and Test a URL as a channel, each at 1280
+// and 390 px in light and dark appearance without sideways scrolling or
+// console errors; and without the script, the pages work as links and
+// forms: both clients' setup steps show, Renew opens its confirmation
+// page, the Forwards page shows, and the forward editor is a page.
 //
 // It starts a browser, so T0 and T1 skip it; scripts/admin-check runs it
 // with CUTTLE_ADMIN_CHROME=1, and CUTTLE_ADMIN_CHROME_OUT names a
@@ -37,6 +37,7 @@ func TestAdminScreensRDGateway(t *testing.T) {
 
 	// The edge instance with forwards.
 	s.f.withForwards()
+	s.f.withForwardHistory()
 	for _, scheme := range []string{"light", "dark"} {
 		s.p.ColorScheme(scheme)
 		for _, w := range widths {
@@ -89,6 +90,7 @@ func TestAdminScreensRDGateway(t *testing.T) {
 			s.check("forwards-menu"+sfx, "Forwards")
 		}
 	}
+	s.forwardsWindows()
 	// Add one through the dialog, review, and apply.
 	s.p.ColorScheme("light")
 	s.p.Viewport(1280, 900, false)
@@ -274,7 +276,156 @@ func TestAdminScreensRDGateway(t *testing.T) {
 		t.Errorf("forward editor without the script: %+v", st)
 	}
 	s.check("forward-page-noscript-1280-light", "Edit forward")
+	// The presets are links, and the editor's page keeps the window.
+	s.p.Navigate(s.base + "/forwards")
+	for _, w := range fwdWindows {
+		s.click(`.t-window a[href="/forwards?window=` + w.preset + `"]`)
+		s.p.WaitLoad()
+		if st := s.forwardsWindow(); st.URL != "/forwards?window="+w.preset || st.Current != w.preset || st.Head != w.label {
+			t.Errorf("%s without the script: %+v", w.preset, st)
+		}
+	}
+	s.check("forwards-30d-noscript-1280-light", "Forwards")
+	s.click(`a.e-name[href="/forwards/rdg?window=30d"]`)
+	s.p.WaitLoad()
+	s.click(`.dlg-foot a[data-close]`)
+	s.p.WaitLoad()
+	if st := s.forwardsWindow(); st.URL != "/forwards?window=30d" {
+		t.Errorf("Cancel without the script: %+v", st)
+	}
 	s.clean("without the script")
 	s.chrome.Call(s.p.Session, "Emulation.setScriptExecutionDisabled", map[string]any{"value": false}, nil)
 	s.chrome.Close()
+}
+
+// fwdWindows are the presets of the Forwards page with their labels and
+// the figures of the forward rdg of withForwards and withForwardHistory
+// (A18 of design 0005); the last has a five-digit count and failures.
+var fwdWindows = []struct{ preset, label, figures string }{
+	{"1h", "Last hour", "1,014 conn 2.0 GiB 2 failed"},
+	{"24h", "Last 24 hours", "1,014 conn 2.0 GiB 2 failed"},
+	{"7d", "Last 7 days", "1,014 conn 2.0 GiB 2 failed"},
+	{"30d", "Last 30 days", "27,100 conn 52.9 GiB 38 failed"},
+}
+
+// fwdWindowState is what the Forwards page shows of its traffic window:
+// the address, the column header and rdg's row label, each empty while it
+// is hidden, the marked preset, the toolbar line, rdg's figures with
+// their label, ssh-build's, whether rdg's stand on one line, the figures
+// of any row that break inside, and rdg's menu item for its hosts with
+// its address.
+type fwdWindowState struct {
+	URL     string   `json:"url"`
+	Head    string   `json:"head"`
+	Label   string   `json:"label"`
+	Current string   `json:"current"`
+	Line    string   `json:"line"`
+	Figures string   `json:"figures"`
+	Build   string   `json:"build"`
+	OneLine bool     `json:"oneLine"`
+	Broken  []string `json:"broken"`
+	Hosts   string   `json:"hosts"`
+	Href    string   `json:"href"`
+}
+
+func (s *screens) forwardsWindow() fwdWindowState {
+	s.t.Helper()
+	var st fwdWindowState
+	s.eval(`(() => {
+		const shown = (e) => e && e.getClientRects().length > 0 ? e.textContent.trim() : "";
+		const same = (tops) => tops.length === 0 || Math.max(...tops) - Math.min(...tops) < 8;
+		const inside = (e) => { const r = document.createRange(); r.selectNodeContents(e);
+			return [...r.getClientRects()].filter((x) => x.width > 0).map((x) => x.top); };
+		const row = (name) => [...document.querySelectorAll(".ent.fwd")].find((r) => r.querySelector(".e-name").textContent === name);
+		const figures = (r) => [...r.querySelectorAll(".r-traffic > div")];
+		const text = (r) => figures(r).map((d) => d.textContent).join(" ");
+		const rdg = row("rdg"), hosts = rdg.querySelector('.menu a[href^="/domains?"]');
+		return {url: location.pathname + location.search,
+			head: shown(document.querySelector(".ent-head.fwd span:nth-child(5)")), label: shown(rdg.querySelector(".ph-lab")),
+			current: [...document.querySelectorAll(".t-window a[aria-current]")].map((a) => a.textContent).join(" "),
+			line: shown(document.querySelector(".t-window .meta")), figures: text(rdg), build: text(row("ssh-build")),
+			oneLine: same(figures(rdg).map((d) => d.getBoundingClientRect().top)),
+			broken: [...document.querySelectorAll(".fwd .r-traffic > div")].filter((d) => !same(inside(d))).map((d) => d.textContent),
+			hosts: hosts.textContent.trim(), href: hosts.getAttribute("href")}; })()`, &st)
+	return st
+}
+
+// forwardsWindows checks A18 of design 0005 with the script: at 1280,
+// 900, and 390 px in light and dark appearance, choosing each preset
+// changes the column header, or the row label where the header is hidden,
+// the figures, and the menu item, without sideways scrolling or console
+// errors; no figure breaks inside, and on a phone each line of figures
+// stays one line, also with a five-digit count and failures. A forward
+// edited through the dialog under 7d returns to 7d, and the editor's page
+// keeps the window on Discard and Cancel.
+func (s *screens) forwardsWindows() {
+	s.t.Helper()
+	t := s.t
+	build := map[string]string{"1h": "1 conn 3.0 KiB", "24h": "3 conn 9.0 KiB", "7d": "7 conn 21.0 KiB", "30d": "15 conn 45.0 KiB 3 failed"}
+	for _, scheme := range []string{"light", "dark"} {
+		s.p.ColorScheme(scheme)
+		for _, px := range []int{1280, 900, 390} {
+			s.p.Viewport(px, 900, px == 390)
+			sfx := fmt.Sprintf("-%d-%s", px, scheme)
+			s.p.Navigate(s.base + "/forwards")
+			if st := s.forwardsWindow(); st.Current != "24h" || !strings.HasPrefix(st.Line, "Traffic: last 24 hours, since ") {
+				t.Errorf("the default window%s: %+v", sfx, st)
+			}
+			for _, w := range fwdWindows {
+				s.click(`.t-window a[href="/forwards?window=` + w.preset + `"]`)
+				s.p.WaitLoad()
+				head, label := w.label, ""
+				if px < 1100 {
+					head, label = "", w.label+":"
+				}
+				name := strings.ToLower(w.label)
+				st := s.forwardsWindow()
+				if st.URL != "/forwards?window="+w.preset || st.Current != w.preset || st.Head != head || st.Label != label ||
+					!strings.HasPrefix(st.Line, "Traffic: "+name+", since ") || st.Figures != w.label+": "+w.figures || st.Build != w.label+": "+build[w.preset] ||
+					st.Hosts != "Hosts in the "+name || st.Href != "/domains?forward=rdg&window="+w.preset {
+					t.Errorf("%s%s: %+v", w.preset, sfx, st)
+				}
+				if len(st.Broken) > 0 || (px < 1100 && !st.OneLine) {
+					t.Errorf("%s%s: rdg's figures on one line: %v; broken inside: %q", w.preset, sfx, st.OneLine, st.Broken)
+				}
+				s.check("forwards-"+w.preset+sfx, "Forwards")
+			}
+			s.click(`.ent:has(a[href="/forwards/rdg?window=30d"]) details.r-menu > summary`)
+			s.check("forwards-30d-menu"+sfx, "Forwards")
+		}
+	}
+	s.p.ColorScheme("light")
+	s.p.Viewport(1280, 900, false)
+	s.p.Navigate(s.base + "/forwards?window=7d")
+	s.click(`a.e-name[href="/forwards/ssh-build?window=7d"]`)
+	s.wait("the editor dialog", `document.getElementById("editor-dialog").open && document.getElementById("forward-form")`)
+	s.typeInto("#f-note", "The build host")
+	s.click(`#forward-form [data-primary]`)
+	toast := s.apply()
+	if st := s.forwardsWindow(); st.URL != "/forwards?window=7d" || st.Head != "Last 7 days" || !strings.Contains(toast, "Saved") ||
+		!strings.Contains(readFile(t, s.f.be.path), `note = "The build host"`) {
+		t.Errorf("after an edit under 7d: %q, %+v", toast, st)
+	}
+	s.check("forwards-7d-saved-1280-light", "Forwards")
+	// The editor as a page: Discard loads it again, and Cancel leads back.
+	address := func() string {
+		t.Helper()
+		var a string
+		s.eval(`location.pathname + location.search`, &a)
+		return a
+	}
+	s.p.Navigate(s.base + "/forwards/rdg?window=7d")
+	s.typeInto("#f-note", "Not kept")
+	s.wait("the save bar", `!document.getElementById("savebar").hidden`)
+	s.click("#savebar-discard")
+	s.p.WaitLoad()
+	if a := address(); a != "/forwards/rdg?window=7d" {
+		t.Errorf("Discard loads %q", a)
+	}
+	s.click(`.dlg-foot a[data-close]`)
+	s.p.WaitLoad()
+	if a := address(); a != "/forwards?window=7d" {
+		t.Errorf("Cancel leads to %q", a)
+	}
+	s.clean("the traffic window")
 }

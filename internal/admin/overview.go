@@ -59,18 +59,21 @@ type heroReqs struct {
 	Requests           int64
 }
 
+// presetNames names each preset window within a sentence: the overview's
+// "In the last 7 days, …" and the labels of the Forwards page (design
+// 0013 D14).
+var presetNames = map[string]string{
+	"1h":  "last hour",
+	"24h": "last 24 hours",
+	"7d":  "last 7 days",
+	"30d": "last 30 days",
+}
+
 // windowPhrase starts the sentence with the window: "In the last 24
 // hours" or "From 2026-11-01 to 2026-11-03".
 func windowPhrase(w windowView) string {
-	switch w.Preset {
-	case "1h":
-		return "In the last hour"
-	case "24h":
-		return "In the last 24 hours"
-	case "7d":
-		return "In the last 7 days"
-	case "30d":
-		return "In the last 30 days"
+	if name := presetNames[w.Preset]; name != "" {
+		return "In the " + name
 	}
 	if w.FromDate == w.ToDate {
 		return "On " + w.FromDate

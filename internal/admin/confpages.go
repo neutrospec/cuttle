@@ -164,10 +164,11 @@ func humanSeconds(sec float64) string {
 	return strconv.Itoa(h) + " h " + strconv.Itoa(m) + " min"
 }
 
-// traffic is the 24-hour traffic of design 0009 D9: totals by rule and by
-// route, or by forward (design 0013 D14). ok is false without statistics
-// or after a failed query; the pages then leave the traffic out and say
-// why in one muted line.
+// traffic is the traffic of design 0009 D9: totals by rule and by route
+// over the last 24 hours, or by forward over the window of the Forwards
+// page (design 0013 D14). ok is false without statistics or after a
+// failed query; the pages then leave the traffic out and say why in one
+// muted line.
 type traffic struct {
 	ok       bool
 	reason   string
