@@ -1501,11 +1501,19 @@ Move resolved items to Closed with their resolving commit or evidence.
     `docs/WINDOWS.md`, "Build the zips from the tag" still comes before
     "Download and check", although downloading is now the main path;
     swap them at the next guide change.
+  - BP-R1 (from the TASK-0071 review, nit, implementation, test gap):
+    the phone rule in `internal/admin/static/admin.css` that keeps the
+    "Open now" cell of a forward's row inside the two-column grid
+    (`.ent.fwd .e-use`) has no check: without it
+    `TestAdminScreensRDGateway` still passes, while the same change to
+    `.r-traffic` fails it. Assert the cell's width at 390 px the next
+    time that test changes.
 - Next action: orchestrator — include the open items (V5, V8, V11, P1,
   W1–W3, Z4, G2, P-R4–P-R6, Q-R2, Q-R3, Q-R6, Q-R7, S-R1–S-R2,
   X-R1–X-R5, Z-R7, AE-R1, AJ-R2, AJ-R5, AJ-R6, AK-R3,
   AK-R5, AL-R2, AM-R2, AP-R1–AP-R2, AR-R1–AR-R5, AS-R1, AT-R1–AT-R5, AU-R1, AV-R6, AW-R1, AX-R1, AZ-R1, BC-R1, BF-R2–BF-R5, BG-R1–BG-R6, BH-R1, BI-R1, BI-R3,
-  BK-R1–BK-R3, BN-R1, BN-R4, BO-R1, BO-R3, and BO-R4) in the
+  BK-R1–BK-R3, BN-R1, BN-R4, BO-R1, BO-R3, BO-R4, and
+  BP-R1) in the
   briefs of the stages they affect; the producer closes each item with
   the commit that settles it. TASK-0066 settled BD-R1–BD-R3, BD-R5,
   BJ-R1–BJ-R5, and Q-R4. TASK-0065 settled BF-R1. TASK-0063 settled BI-R4, the

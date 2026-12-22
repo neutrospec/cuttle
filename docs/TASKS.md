@@ -44,31 +44,6 @@ A closed task becomes one line under Closed:
 The outside tester's Part A (M5) and the `mstsc` check RD2 (M6) are
 tracked in the [roadmap](ROADMAP.md).
 
-### TASK-0071 — Forwards page traffic over a chosen window
-
-- Milestone: none (issue #2)
-- Status: review
-- Iteration: 1/3
-- Workers: designer, branch `t3/forwards-traffic-window-1`;
-  implementer, branch `t3/forwards-traffic-window-2`; reviewer
-- Base: `c2b9cc1`, which records the prototype's approval, after
-  `efaaba0`, the design (cherry-picked from `2f196ca`)
-- Candidate: `0c831cc`, tree `d48a4dd`
-- Evidence: the user approved the prototype on 2026-12-23; the
-  implementer reports `sh scripts/gate t0`, `sh scripts/gate t1`, and
-  T2 `sh scripts/admin-check` passed on tree `d48a4dd` with Go 1.27.5,
-  and compared the page with the prototype at 1280, 900, and 390 px
-- Findings: none
-- Context: issue #2 asks to see forward usage on the overview or for
-  more than 24 hours on the Forwards page. 0.6.0's overview Forwards
-  table already follows the window; the reply, approved by the user,
-  points there and asks for the version. On 2026-12-23 the user also
-  chose to let the Forwards page's "Last 24 hours" column follow a
-  window chosen on the page, presets 1h, 24h, 7d, and 30d, with a
-  prototype approved before it is built
-- Next action: reviewer — review `0c831cc` against design 0013 D14 and
-  A13 and A15–A18
-
 ## Closed
 
 The history was rewritten on 2026-11-25 (TASK-0003) to remove local
@@ -85,6 +60,14 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0071 — Forwards page traffic over a chosen window — landed
+  `efaaba0` (the design, cherry-picked from `2f196ca`), `c2b9cc1` (the
+  user's approval of the prototype), and `ebfd3fe` (cherry-picked from
+  `0c831cc`), gates: T0 T1 T2 @ `d48a4dd`, the reviewed tree; the landed
+  tree differs from it only in `docs/TASKS.md`; for issue #2, which
+  stays open until a release has it; the review approved after rerunning
+  the three tiers, 17 mutations, and 90 page comparisons with the base,
+  with the nit BP-R1 (OI-0006); iteration 1 of 3
 - TASK-0070 — Windows releases published before the outside tester's
   check — landed `6e64ee3` (cherry-picked from `4ab69aa`), gates: none @
   `c5ce38a`, the reviewed tree; the landed tree differs from it only in
