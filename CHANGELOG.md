@@ -4,7 +4,10 @@ Notable changes to cuttle. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-23
+
+The Forwards page shows each forward's traffic over the last hour, 24
+hours, 7 days, or 30 days instead of the last 24 hours only.
 
 ### Added
 
@@ -15,6 +18,10 @@ follow [Semantic Versioning](https://semver.org/).
   The row menu opens the forward's hosts over the same window, and
   adding, editing, or deleting a forward returns to it. A delete's
   review still gives the last 24 hours.
+
+### Changed
+
+- The Windows zips are built with Go 1.27.5.
 
 ## [0.6.0] - 2026-12-15
 
@@ -627,6 +634,7 @@ The first release.
   user-level service under `brew services`, with paths that follow the
   XDG Base Directory specification.
 
+[0.7.0]: https://github.com/neutrospec/cuttle/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/neutrospec/cuttle/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/neutrospec/cuttle/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/neutrospec/cuttle/compare/v0.4.0...v0.5.0

@@ -44,6 +44,24 @@ A closed task becomes one line under Closed:
 The outside tester's Part A (M5) and the `mstsc` check RD2 (M6) are
 tracked in the [roadmap](ROADMAP.md).
 
+### TASK-0072 — Publish v0.7.0
+
+- Milestone: none (TASK-0071, issue #2)
+- Status: test
+- Iteration: 1/3
+- Workers: orchestrator
+- Base: `4d360d5` (`Close TASK-0071`), with the reviewed `[Unreleased]`
+  entry stamped `0.7.0`
+- Candidate: the commit that adds this entry, to be tagged `v0.7.0`
+- Evidence: none yet
+- Findings: none
+- Approval: on 2026-12-23 the user approved the whole release at once:
+  the push of `main` and `v0.7.0`, the tap branch and pull request,
+  `publish.yml` and `install-check.yml`, closing the pull request, the
+  publication of the Windows draft after its asset check, and the
+  upgrade of both machines; a failed check stops the release
+- Next action: orchestrator — T0, the tag, and the pre-push scan
+
 ## Closed
 
 The history was rewritten on 2026-11-25 (TASK-0003) to remove local
