@@ -883,3 +883,18 @@ removes entries. Append new entries at the end, oldest first.
   it covers whole lines of the paragraph, and after each Edit print the
   lengths with `sed -n 'A,Bp' FILE | awk '{print length": "$0}'` or read
   `git diff` before committing.
+
+### 2026-12-23 — designer — Ad hoc headless Chrome without the updater flag
+
+- Task: TASK-0071, checking a prototype with headless Chrome outside the
+  repository's harness.
+- Attempts: the first run used a throwaway profile and
+  `--use-mock-keychain` only, as the brief said; later runs added the
+  flag below.
+- What failed: without `--disable-updater-scheduler`, Chrome can start
+  the user's Google updater (`GoogleUpdater --install` and `--wake`
+  under the real home directory), which a throwaway profile does not
+  prevent. The updater's log showed no new entry this time.
+- What to do instead: copy the flags of `internal/testenv/chrome.go`
+  into any ad hoc run, `--disable-updater-scheduler` among them, and
+  name that file in a brief that asks for headless Chrome.

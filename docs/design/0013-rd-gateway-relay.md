@@ -27,10 +27,10 @@ and a forward filter to the domains page, and
 [0005](0005-statistics-and-admin.md) holds the schema step and criteria
 S8–S14 and A11–A14.
 
-**Amended** — TASK-0071 (2026-12-23; the user asked for the window; the
-updated [prototype](0013-prototype.html) awaits the user's approval, and
-nothing is built before it) lets the traffic column of the Forwards page
-follow a window chosen on the page: D14
+**Amended** — TASK-0071 (2026-12-23; the user asked for the window and
+approved the updated [prototype](0013-prototype.html) the same day) lets
+the traffic column of the Forwards page follow a window chosen on the
+page: D14
 [Traffic window of the Forwards page](#traffic-window-of-the-forwards-page),
 with criteria A15–A18 in [0005](0005-statistics-and-admin.md).
 

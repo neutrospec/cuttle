@@ -10,10 +10,10 @@ forward (D4), the forward filter, the totals per forward, and their
 places on the overview and the domains page (D9), and criteria S8–S14
 and A11–A14.
 
-**Amended** — TASK-0071 (2026-12-23; the updated
-[prototype](0013-prototype.html) awaits the user's approval, and nothing
-is built before it) gives the Forwards page the presets of D9 for its
-traffic column ([0013 D14][d13-window]), with criteria A15–A18.
+**Amended** — TASK-0071 (2026-12-23; the user approved the updated
+[prototype](0013-prototype.html) the same day) gives the Forwards page
+the presets of D9 for its traffic column ([0013 D14][d13-window]), with
+criteria A15–A18.
 
 ## Context
 

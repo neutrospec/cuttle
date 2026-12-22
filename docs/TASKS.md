@@ -47,12 +47,16 @@ tracked in the [roadmap](ROADMAP.md).
 ### TASK-0071 — Forwards page traffic over a chosen window
 
 - Milestone: none (issue #2)
-- Status: design
+- Status: implement
 - Iteration: 1/3
-- Workers: designer, branch from `main`; then implementer
-- Base: `8046d31` (`Close TASK-0070`) with this entry
+- Workers: designer, branch `t3/forwards-traffic-window-1`;
+  implementer, branch from `main`
+- Base: the commit that records the prototype's approval, after
+  `efaaba0`, the design (cherry-picked from `2f196ca`)
 - Candidate: none
-- Evidence: none yet
+- Evidence: the user approved the prototype on 2026-12-23; the gates
+  for the build are T0 and T1 for A13 and A15–A17, and T2
+  `scripts/admin-check` for A18 (design 0005)
 - Findings: none
 - Context: issue #2 asks to see forward usage on the overview or for
   more than 24 hours on the Forwards page. 0.6.0's overview Forwards
@@ -61,8 +65,8 @@ tracked in the [roadmap](ROADMAP.md).
   chose to let the Forwards page's "Last 24 hours" column follow a
   window chosen on the page, presets 1h, 24h, 7d, and 30d, with a
   prototype approved before it is built
-- Next action: designer — amend design 0013 D14 and update the edge
-  Forwards screen of `docs/design/0013-prototype.html`
+- Next action: implementer — build design 0013 D14 "Traffic window of
+  the Forwards page" with A15–A18
 
 ## Closed
 
