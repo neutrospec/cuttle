@@ -3,7 +3,8 @@
 **Status** — Proposed (TASK-0001, 2026-11-25; revised in iteration 2).
 D8 and the C2–C4 assumptions revised in TASK-0015 (M3.1) after checks with
 the installed Homebrew. Bottles, the release procedure, P13, C5, and C6
-added in TASK-0026.
+added in TASK-0026. macOS 15 no longer supported from 0.7.0 on, by the
+user's decision of 2026-12-23 (TASK-0073).
 
 **Windows** — [0011](0011-windows-platform.md) (accepted, TASK-0028)
 gives the Windows counterparts of D1 (paths under `%LOCALAPPDATA%`), D2
@@ -713,10 +714,18 @@ flow, from the workflows that `brew tap-new` generates (Homebrew 7.0.16,
 - `install-check.yml` is dispatched by hand with the release version and
   reproduces an install on another computer (release procedure, step 5).
 
-The build matrix is `macos-15` and `macos-26`, GitHub's standard runners
-for Apple Silicon macOS 15 and 26, which give the bottle tags
-`arm64_sequoia` and `arm64_tahoe`:
+The build matrix is `macos-26`, GitHub's standard runner for Apple
+Silicon macOS 26, which gives the bottle tag `arm64_tahoe`:
 
+- cuttle supports macOS 26 and later. Up to 0.6.0 the matrix also had
+  `macos-15` for `arm64_sequoia`. On 2026-12-23 the user ended the
+  support of macOS 15 from 0.7.0 on: three attempts of the 0.7.0 pull
+  request got no `macos-15` runner, each cancelled after 15 minutes,
+  during a shortage that others report too (actions/runner-images issue
+  15291), and each release's `arm64_sequoia` bottle had at most five
+  downloads, the project's own checks included. The formula does not
+  refuse an older macOS: Homebrew may still build cuttle from source
+  there, untested, so an existing installation can upgrade.
 - Homebrew's Tier 1 on Apple Silicon is macOS 27 (Golden Gate), 26, and
   15. Intel macOS is Tier 3: Homebrew no longer builds Intel bottles and
   removes Intel support in or after September 2027 (`docs/Support-Tiers.md`,
@@ -749,11 +758,12 @@ machine runs (`LC_BUILD_VERSION` `minos 13.0` with Go 1.27), and with
 `CGO_ENABLED=0` the binary links only `libSystem`, `libresolv`,
 CoreFoundation, and Security. Assumption C5.
 
-Without a fitting bottle, on Intel, on Apple Silicon before macOS 15,
-with `--build-from-source`, or with `--HEAD`, `brew install` builds from
-source with Homebrew's `go` as before: `depends_on "go" => :build`,
-`fetch`, and `install` are unchanged. A version already built from source
-stays so until the next upgrade or `brew reinstall cuttle`.
+Without a fitting bottle, on Intel, on Apple Silicon before macOS 26
+(unsupported), with `--build-from-source`, or with `--HEAD`, `brew
+install` builds from source with Homebrew's `go` as before: `depends_on
+"go" => :build`, `fetch`, and `install` are unchanged. A version already
+built from source stays so until the next upgrade or `brew reinstall
+cuttle`.
 
 The bottles are hosted on the tap's GitHub Releases, at
 `https://github.com/neutrospec/homebrew-tap/releases/download/cuttle-<version>/`,
@@ -871,18 +881,20 @@ echo "tap push check: pass"
    from the release tag `cuttle-X.Y.Z`.
 2. Run the check above for `bump-cuttle-X.Y.Z`, push the branch, and open
    a pull request against `main`.
-3. Wait until `tests.yml` is green for the pull request's head commit on
-   both runners, with the artifacts `bottles_macos-15` and
-   `bottles_macos-26`. Fix failures with further commits on the branch
-   that also change only `Formula/cuttle.rb`, each pushed after the check.
+3. Wait until `tests.yml` is green for the pull request's head commit,
+   with the artifact `bottles_macos-26`. Fix failures with further commits
+   on the branch that also change only `Formula/cuttle.rb`, each pushed
+   after the check. When the tap's workflows change on `main` while the
+   pull request is open, rebase the branch on `main` and push it with
+   `--force-with-lease` after the check: a rerun, and even a reopened pull
+   request, still use the workflow of the old merge commit.
 4. Dispatch `publish.yml` with the pull request number and the full head
    commit SHA, both required. Check that the release `cuttle-X.Y.Z` holds
-   `cuttle-X.Y.Z.arm64_sequoia.bottle.tar.gz` and
    `cuttle-X.Y.Z.arm64_tahoe.bottle.tar.gz` (with `.bottle.N.` and a
    `rebuild N` line when the version was bottled again, as the first 0.2.0
    bottles were with `rebuild 1`, since 0.2.0 was already in the tap); that
    `main` ends with the pull request's commit and `cuttle: add X.Y.Z
-   bottle.`, whose `bottle do` block names both tags and the release URL;
+   bottle.`, whose `bottle do` block names the tag and the release URL;
    that the branch is gone; and that the tap lists the attestations. Then
    close the pull request with a comment that names the published commits.
    If a
@@ -890,14 +902,13 @@ echo "tap push check: pass"
    delete the release and its tag `cuttle-X.Y.Z` in the tap and dispatch
    again, because `brew pr-upload` replaces assets only in a draft
    release.
-5. Dispatch `install-check.yml` with `X.Y.Z`. On clean runners,
-   `brew install neutrospec/tap/cuttle` must pour the expected bottle,
-   `arm64_sequoia` on `macos-15` and `arm64_tahoe` on `macos-26` and on
-   `xcode-27` (macOS 27), install no formula besides cuttle and no `go`,
-   and leave a receipt that says the keg was poured from a bottle. Then
-   `cuttle version` must print `cuttle X.Y.Z`, `brew test` must pass, and
-   a reinstall with `HOMEBREW_VERIFY_ATTESTATIONS=1` must verify the
-   attestation.
+5. Dispatch `install-check.yml` with `X.Y.Z`. On clean runners, `brew
+   install neutrospec/tap/cuttle` must pour the expected bottle,
+   `arm64_tahoe` on `macos-26` and on `xcode-27` (macOS 27), install no
+   formula besides cuttle and no `go`, and leave a receipt that says the
+   keg was poured from a bottle. Then `cuttle version` must print `cuttle
+   X.Y.Z`, `brew test` must pass, and a reinstall with
+   `HOMEBREW_VERIFY_ATTESTATIONS=1` must verify the attestation.
 6. On the Mac that runs the service, run `brew update` and
    `brew upgrade cuttle`, which pours the bottle, then `cuttle check` and
    `brew services restart cuttle`, as the README says.
@@ -1008,7 +1019,7 @@ outside the workflow.
 | P10 | `brew services stop cuttle` logs `stopped` within 15 s without `SIGKILL`; `restart` works; after `kill -9` launchd relaunches it; with an invalid configuration it is relaunched with errors in the log and serves once the file is fixed. | T2 at M3 |
 | P11 | With `XDG_STATE_HOME` in `cuttle.env`, the service uses that state directory after `brew services restart`. | T2 at M3 |
 | P12 | Under the service, the application log rotates and `var/log/cuttle.log` holds only start-up output. | T2 at M3 |
-| P13 | After `publish.yml`, `brew install neutrospec/tap/cuttle` on a clean runner pours `arm64_sequoia` on `macos-15` and `arm64_tahoe` on `macos-26` and `xcode-27`, installs no `go` and no formula besides cuttle, prints the release version, passes `brew test`, and verifies the attestation. | T2 at each release: the tap's `install-check.yml` (D8, release procedure, step 5) |
+| P13 | After `publish.yml`, `brew install neutrospec/tap/cuttle` on a clean runner pours `arm64_tahoe` on `macos-26` and `xcode-27`, installs no `go` and no formula besides cuttle, prints the release version, passes `brew test`, and verifies the attestation. | T2 at each release: the tap's `install-check.yml` (D8, release procedure, step 5) |
 | P14 | Each tag's Windows release assets: [0011 H17][d11-ac]. | Post-landing and at each release (D8, Windows release assets) |
 
 ## Assumptions

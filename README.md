@@ -32,9 +32,9 @@ The [changelog](CHANGELOG.md) names the current release and lists the
 changes and upgrade notes of each release, and the
 [roadmap](docs/ROADMAP.md) lists what is planned.
 
-- **Platforms:** macOS, installed with Homebrew; Windows 11 and Windows 10
-  22H2 on x64 and Arm64, from the zips on each GitHub release
-  ([Windows](#windows)).
+- **Platforms:** macOS 26 and later, installed with Homebrew; Windows 11
+  and Windows 10 22H2 on x64 and Arm64, from the zips on each GitHub
+  release ([Windows](#windows)).
 - **Checked:** an automated client check runs headless Chrome and
   `/usr/bin/curl` on macOS through cuttle against test servers; an edge
   and a gateway instance have been checked together on two Macs; and
@@ -50,9 +50,10 @@ changes and upgrade notes of each release, and the
 
 On macOS, cuttle installs from the `neutrospec/tap` Homebrew tap and runs
 as a user-level LaunchAgent under `brew services`; no step needs `sudo`.
-On Apple Silicon with macOS 15 or later, Homebrew pours a prebuilt bottle,
-also on a macOS newer than any bottle. Elsewhere, such as on Intel Macs,
-it builds cuttle from source with Homebrew's `go`.
+cuttle supports macOS 26 and later. On Apple Silicon Homebrew pours a
+prebuilt bottle, also on a macOS newer than any bottle; on Intel Macs it
+builds cuttle from source with Homebrew's `go`. Homebrew may still build
+it on macOS 15 or older, but no release is tested there.
 
 ```sh
 brew install neutrospec/tap/cuttle

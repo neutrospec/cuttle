@@ -4,6 +4,15 @@ Notable changes to cuttle. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Removed
+
+- Support for macOS 15 and older, from 0.7.0 on: cuttle supports macOS 26
+  and later. Homebrew has no prebuilt bottle for the older versions; it
+  may still build cuttle from source there, but no release is tested on
+  them.
+
 ## [0.7.0] - 2026-12-23
 
 The Forwards page shows each forward's traffic over the last hour, 24
@@ -634,6 +643,7 @@ The first release.
   user-level service under `brew services`, with paths that follow the
   XDG Base Directory specification.
 
+[Unreleased]: https://github.com/neutrospec/cuttle/compare/v0.7.0...HEAD
 [0.7.0]: https://github.com/neutrospec/cuttle/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/neutrospec/cuttle/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/neutrospec/cuttle/compare/v0.5.0...v0.5.1

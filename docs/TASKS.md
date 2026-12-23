@@ -71,7 +71,9 @@ tracked in the [roadmap](ROADMAP.md).
 - Tap: `bump-cuttle-0.7.0` (`07c9208`, only `url` and `sha256`, the
   bottle block dropped) passed the tap push check and is pull request
   #7; `test-bot` passed on `macos-26`; on `macos-15` GitHub had no
-  runner and cancelled the job, which was run again
+  runner in three attempts, each cancelled after 15 minutes. The user
+  then ended macOS 15 support (TASK-0073), and the branch was
+  rebased on the tap's new `main` as `9459a0f`, with the same formula
 - Findings: none
 - Approval: on 2026-12-23 the user approved the whole release at once:
   the push of `main` and `v0.7.0`, the tap branch and pull request,
@@ -79,7 +81,27 @@ tracked in the [roadmap](ROADMAP.md).
   publication of the Windows draft after its asset check, and the
   upgrade of both machines; a failed check stops the release
 - Next action: orchestrator — dispatch `publish.yml` once `test-bot`
-  passes on `macos-15`
+  passes on `9459a0f`
+
+### TASK-0073 — End macOS 15 support
+
+- Milestone: none
+- Status: review
+- Iteration: 1/3
+- Workers: orchestrator; reviewer
+- Base: `4248497`, and the tap's `411dfe8`
+- Candidate: the tap's `b2ad2cd`, pushed to its `main` with the user's
+  approval after the tap push check, and the commit that adds this
+  entry
+- Evidence: docs and tap CI only, `gates: none`; the new `test-bot` run
+  51206331626 has the `macos-26` job alone
+- Findings: none yet
+- Context: on 2026-12-23 the user asked whether macOS 15 support was
+  worth it while its runner held up 0.7.0, chose to drop the bottle, and
+  then to end the support of macOS 15 for good; the formula does not
+  refuse it, but no release is tested there. The first review was
+  cancelled for the wider decision
+- Next action: reviewer — check the tap change and the documents
 
 ## Closed
 
