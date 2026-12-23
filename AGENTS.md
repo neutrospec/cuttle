@@ -243,6 +243,17 @@ truth. On resume, reconcile the board with them before acting.
   else, but leaves the identities of commits that only they reach out of
   the exact-set check, so the identities of `main` and the tags must still
   be exactly `CUTTLE_PUBLISH_IDENTITIES`.
+- Before 1.0, the size of the change to users decides the version number
+  `0.X.Y`, and the smallest number that fits is the right one:
+  - `Y` (patch) for bug fixes and small improvements, such as a new
+    control on an existing admin page, even though it adds something;
+  - `X` (minor) for a substantial new capability, a change of the
+    configuration or of the statistics schema that affects an upgrade or
+    a downgrade, or the end of a platform's support.
+
+  When the orchestrator asks the user to approve a release, it names the
+  version and the reason for it. A pushed tag or a published release is
+  never renumbered.
 - GitHub releases of `neutrospec/cuttle` are drafts that only
   `windows-release.yml` creates, from a pushed tag or an approved
   dispatch. A draft is published with the user's approval after

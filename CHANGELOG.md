@@ -2,7 +2,10 @@
 
 Notable changes to cuttle. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
-follow [Semantic Versioning](https://semver.org/).
+follow [Semantic Versioning](https://semver.org/). Before 1.0, a small
+improvement raises the last number, and a substantial feature, a change
+that affects upgrading, or the end of a platform's support the middle
+one.
 
 ## [Unreleased]
 
