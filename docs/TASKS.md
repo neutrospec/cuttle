@@ -73,16 +73,19 @@ tracked in the [roadmap](ROADMAP.md).
   #7; `test-bot` passed on `macos-26`; on `macos-15` GitHub had no
   runner in three attempts, each cancelled after 15 minutes. The user
   then ended macOS 15 support (TASK-0073), and the branch was
-  rebased on the tap's new `main` as `9459a0f`, with the same formula
+  rebased on the tap's new `main` as `9459a0f`, with the same formula.
+  On `9459a0f` GitHub cancelled `test-bot` on `macos-26` twice for the
+  same lack of a runner, without running a step; the failed checks are
+  retried every 30 minutes
 - Findings: none
 - Approval: on 2026-12-23 the user approved the whole release at once:
   the push of `main` and `v0.7.0`, the tap branch and pull request,
   `publish.yml` and `install-check.yml`, closing the pull request, the
   publication of the Windows draft after its asset check, and the
   upgrade of both machines; a failed check stops the release
-- Next action: orchestrator — with the user's approval push `main`, whose
-  README names the new macOS support, and dispatch `publish.yml` once
-  `test-bot` passes on `9459a0f`
+- Next action: orchestrator — dispatch `publish.yml` once `test-bot`
+  passes on `9459a0f`; `main` with the README that names the new macOS
+  support is pushed (`a6c348f`)
 
 ## Closed
 
