@@ -44,49 +44,6 @@ A closed task becomes one line under Closed:
 The outside tester's Part A (M5) and the `mstsc` check RD2 (M6) are
 tracked in the [roadmap](ROADMAP.md).
 
-### TASK-0072 — Publish v0.7.0
-
-- Milestone: none (TASK-0071, issue #2)
-- Status: test
-- Iteration: 1/3
-- Workers: orchestrator
-- Base: `4d360d5` (`Close TASK-0071`), with the reviewed `[Unreleased]`
-  entry stamped `0.7.0`
-- Candidate: `1b36a2c`, tree `bc35018`, tagged `v0.7.0` (annotated,
-  `cuttle 0.7.0`)
-- Evidence: `go run ./tools/release notes 0.7.0` exits 0;
-  `sh scripts/gate t0` passes on tree `bc35018`, with the Windows
-  cross-checks; the pre-push scan shows only the two matches OI-0004
-  accepts
-- Pushed: `main` (`1b36a2c`) and `v0.7.0`; the remote scan shows the
-  same two matches and nothing else; `windows-test` run 51196578097
-  and `windows-release` run 51196577312 passed
-- Assets: `scripts/release-asset-check v0.7.0` passes on draft release
-  493718176 with go1.27.5; both zips reproduced identically and both
-  attestations verified; the draft was then published as Latest, and
-  the published check passes with the kept `SHA256SUMS`:
-  `378f1fb18b8e7eed9403a43acabd6c648aba88b02abf8d63f89ba1ca79e6368f  cuttle-0.7.0-windows-amd64.zip`
-  and
-  `083d04fba546aa0dae5dbede470439eb70e1827b4c156d523d9dbeac9b382252  cuttle-0.7.0-windows-arm64.zip`
-- Tap: `bump-cuttle-0.7.0` (`07c9208`, only `url` and `sha256`, the
-  bottle block dropped) passed the tap push check and is pull request
-  #7; `test-bot` passed on `macos-26`; on `macos-15` GitHub had no
-  runner in three attempts, each cancelled after 15 minutes. The user
-  then ended macOS 15 support (TASK-0073), and the branch was
-  rebased on the tap's new `main` as `9459a0f`, with the same formula.
-  On `9459a0f` GitHub cancelled `test-bot` on `macos-26` twice for the
-  same lack of a runner, without running a step; the failed checks are
-  retried every 30 minutes
-- Findings: none
-- Approval: on 2026-12-23 the user approved the whole release at once:
-  the push of `main` and `v0.7.0`, the tap branch and pull request,
-  `publish.yml` and `install-check.yml`, closing the pull request, the
-  publication of the Windows draft after its asset check, and the
-  upgrade of both machines; a failed check stops the release
-- Next action: orchestrator — dispatch `publish.yml` once `test-bot`
-  passes on `9459a0f`; `main` with the README that names the new macOS
-  support is pushed (`a6c348f`)
-
 ## Closed
 
 The history was rewritten on 2026-11-25 (TASK-0003) to remove local
@@ -103,6 +60,25 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0072 — Publish v0.7.0 — landed: `main` (`a6c348f`) and `v0.7.0`
+  (`1b36a2c`), tap `f9186d6` and `1160a79` from pull request #7, gates:
+  T0 @ `bc35018`; the user approved the whole release on 2026-12-23;
+  Windows release 493718176 published after
+  `scripts/release-asset-check v0.7.0` passed, and `--published` passed
+  with the kept `SHA256SUMS`: immutable, both zips reproduced
+  identically, both attestations verified:
+  `378f1fb18b8e7eed9403a43acabd6c648aba88b02abf8d63f89ba1ca79e6368f  cuttle-0.7.0-windows-amd64.zip`
+  and
+  `083d04fba546aa0dae5dbede470439eb70e1827b4c156d523d9dbeac9b382252  cuttle-0.7.0-windows-arm64.zip`;
+  `test-bot` on `macos-26` passed on `9459a0f` in the fifth attempt,
+  because GitHub had no runner for the first four; `publish.yml` run
+  51222913281 published the `arm64_tahoe` bottle, whose sum matches the
+  formula and whose attestation verifies; `install-check.yml` run
+  51223208579 passed on macOS 26 and 27; both instances took 0.7.0 from
+  the bottle after their files and statistics databases were kept beside
+  them as `*.pre-070`, with every statistics row kept, and through the
+  edge the proxy setup and the forward setup both reached the gateway
+  instance's RD Gateway (`401` to `RDG_OUT_DATA`); iteration 1 of 3
 - TASK-0073 — End macOS 15 support — landed `cc1b541` and the tap's
   `b2ad2cd`, gates: none; cuttle supports macOS 26 and later from 0.7.0
   on, by the user's decision of 2026-12-23; the formula does not refuse

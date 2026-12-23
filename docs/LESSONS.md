@@ -898,3 +898,19 @@ removes entries. Append new entries at the end, oldest first.
 - What to do instead: copy the flags of `internal/testenv/chrome.go`
   into any ad hoc run, `--disable-updater-scheduler` among them, and
   name that file in a brief that asks for headless Chrome.
+
+### 2026-12-23 — orchestrator — macOS checks cancelled without a runner
+
+- Task: TASK-0072, waiting for the tap's `test-bot (macos-26)` and
+  `audit`.
+- Attempts: seven runs of the macOS jobs on pull request #7, three on
+  `macos-15` and four on `macos-26`, before one was picked up.
+- What failed: each job was `cancelled` after 15 minutes with zero steps
+  and the annotation "The job was not acquired by Runner of type hosted
+  even after multiple attempts". It is GitHub's shortage of macOS arm64
+  runners (`actions/runner-images` issue 15291), not a failure of the
+  change.
+- What to do instead: confirm the annotation with
+  `gh api repos/<owner>/<repo>/check-runs/<job id>/annotations`, leave the
+  workflow and the formula alone, and rerun only the cancelled checks at
+  spaced intervals, such as every 30 minutes, until a runner takes them.
