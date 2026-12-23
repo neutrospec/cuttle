@@ -80,28 +80,9 @@ tracked in the [roadmap](ROADMAP.md).
   `publish.yml` and `install-check.yml`, closing the pull request, the
   publication of the Windows draft after its asset check, and the
   upgrade of both machines; a failed check stops the release
-- Next action: orchestrator — dispatch `publish.yml` once `test-bot`
-  passes on `9459a0f`
-
-### TASK-0073 — End macOS 15 support
-
-- Milestone: none
-- Status: review
-- Iteration: 1/3
-- Workers: orchestrator; reviewer
-- Base: `4248497`, and the tap's `411dfe8`
-- Candidate: the tap's `b2ad2cd`, pushed to its `main` with the user's
-  approval after the tap push check, and the commit that adds this
-  entry
-- Evidence: docs and tap CI only, `gates: none`; the new `test-bot` run
-  51206331626 has the `macos-26` job alone
-- Findings: none yet
-- Context: on 2026-12-23 the user asked whether macOS 15 support was
-  worth it while its runner held up 0.7.0, chose to drop the bottle, and
-  then to end the support of macOS 15 for good; the formula does not
-  refuse it, but no release is tested there. The first review was
-  cancelled for the wider decision
-- Next action: reviewer — check the tap change and the documents
+- Next action: orchestrator — with the user's approval push `main`, whose
+  README names the new macOS support, and dispatch `publish.yml` once
+  `test-bot` passes on `9459a0f`
 
 ## Closed
 
@@ -119,6 +100,12 @@ the IDs below are the rebuilt ones. The reviewed trees `d25e6fd`
 rebuild, so each landed tree also differs from its reviewed tree in that
 description; no gate reads design records.
 
+- TASK-0073 — End macOS 15 support — landed `cc1b541` and the tap's
+  `b2ad2cd`, gates: none; cuttle supports macOS 26 and later from 0.7.0
+  on, by the user's decision of 2026-12-23; the formula does not refuse
+  an older macOS; the review approved with BQ-R1 (push the README with
+  the 0.7.0 bottle, a step of TASK-0072) and the wording nits BQ-R2 and
+  BQ-R3, settled in the commit that closes this task; iteration 1 of 3
 - TASK-0071 — Forwards page traffic over a chosen window — landed
   `efaaba0` (the design, cherry-picked from `2f196ca`), `c2b9cc1` (the
   user's approval of the prototype), and `ebfd3fe` (cherry-picked from

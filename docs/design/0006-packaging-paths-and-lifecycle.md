@@ -725,7 +725,8 @@ Silicon macOS 26, which gives the bottle tag `arm64_tahoe`:
   15291), and each release's `arm64_sequoia` bottle had at most five
   downloads, the project's own checks included. The formula does not
   refuse an older macOS: Homebrew may still build cuttle from source
-  there, untested, so an existing installation can upgrade.
+  there, untested, so an existing installation can upgrade where Apple's
+  Command Line Tools are installed.
 - Homebrew's Tier 1 on Apple Silicon is macOS 27 (Golden Gate), 26, and
   15. Intel macOS is Tier 3: Homebrew no longer builds Intel bottles and
   removes Intel support in or after September 2027 (`docs/Support-Tiers.md`,
@@ -886,8 +887,8 @@ echo "tap push check: pass"
    on the branch that also change only `Formula/cuttle.rb`, each pushed
    after the check. When the tap's workflows change on `main` while the
    pull request is open, rebase the branch on `main` and push it with
-   `--force-with-lease` after the check: a rerun, and even a reopened pull
-   request, still use the workflow of the old merge commit.
+   `--force-with-lease` after the check: a rerun uses the workflow of the old
+   merge commit, and a pull request reopened soon after may too.
 4. Dispatch `publish.yml` with the pull request number and the full head
    commit SHA, both required. Check that the release `cuttle-X.Y.Z` holds
    `cuttle-X.Y.Z.arm64_tahoe.bottle.tar.gz` (with `.bottle.N.` and a
